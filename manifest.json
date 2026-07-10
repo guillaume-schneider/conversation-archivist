@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Conversation Archivist",
+  "version": "0.1.0",
+  "description": "Export the currently loaded ChatGPT or Claude conversation locally as JSON, Markdown, HTML, or ZIP.",
+  "permissions": ["activeTab", "downloads"],
+  "host_permissions": ["https://chatgpt.com/*", "https://claude.ai/*"],
+  "action": {
+    "default_popup": "src/popup/popup.html",
+    "default_title": "Conversation Archivist"
+  },
+  "background": {
+    "service_worker": "assets/service-worker.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://chatgpt.com/*", "https://claude.ai/*"],
+      "js": ["assets/content-script.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'self'; connect-src 'self' https://chatgpt.com https://claude.ai; img-src 'self' data: blob: https://chatgpt.com https://claude.ai; style-src 'self' 'unsafe-inline'; frame-src 'none'"
+  }
+}

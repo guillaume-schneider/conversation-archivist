@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Conversation Archivist</title>
+    <script type="module" src="./popup.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Conversation Archivist</h1>
+      <dl class="status">
+        <div><dt>Plateforme</dt><dd id="provider">Non analysee</dd></div>
+        <div><dt>Titre</dt><dd id="title">-</dd></div>
+        <div><dt>Messages</dt><dd id="messages">-</dd></div>
+      </dl>
+
+      <fieldset>
+        <legend>Mode</legend>
+        <label><input type="radio" name="mode" value="complete" checked /> Complet</label>
+        <label><input type="radio" name="mode" value="fast" /> Rapide</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Formats</legend>
+        <label><input type="checkbox" name="format" value="json" checked /> JSON</label>
+        <label><input type="checkbox" name="format" value="markdown" checked /> Markdown</label>
+        <label><input type="checkbox" name="format" value="html" checked /> HTML</label>
+        <label><input type="checkbox" name="format" value="zip" checked /> ZIP</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Ressources</legend>
+        <label><input id="images" type="checkbox" checked /> Images</label>
+        <label><input id="attachments" type="checkbox" checked /> Fichiers joints</label>
+        <label><input id="sources" type="checkbox" checked /> Sources</label>
+        <label><input id="artifacts" type="checkbox" checked /> Artifacts</label>
+      </fieldset>
+
+      <div class="actions">
+        <button id="analyze" type="button">Analyser</button>
+        <button id="export" type="button">Exporter</button>
+      </div>
+      <progress id="progress" hidden></progress>
+      <section id="warnings" aria-live="polite"></section>
+    </main>
+  </body>
+</html>

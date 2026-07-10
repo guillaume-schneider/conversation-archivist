@@ -1,0 +1,37 @@
+import type {
+  ArchivedArtifact,
+  ArchivedAttachment,
+  ArchivedMessage,
+  ArchivedSource,
+  ConversationArchive,
+  ConversationMetadata,
+  ExtractionDiagnostics,
+  Provider
+} from "../shared/schema";
+
+export interface PreparationResult {
+  completed: boolean;
+  warnings: string[];
+}
+
+export interface ConversationAdapter {
+  provider: Provider;
+  canHandle(location: Location, document: Document): boolean;
+  preparePage(mode?: "fast" | "complete"): Promise<PreparationResult>;
+  extractConversationMetadata(): Promise<ConversationMetadata>;
+  extractMessages(): Promise<ArchivedMessage[]>;
+  extractSources(messages: ArchivedMessage[]): Promise<ArchivedSource[]>;
+  extractAttachments(messages: ArchivedMessage[]): Promise<ArchivedAttachment[]>;
+  extractArtifacts(messages: ArchivedMessage[]): Promise<ArchivedArtifact[]>;
+  validateExtraction(archive: ConversationArchive): Promise<ExtractionDiagnostics>;
+}
+
+export interface AdapterSelectors {
+  messageContainers: string[];
+  assistantHints: string[];
+  userHints: string[];
+  contentContainers: string[];
+  sourceCandidates: string[];
+  attachmentCandidates: string[];
+  artifactCandidates: string[];
+}
