@@ -1,0 +1,124 @@
+import type { AnalyzeResult, ArchiveSummary, ExportJob, ExportOptions, LibraryUpdate } from "../shared/schema";
+
+/**
+ * Updates archives from the archives page: each conversation is opened in a window of its
+ * own (the sites only load history in a tab that is shown), updated as the popup's
+ * « Mettre à jour l’archive » does, and the window closes once the last one is done.
+ */
+
+export type RefreshOutcome =
+  | { status: "updated"; update: LibraryUpdate }
+  | { status: "failed"; reason: string }
+  | { status: "stopped" };
+
+const OPTIONS: ExportOptions = {
+  destination: "library",
+  mode: "complete",
+  formats: [],
+  includeImages: true,
+  includeAttachments: true,
+  includeSources: true,
+  includeArtifacts: true,
+  capturePreviews: false
+};
+const PAGE_TIMEOUT = 45_000;
+const JOB_TIMEOUT = 10 * 60_000;
+
+export class RefreshSession {
+  private windowId: number | undefined;
+  private tabId: number | undefined;
+  private stopped = false;
+
+  /** Stops after the current step: an update already saving is left to finish in its tab. */
+  stop(): void {
+    this.stopped = true;
+  }
+
+  async refresh(summary: ArchiveSummary, progress: (text: string) => void): Promise<RefreshOutcome> {
+    if (this.stopped) return { status: "stopped" };
+    try {
+      progress("Ouverture de la conversation…");
+      const tabId = await this.open(summary.url);
+      const page = await this.waitForConversation(tabId, summary.key);
+      if (!page) return this.stopped ? { status: "stopped" } : { status: "failed", reason: "conversation introuvable ou connexion requise" };
+      if (this.stopped) return { status: "stopped" };
+      progress("Mise à jour…");
+      let job = await this.send<ExportJob>(tabId, { type: "ARCHIVIST_START", options: OPTIONS });
+      const deadline = Date.now() + JOB_TIMEOUT;
+      while (!job.result && job.phase !== "failed") {
+        if (Date.now() > deadline) return { status: "failed", reason: "mise à jour trop longue" };
+        await pause(400);
+        const next = await this.send<ExportJob | null>(tabId, { type: "ARCHIVIST_STATUS" });
+        if (!next) return { status: "failed", reason: "la page a changé pendant la mise à jour" };
+        job = next;
+        if (job.phase === "collecting") progress(job.count + " messages parcourus…");
+      }
+      if (job.phase === "failed" || !job.result?.library) return { status: "failed", reason: job.failure ?? "échec de la mise à jour" };
+      return { status: "updated", update: job.result.library };
+    } catch (error) {
+      return { status: "failed", reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /** Closes the window opened for the updates. */
+  async close(): Promise<void> {
+    const windowId = this.windowId;
+    this.windowId = this.tabId = undefined;
+    if (windowId !== undefined) await chrome.windows.remove(windowId).catch(() => undefined);
+  }
+
+  private async open(url: string): Promise<number> {
+    if (this.tabId !== undefined) {
+      const tab = await chrome.tabs.update(this.tabId, { url }).catch(() => undefined);
+      if (tab?.id !== undefined) return tab.id;
+      await this.close(); // Closed by hand meanwhile: open another.
+    }
+    // Not focused: it opens behind, and may stay there. Not minimized: a minimized window is
+    // not drawn, and the sites then stop loading the conversation.
+    const created = await chrome.windows.create({ url, focused: false, type: "normal", width: 1100, height: 900 });
+    const tab = created?.tabs?.[0];
+    if (created?.id === undefined || tab?.id === undefined) throw new Error("fenêtre impossible à ouvrir");
+    this.windowId = created.id;
+    this.tabId = tab.id;
+    return tab.id;
+  }
+
+  /** Waits until the page shows this conversation's messages; undefined past the timeout. */
+  private async waitForConversation(tabId: number, key: string): Promise<AnalyzeResult | undefined> {
+    const deadline = Date.now() + PAGE_TIMEOUT;
+    let seen: AnalyzeResult | undefined;
+    while (Date.now() < deadline && !this.stopped) {
+      await pause(seen ? 1000 : 700);
+      const page = await this.send<AnalyzeResult>(tabId, { type: "ARCHIVIST_ANALYZE" }).catch(() => undefined);
+      if (page?.conversationKey !== key || !page.messageCount) continue;
+      // Loaded once the count holds still between two looks: the page is done rendering.
+      if (seen?.messageCount === page.messageCount) return page;
+      seen = page;
+    }
+    return undefined;
+  }
+
+  private async send<T>(tabId: number, message: unknown): Promise<T> {
+    const reply = await chrome.tabs.sendMessage(tabId, message);
+    if (reply?.error) throw new Error(reply.error);
+    return reply as T;
+  }
+}
+
+function pause(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/** One line for an archive's row once updated. */
+export function refreshText(outcome: RefreshOutcome): string {
+  if (outcome.status === "stopped") return "Mise à jour arrêtée.";
+  if (outcome.status === "failed") return "Échec : " + outcome.reason + ".";
+  const { added, edited, superseded } = outcome.update;
+  const count = (n: number, one: string, many: string) => n ? n + " " + (n > 1 ? many : one) : "";
+  const changes = [
+    count(added, "nouveau message", "nouveaux messages"),
+    count(edited, "message modifié", "messages modifiés"),
+    count(superseded, "message remplacé", "messages remplacés")
+  ].filter(Boolean);
+  return changes.length ? "Mise à jour : " + changes.join(", ") + "." : "Déjà à jour.";
+}

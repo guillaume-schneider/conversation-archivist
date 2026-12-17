@@ -35,6 +35,7 @@
         <p id="central-reason"></p>
       </details>
       <div class="toolbar">
+        <button id="refresh-all" type="button" title="Ouvre chaque conversation dans une fenêtre à part, la met à jour et la referme">Tout mettre à jour</button>
         <button id="import-folder" type="button">Importer un dossier</button>
         <button id="import-archive" type="button">Importer une archive (ZIP)</button>
         <input id="import-directory" type="file" webkitdirectory multiple hidden />
@@ -69,6 +70,7 @@
           <h2><button class="title" type="button"></button></h2>
           <p class="figures"></p>
           <p class="dates"></p>
+          <p class="refresh-status" hidden></p>
           <ol class="excerpts" hidden></ol>
         </div>
         <div class="actions">
@@ -83,6 +85,7 @@
             <button class="download" type="button">Exporter</button>
           </span>
           <a class="source" target="_blank" rel="noopener noreferrer">Conversation d’origine ↗</a>
+          <button class="refresh" type="button" title="Ouvre la conversation, la met à jour et la referme">Mettre à jour</button>
           <button class="delete" type="button">Supprimer</button>
         </div>
       </li>

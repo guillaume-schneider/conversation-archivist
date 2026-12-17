@@ -214,3 +214,10 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 .excerpts button:hover { border-color: #b9c7bd; background: #eef2ec; }
 .excerpts .role { margin-right: 8px; font-weight: 600; color: #21634f; }
 .excerpts mark { background: #f3df9b; color: inherit; border-radius: 2px; padding: 0 1px; }
+
+.refresh-status { margin: 6px 0 0; font-size: 13px; color: #21634f; }
+.refresh-status.running { color: #53665b; }
+.refresh-status.running::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #21634f; animation: refresh-pulse 1s ease-in-out infinite alternate; }
+.refresh-status.failed { color: #99372a; }
+@keyframes refresh-pulse { from { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .refresh-status.running::before { animation: none; } }

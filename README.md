@@ -35,6 +35,8 @@ Les fichiers sont enregistres par l'onglet lui-meme, dans le dossier de telechar
 
 Sur une conversation archivée, l’icône de l’extension affiche le nombre de messages chargés que l’archive n’a pas encore (nouveaux ou modifiés), et le bouton du popup devient « Mettre à jour l’archive (+N) ». La vérification a lieu quand la page ne bouge plus depuis 3 secondes, jamais pendant un export.
 
+« Mettre à jour » (sur une archive) ou « Tout mettre à jour » (page « Archives ») ouvre chaque conversation dans une fenêtre à part, avec votre session, la met à jour comme le bouton du popup, puis referme la fenêtre. Laissez-la ouverte, même derrière les autres : réduite, les sites ne chargent plus les messages. Une conversation qui ne s’affiche pas en 45 secondes (connexion requise, conversation supprimée) est signalée en échec, sans rien modifier.
+
 En lecture (page « Archives » ou fichier HTML exporté), le sommaire se règle en tirant son bord droit (double-clic : largeur par défaut ; plus étroit que 120 px, il se replie) et se replie avec le bouton de son en-tête. Les trois icônes en haut de la conversation choisissent la longueur des lignes : étroite, normale ou large. Ces réglages sont gardés d'une visite à l'autre.
 
 La recherche de la page « Archives » parcourt les titres et le texte de tous les messages, sans tenir compte des accents ni des majuscules ; tous les mots doivent figurer dans la conversation. Chaque résultat montre ses passages ; un clic ouvre la lecture sur ce message, la recherche déjà remplie.

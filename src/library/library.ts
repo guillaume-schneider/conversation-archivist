@@ -14,6 +14,7 @@ import {
 } from "./folder";
 import { syncBackup } from "./backup";
 import { centralFailure } from "./central";
+import { RefreshSession, refreshText } from "./refresh";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
 import { listArchives, readArchive, readFiles, type StoredFile } from "./store";
 
@@ -356,7 +357,83 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   const download = find<HTMLButtonElement>(".download");
   download.addEventListener("click", () => void runExport(summary.key, find<HTMLSelectElement>("select").value as Format, download));
   find(".delete").addEventListener("click", () => void remove(summary));
+  item.dataset.key = summary.key;
+  find(".refresh").addEventListener("click", () => void runRefresh([summary]));
+  showRefresh(item);
   return item;
+}
+
+/* Updating archives from here: see refresh.ts. */
+let session: RefreshSession | undefined;
+/** Each archive's last update line; kept across renders of the list, which saves trigger. */
+const refreshLines = new Map<string, { text: string; failed?: boolean; running?: boolean }>();
+const refreshAll = byId("refresh-all") as HTMLButtonElement;
+
+refreshAll.addEventListener("click", () => {
+  if (session) {
+    session.stop();
+    refreshAll.disabled = true;
+    refreshAll.textContent = "Arrêt après cette conversation…";
+    return;
+  }
+  void listArchives().then(archives => {
+    if (!archives.length) return;
+    const question = "Mettre à jour " + plural(archives.length, "conversation") + " ?\n\n" +
+      "Chacune s’ouvre à son tour dans une fenêtre à part, qui se ferme à la fin. Laissez cette fenêtre ouverte, même derrière les autres : " +
+      "réduite, les sites ne chargent plus les messages. Comptez quelques secondes par conversation.";
+    if (confirm(question)) void runRefresh(archives, true);
+  });
+});
+
+function showRefresh(item: HTMLElement): void {
+  const line = refreshLines.get(item.dataset.key ?? "");
+  const text = item.querySelector<HTMLElement>(".refresh-status")!;
+  text.hidden = !line;
+  text.textContent = line?.text ?? "";
+  text.classList.toggle("failed", Boolean(line?.failed));
+  text.classList.toggle("running", Boolean(line?.running));
+  item.querySelector<HTMLButtonElement>(".refresh")!.disabled = Boolean(session);
+}
+
+async function runRefresh(archives: ArchiveSummary[], all = false): Promise<void> {
+  if (session) return;
+  const current = session = new RefreshSession();
+  refreshAll.textContent = "Arrêter la mise à jour";
+  list.querySelectorAll<HTMLElement>(".archive").forEach(showRefresh);
+  let changed = 0;
+  let failed = 0;
+  let done = 0;
+  try {
+    for (const [position, summary] of archives.entries()) {
+      const prefix = archives.length > 1 ? position + 1 + "/" + archives.length + " · " : "";
+      const show = (line: { text: string; failed?: boolean; running?: boolean }) => {
+        refreshLines.set(summary.key, line);
+        const item = list.querySelector<HTMLElement>(`.archive[data-key="${CSS.escape(summary.key)}"]`);
+        if (item) showRefresh(item);
+        status.textContent = prefix + "« " + summary.title + " » : " + line.text;
+      };
+      show({ text: "En attente…", running: true });
+      const outcome = await current.refresh(summary, text => show({ text, running: true }));
+      if (outcome.status === "stopped") {
+        refreshLines.delete(summary.key);
+        break;
+      }
+      done++;
+      if (outcome.status === "failed") failed++;
+      else if (outcome.update.added + outcome.update.edited + outcome.update.superseded) changed++;
+      show({ text: refreshText(outcome), failed: outcome.status === "failed" });
+    }
+  } finally {
+    await current.close();
+    session = undefined;
+    refreshAll.disabled = false;
+    refreshAll.textContent = "Tout mettre à jour";
+    if (all) {
+      status.textContent = "Mise à jour terminée : " + plural(done, "conversation") + " sur " + archives.length +
+        (changed ? ", " + changed + " avec du nouveau" : "") + (failed ? ", " + plural(failed, "échec") : "") + ".";
+    }
+    await renderList();
+  }
 }
 
 async function remove(summary: ArchiveSummary): Promise<void> {
