@@ -1,6 +1,26 @@
 # Strategies de detection
 
-## ChatGPT
+## ChatGPT (balisage 2026-10)
+
+Depuis fin septembre / octobre 2026, aucun element ne porte plus `data-message-author-role`, `data-message-id`, `conversation-turn-*` ni `.markdown`. Detail dans `src/adapters/chatgpt-thread.ts`, fixture dans `tests/fixtures/chatgpt-2026-10.html`.
+
+Messages:
+
+- `[data-chatgpt-search-unit-key]` (ou `[data-content-search-unit-key]`), role = suffixe de la cle (`:user`, `:assistant`), id = premier jeton de `data-chatgpt-search-message-ids`
+- reponses d'agent sans unite : le bloc parent de `[data-chatgpt-agent-turn-start]`, id = `<data-turn-key>:reply-<n>`
+
+Contenu:
+
+- utilisateur : `[data-user-message-bubble] .whitespace-pre-wrap`
+- assistant : toutes les racines `[data-markdown-text-style]`, hors lignes d'activite `[class*='activity-header']`
+- code : racine `[data-code-block]`, langue lue dans la ligne d'en-tete qui porte `[data-code-block-controls]`, code dans `[data-code-block-source]` ou `pre`
+- code en ligne : `[class*='InlineCode-']`
+
+Defilement (mode Complet) : le fil defile dans `[data-app-action-timeline-scroll]` (en `column-reverse`), pas dans la fenetre, et les tours eloignes sont demontes. Le mode Complet balaie ce conteneur du plus recent au plus ancien et capture les messages a chaque pas.
+
+## ChatGPT (ancien balisage, repli)
+
+Utilise seulement si aucun message du balisage 2026-10 n'est trouve.
 
 Messages:
 

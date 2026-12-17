@@ -1,6 +1,7 @@
 import type { ArchivedAttachment, ArchivedMessage } from "../shared/schema";
-import { safeUrl, stableId, textOf } from "../shared/utils";
+import { isFaviconUrl, safeUrl, stableId, textOf } from "../shared/utils";
 import type { AdapterSelectors } from "../adapters/types";
+import { findMessageWrapper } from "./message-wrapper";
 
 const DOCUMENT_EXT = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|zip|json|md)$/i;
 
@@ -19,7 +20,7 @@ export function extractAttachmentsFromMessages(
       const text = textOf(element);
       const filename = filenameFromElement(element, url, text);
       const isImage = element.tagName === "IMG";
-      if (isImage && !includeImages) continue;
+      if (isImage && (!includeImages || isFaviconUrl(url))) continue;
       if (!isImage && !filename && !DOCUMENT_EXT.test(url ?? text)) continue;
       const attachment: ArchivedAttachment = {
         id: stableId(isImage ? "image" : "attachment", attachments.length),
@@ -34,14 +35,6 @@ export function extractAttachmentsFromMessages(
     }
   }
   return attachments;
-}
-
-function findMessageWrapper(message: ArchivedMessage): Element | undefined {
-  const raw = message.rawHtml;
-  if (!raw) return undefined;
-  return Array.from(document.querySelectorAll("[data-message-id], article, [data-testid]")).find(
-    (element) => element.innerHTML === raw || element.innerHTML.includes(raw.slice(0, 200))
-  );
 }
 
 function filenameFromElement(element: Element, url: string | undefined, text: string): string | undefined {

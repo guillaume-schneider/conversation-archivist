@@ -4,8 +4,17 @@ import { exportHtml } from "../export/html-exporter";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
 import { exportZip } from "../export/zip-exporter";
-import { SCHEMA_VERSION, type AnalyzeResult, type ConversationArchive, type ExportOptions, type ExportResult } from "../shared/schema";
+import {
+  SCHEMA_VERSION,
+  type AnalyzeResult,
+  type ConversationArchive,
+  type ExportedFile,
+  type ExportOptions,
+  type ExportResult
+} from "../shared/schema";
 import { warning } from "../shared/utils";
+
+let exportRunning = false;
 
 type RequestMessage =
   | { type: "ARCHIVIST_ANALYZE" }
@@ -20,7 +29,15 @@ chrome.runtime.onMessage.addListener((message: RequestMessage, _sender, sendResp
 
 async function handleMessage(message: RequestMessage): Promise<AnalyzeResult | ExportResult> {
   if (message.type === "ARCHIVIST_ANALYZE") return analyze();
-  if (message.type === "ARCHIVIST_EXPORT") return exportConversation(message.options);
+  if (message.type === "ARCHIVIST_EXPORT") {
+    if (exportRunning) throw new Error("Un export est deja en cours dans cet onglet.");
+    exportRunning = true;
+    try {
+      return await exportConversation(message.options);
+    } finally {
+      exportRunning = false;
+    }
+  }
   throw new Error("Message inconnu.");
 }
 
@@ -75,7 +92,7 @@ async function exportConversation(options: ExportOptions): Promise<ExportResult>
   }
   const archive: ConversationArchive = { ...archiveWithoutDiagnostics, diagnostics };
   const base = archiveBaseName(new Date(conversation.exportedAt), adapter.provider, conversation.title);
-  const files = [];
+  const files: ExportedFile[] = [];
   if (options.formats.includes("json")) {
     files.push({ name: `${base}.json`, mimeType: "application/json", data: exportJson(archive) });
   }
@@ -88,5 +105,22 @@ async function exportConversation(options: ExportOptions): Promise<ExportResult>
   if (options.formats.includes("zip")) {
     files.push({ name: `${base}.zip`, mimeType: "application/zip", data: await exportZip(archive, base) });
   }
-  return { archive, files };
+  files.forEach(saveFile);
+  return { messageCount: messages.length, fileNames: files.map((file) => file.name), warnings: diagnostics.warnings };
+}
+
+/**
+ * Saves a file from the tab itself rather than from the popup: the popup closes as soon as
+ * it loses focus (and a "Save as" dialog takes it), which used to drop the downloads, and
+ * extension messages are JSON, which turned the ZIP bytes into an object. The anchor stays
+ * detached so no page listener sees the click.
+ */
+function saveFile(file: ExportedFile): void {
+  const part = typeof file.data === "string" ? file.data : file.data.slice().buffer;
+  const url = URL.createObjectURL(new Blob([part], { type: file.mimeType }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = file.name;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

@@ -3,7 +3,7 @@
   "name": "Conversation Archivist",
   "version": "0.1.0",
   "description": "Export the currently loaded ChatGPT or Claude conversation locally as JSON, Markdown, HTML, or ZIP.",
-  "permissions": ["activeTab", "downloads"],
+  "permissions": ["activeTab"],
   "host_permissions": ["https://chatgpt.com/*", "https://claude.ai/*"],
   "action": {
     "default_popup": "src/popup/popup.html",

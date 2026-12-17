@@ -10,7 +10,8 @@ export class ClaudeAdapter extends BaseDomAdapter {
       "[data-is-streaming]",
       "main article",
       "main [role='article']",
-      "main [class*='font-claude-message']"
+      "main [class*='font-claude-message']",
+      "main [data-testid]"
     ],
     assistantHints: ["assistant", "claude", "font-claude-message"],
     userHints: ["user", "human"],

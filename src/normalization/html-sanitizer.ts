@@ -70,6 +70,13 @@ function sanitizeNode(root: Node): void {
     }
     for (const attr of Array.from(element.attributes)) {
       const name = attr.name.toLowerCase();
+      if (name === "class" && element.tagName === "CODE") {
+        // Keep only the language token: the Markdown converter reads it for the fence.
+        const language = Array.from(element.classList).filter((token) => /^(language|lang)-[\w#+.-]+$/.test(token));
+        if (language.length > 0) element.setAttribute("class", language.join(" "));
+        else element.removeAttribute(attr.name);
+        continue;
+      }
       if (name.startsWith("on") || !SAFE_ATTRS.has(name)) {
         element.removeAttribute(attr.name);
         continue;

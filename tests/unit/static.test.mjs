@@ -4,7 +4,7 @@ import test from "node:test";
 
 test("manifest keeps permissions minimal and CSP local", () => {
   const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
-  assert.deepEqual(manifest.permissions.sort(), ["activeTab", "downloads"].sort());
+  assert.deepEqual(manifest.permissions, ["activeTab"]);
   assert.deepEqual(manifest.host_permissions, ["https://chatgpt.com/*", "https://claude.ai/*"]);
   assert.match(manifest.content_security_policy.extension_pages, /script-src 'self'/);
   assert.doesNotMatch(manifest.content_security_policy.extension_pages, /https:\/\/(?!chatgpt\.com|claude\.ai)/);

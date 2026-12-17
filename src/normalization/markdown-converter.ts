@@ -1,7 +1,7 @@
 import { extractCodeBlock } from "./code-normalizer";
 import { extractMathText } from "./math-normalizer";
 import { tableToMarkdown } from "./table-normalizer";
-import { escapeMarkdown } from "../shared/utils";
+import { escapeMarkdown, isFaviconUrl } from "../shared/utils";
 
 export function htmlToMarkdown(html: string): string {
   const template = document.createElement("template");
@@ -66,7 +66,7 @@ function renderNode(node: Node): string {
     case "img": {
       const alt = escapeMarkdown(element.getAttribute("alt") ?? "");
       const src = element.getAttribute("src") ?? "";
-      return src ? `![${alt}](${src})` : "";
+      return src && !isFaviconUrl(src) ? `![${alt}](${src})` : "";
     }
     case "math":
       return `$${extractMathText(element) ?? ""}$`;

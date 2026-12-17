@@ -3,6 +3,7 @@ import { sanitizeHtml } from "../normalization/html-sanitizer";
 import type { ArchivedArtifact, ArchivedMessage } from "../shared/schema";
 import { stableId, textOf } from "../shared/utils";
 import type { AdapterSelectors } from "../adapters/types";
+import { findMessageWrapper } from "./message-wrapper";
 
 export function extractArtifactsFromMessages(messages: ArchivedMessage[], selectors: AdapterSelectors): ArchivedArtifact[] {
   const artifacts: ArchivedArtifact[] = [];
@@ -31,12 +32,4 @@ export function extractArtifactsFromMessages(messages: ArchivedMessage[], select
     }
   }
   return artifacts;
-}
-
-function findMessageWrapper(message: ArchivedMessage): Element | undefined {
-  const raw = message.rawHtml;
-  if (!raw) return undefined;
-  return Array.from(document.querySelectorAll("[data-message-id], article, [data-testid]")).find(
-    (element) => element.innerHTML === raw || element.innerHTML.includes(raw.slice(0, 200))
-  );
 }

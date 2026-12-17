@@ -15,6 +15,7 @@ import type {
   ExtractionMode,
   Provider
 } from "../shared/schema";
+import { wait } from "../shared/utils";
 import type { AdapterSelectors, ConversationAdapter, PreparationResult } from "./types";
 
 export abstract class BaseDomAdapter implements ConversationAdapter {
@@ -65,8 +66,4 @@ export abstract class BaseDomAdapter implements ConversationAdapter {
   async validateExtraction(archive: ConversationArchive): Promise<ExtractionDiagnostics> {
     return buildDiagnostics(this.provider, archive);
   }
-}
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

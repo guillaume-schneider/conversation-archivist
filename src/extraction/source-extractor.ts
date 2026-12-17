@@ -1,6 +1,7 @@
 import type { ArchivedMessage, ArchivedSource } from "../shared/schema";
 import { domainOf, safeUrl, stableId, textOf } from "../shared/utils";
 import type { AdapterSelectors } from "../adapters/types";
+import { findMessageWrapper } from "./message-wrapper";
 
 const ORDINARY_LINK_TEXT = /^(https?:\/\/|www\.|mailto:|copy|download|open)$/i;
 
@@ -14,7 +15,9 @@ export async function extractSourcesFromMessages(
     if (!wrapper) continue;
     const candidates = collectSourceCandidates(wrapper, selectors);
     candidates.forEach((element, index) => {
-      const href = element instanceof HTMLAnchorElement ? element.href : element.getAttribute("data-url");
+      // A citation pill can sit inside its link or wrap it.
+      const anchor = element instanceof HTMLAnchorElement ? element : element.closest("a[href]") ?? element.querySelector("a[href]");
+      const href = anchor instanceof HTMLAnchorElement ? anchor.href : element.getAttribute("data-url");
       const url = safeUrl(href)?.href;
       const title = textOf(element).replace(/^\[\d+\]\s*/, "") || element.getAttribute("aria-label") || undefined;
       if (!url && !title) return;
@@ -36,13 +39,6 @@ export async function extractSourcesFromMessages(
     });
   }
   return sources;
-}
-
-function findMessageWrapper(message: ArchivedMessage): Element | undefined {
-  const raw = message.rawHtml;
-  if (!raw) return undefined;
-  const candidates = Array.from(document.querySelectorAll("[data-message-id], article, [data-testid]"));
-  return candidates.find((element) => element.innerHTML === raw || element.innerHTML.includes(raw.slice(0, 200)));
 }
 
 function collectSourceCandidates(wrapper: Element, selectors: AdapterSelectors): Element[] {

@@ -30,13 +30,15 @@ async function runAnalyze(): Promise<void> {
 
 async function runExport(): Promise<void> {
   setBusy(true);
+  // The tab saves the files itself: closing the popup does not interrupt the export.
+  renderWarnings(["Export en cours. Ce popup peut etre ferme, les fichiers seront telecharges a la fin."]);
   try {
     const result = await sendToActiveTab<ExportResult>({ type: "ARCHIVIST_EXPORT", options: readOptions() });
-    for (const file of result.files) {
-      await downloadFile(file.name, file.mimeType, file.data);
-    }
-    renderWarnings(result.archive.diagnostics.warnings.map((item) => `${item.code}: ${item.details}`));
-    messagesEl.textContent = String(result.archive.messages.length);
+    renderWarnings([
+      `Telecharges : ${result.fileNames.join(", ")}`,
+      ...result.warnings.map((item) => `${item.code}: ${item.details}`)
+    ]);
+    messagesEl.textContent = String(result.messageCount);
   } catch (error) {
     renderWarnings([error instanceof Error ? error.message : String(error)]);
   } finally {
@@ -65,17 +67,6 @@ async function sendToActiveTab<T>(message: unknown): Promise<T> {
   const response = await chrome.tabs.sendMessage(tab.id, message);
   if (response?.error) throw new Error(response.error);
   return response as T;
-}
-
-async function downloadFile(name: string, mimeType: string, data: string | Uint8Array): Promise<void> {
-  const blobPart = data instanceof Uint8Array ? data.slice().buffer : data;
-  const blob = new Blob([blobPart], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  try {
-    await chrome.downloads.download({ url, filename: name, saveAs: true });
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
 }
 
 function renderWarnings(items: string[]): void {

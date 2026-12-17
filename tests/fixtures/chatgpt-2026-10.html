@@ -1,0 +1,131 @@
+<!--
+  Fil ChatGPT au format servi depuis fin septembre / octobre 2026. Texte synthetique,
+  structure reprise des sondages publies sur la page reelle : aucun element ne porte
+  data-message-author-role, data-message-id, conversation-turn-* ni .markdown.
+
+  Ce que la fixture fixe :
+    - deux <main>, le premier etant le composeur vide de l'accueil ;
+    - un [data-turn-key] par echange (message utilisateur + reponse) ;
+    - le role en suffixe de data-chatgpt-search-unit-key, l'id dans data-chatgpt-search-message-ids ;
+    - les titres sr-only "You said:" / "ChatGPT said:" a cote du texte ;
+    - les deux formes de bloc de code : [data-code-block-source] > code sans <pre>, et pre > code ;
+    - le code en ligne rendu comme <span class="InlineCode-…"> ;
+    - une reponse d'agent (echange 3) sans unite ni id : racines tertiaire et primaire autour d'une ligne d'activite ;
+    - une reponse (echange 4) precedee d'une ligne "Worked for" dans le meme bloc.
+-->
+<main>
+  <div role="main" class="[container-type:size] relative flex min-h-0">
+    <div class="group/home-composer-layout relative flex min-h-0">
+      <h1 class="heading-xl invisible font-normal whitespace-pre-wrap">Where should we begin?</h1>
+    </div>
+  </div>
+</main>
+<main>
+  <div data-app-action-timeline-scroll role="region" class="thread-scroll-container overflow-x-hidden overflow-y-auto">
+
+    <div data-turn-key="11111111-1111-4111-8111-111111111111">
+      <div data-content-search-turn-key="fallback-turn-0">
+        <div data-talvt-turn-state="complete" class="group flex flex-col">
+          <div class="block-BQZwFn">
+            <h4 class="sr-only m-0 select-none">You said:</h4>
+            <div data-chatgpt-search-unit-key="fallback-turn-0:0:user" data-chatgpt-search-message-ids="11111111-1111-4111-8111-111111111111" class="group/user-message flex flex-col items-end">
+              <div data-content-search-unit-key="fallback-turn-0:0:user" class="w-full">
+                <div data-user-message-bubble="true" class="bg-user-message text-user-message">
+                  <div data-search-result-target><div class="text-size-chat whitespace-pre-wrap">Comment lister les fichiers par taille ?</div></div>
+                  <span data-state="closed" class="contents"><button class="no-drag select-none"></button></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="block-BQZwFn">
+            <span data-chatgpt-agent-turn-start></span>
+            <div data-content-search-unit-key="fallback-turn-0:2:assistant" data-chatgpt-search-unit-key="fallback-turn-0:2:assistant" data-chatgpt-search-message-ids="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa">
+              <h4 data-conversation-role="assistant" class="sr-only m-0 select-none">ChatGPT said:</h4>
+              <div data-chatgpt-selection-message-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" class="group flex min-w-0 flex-col">
+                <div data-selected-text-overlay-target data-markdown-text-style="assistant-message" class="MarkdownRoot-rZKhxa"><p class="Paragraph-kKnbIo">Trie la liste longue par taille :</p><div data-code-block="true" data-markdown-copy data-theme="dark" class="relative Root-iW7ipz"><div data-markdown-copy class="flex items-center font-sans text-sm"><svg><use></use></svg><div class="min-w-0 flex-1 truncate">Bash</div><div class="ms-auto flex items-center"><div data-code-block-controls role="presentation" class="flex items-center"><span data-state="closed" class="contents"><button aria-label="Enable word wrap"><svg></svg></button></span><span data-state="closed" class="contents"><button aria-label="Copy code"><svg></svg></button></span></div></div></div><div data-code-block-source class="text-size-chat overflow-auto"><code class="whitespace-pre! block CodeContent-ybJ8Tl"><span>ls -lS</span></code></div></div><p class="Paragraph-kKnbIo">Les plus gros fichiers viennent en premier.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div data-turn-key="22222222-2222-4222-8222-222222222222">
+      <div data-content-search-turn-key="fallback-turn-1">
+        <div data-talvt-turn-state="complete" class="group flex flex-col">
+          <div class="block-BQZwFn">
+            <h4 class="sr-only m-0 select-none">You said:</h4>
+            <div data-chatgpt-search-unit-key="fallback-turn-1:0:user" data-chatgpt-search-message-ids="22222222-2222-4222-8222-222222222222" class="group/user-message flex flex-col items-end">
+              <div data-content-search-unit-key="fallback-turn-1:0:user" class="w-full">
+                <div data-user-message-bubble="true" class="bg-user-message text-user-message">
+                  <div data-search-result-target><div class="text-size-chat whitespace-pre-wrap">Et en Python ?</div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="block-BQZwFn">
+            <span data-chatgpt-agent-turn-start></span>
+            <div data-content-search-unit-key="fallback-turn-1:2:assistant" data-chatgpt-search-unit-key="fallback-turn-1:2:assistant" data-chatgpt-search-message-ids="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb">
+              <h4 data-conversation-role="assistant" class="sr-only m-0 select-none">ChatGPT said:</h4>
+              <div data-chatgpt-selection-message-id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" class="group flex min-w-0 flex-col">
+                <div data-selected-text-overlay-target data-markdown-text-style="assistant-message" class="MarkdownRoot-rZKhxa"><p class="Paragraph-kKnbIo">Utilise os.scandir :</p><div data-code-block="true" data-markdown-copy data-theme="dark" data-search-result-target class="relative Root-iW7ipz"><div data-markdown-copy class="flex items-center font-sans text-sm"><svg><use></use></svg><div class="min-w-0 flex-1 truncate">Python</div><div class="ms-auto flex items-center"><div data-code-block-controls role="presentation" class="flex items-center"><span data-state="closed" class="contents"><button aria-label="Enable word wrap"><svg></svg></button></span><span data-state="closed" class="contents"><button aria-label="Copy code"><svg></svg></button></span></div></div></div><div class="relative"><div class="InlineCodePane-EYx4bd w-full"><div class="chatgpt-code-scrollport flex w-full"><pre class="m-0 flex-1 px-4"><code>import os
+print(sorted(os.scandir('.'), key=lambda e: e.stat().st_size))</code></pre></div></div><button aria-label="Scroll to bottom" class="absolute z-30"><svg><use></use></svg></button></div></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div data-turn-key="44444444-4444-4444-8444-444444444444">
+      <div data-content-search-turn-key="fallback-turn-2">
+        <div data-talvt-turn-state="complete" class="group flex flex-col">
+          <div class="block-BQZwFn">
+            <h4 class="sr-only m-0 select-none">You said:</h4>
+            <div data-chatgpt-search-unit-key="fallback-turn-2:0:user" data-chatgpt-search-message-ids="44444444-4444-4444-8444-444444444444" class="group/user-message flex flex-col items-end">
+              <div data-content-search-unit-key="fallback-turn-2:0:user" class="w-full">
+                <div data-user-message-bubble="true" class="bg-user-message text-user-message">
+                  <div data-search-result-target><div class="text-size-chat whitespace-pre-wrap">Verifie le fichier de configuration.</div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="block-BQZwFn">
+            <span data-chatgpt-agent-turn-start></span>
+            <div class="flex min-w-0 items-start gap-3">
+              <div class="flex flex-col gap-4"><div data-selected-text-overlay-target data-markdown-text-style="assistant-message" data-markdown-text-tone="tertiary" class="MarkdownRoot-rZKhxa"><p class="Paragraph-kKnbIo"><span>J'ouvre la configuration.</span></p></div><div class="min-w-0 text-size-chat relative"><div class="group/activity-header relative inline-flex min-w-0"><span class="min-w-0 flex-1 truncate"><div data-selected-text-overlay-target data-markdown-text-style="assistant-message" data-markdown-text-tone="tertiary" class="MarkdownRoot-rZKhxa"><p class="Paragraph-kKnbIo"><span>Inspected config.yaml</span></p></div></span></div></div><div data-selected-text-overlay-target data-markdown-text-style="assistant-message" data-markdown-text-tone="primary" class="MarkdownRoot-rZKhxa"><p class="Paragraph-kKnbIo"><span>Le fichier est valide, mais </span><span data-markdown-copy class="InlineCode-Cddi3Y InlineMarkdownIsolate-QWDV4W">timeout</span><span> est defini deux fois.</span></p></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div data-turn-key="55555555-5555-4555-8555-555555555555">
+      <div data-content-search-turn-key="fallback-turn-3">
+        <div data-talvt-turn-state="complete" class="group flex flex-col">
+          <div class="block-BQZwFn">
+            <h4 class="sr-only m-0 select-none">You said:</h4>
+            <div data-chatgpt-search-unit-key="fallback-turn-3:0:user" data-chatgpt-search-message-ids="55555555-5555-4555-8555-555555555555" class="group/user-message flex flex-col items-end">
+              <div data-content-search-unit-key="fallback-turn-3:0:user" class="w-full">
+                <div data-user-message-bubble="true" class="bg-user-message text-user-message">
+                  <div data-search-result-target><div class="text-size-chat whitespace-pre-wrap">Corrige-le.</div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="block-BQZwFn">
+            <span data-chatgpt-agent-turn-start></span>
+            <div class="min-w-0 text-size-chat relative"><div class="group/activity-header relative inline-flex min-w-0"><span class="text-text/60 flex min-w-0">Worked for 5m 34s</span></div></div>
+            <div data-content-search-unit-key="fallback-turn-3:2:assistant" data-chatgpt-search-unit-key="fallback-turn-3:2:assistant" data-chatgpt-search-message-ids="dddddddd-dddd-4ddd-8ddd-dddddddddddd dddddddd-dddd-4ddd-8ddd-dddddddddddd">
+              <h4 data-conversation-role="assistant" class="sr-only m-0 select-none">ChatGPT said:</h4>
+              <div data-chatgpt-selection-message-id="dddddddd-dddd-4ddd-8ddd-dddddddddddd" class="group flex min-w-0 flex-col">
+                <div data-selected-text-overlay-target data-markdown-text-style="assistant-message" class="MarkdownRoot-rZKhxa"><p class="Paragraph-kKnbIo">J'ai supprime la seconde ligne timeout.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</main>

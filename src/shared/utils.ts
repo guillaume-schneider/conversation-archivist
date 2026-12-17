@@ -36,6 +36,15 @@ export function inferRole(element: Element, providerHints: string[] = []): Messa
   return "unknown";
 }
 
+export function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Site icons drawn beside citations: decoration, not conversation content. */
+export function isFaviconUrl(value: string | null | undefined): boolean {
+  return Boolean(value && /favicon/i.test(value));
+}
+
 export function warning(code: string, details: string, messageId?: string): DiagnosticWarning {
   return messageId ? { code, details, messageId } : { code, details };
 }

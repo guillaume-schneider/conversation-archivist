@@ -121,9 +121,11 @@ export interface AnalyzeResult {
   warnings: DiagnosticWarning[];
 }
 
+/** What the content script reports to the popup once the files are saved. */
 export interface ExportResult {
-  archive: ConversationArchive;
-  files: ExportedFile[];
+  messageCount: number;
+  fileNames: string[];
+  warnings: DiagnosticWarning[];
 }
 
 export interface ExportedFile {

@@ -23,6 +23,8 @@ Puis ouvrir `chrome://extensions`, activer le mode developpeur, choisir "Load un
 
 Le mode `Rapide` exporte le DOM deja charge. Le mode `Complet` tente de faire defiler la page pour monter davantage de messages dans le DOM, sans boucle infinie et sans appel reseau applicatif.
 
+Les fichiers sont enregistres par l'onglet lui-meme, dans le dossier de telechargement de Chrome : le popup peut etre ferme pendant l'export. Au premier export de plusieurs formats, Chrome demande d'autoriser le site a "telecharger plusieurs fichiers" ; si cette autorisation a ete refusee, seul le premier fichier arrive (reglage dans `chrome://settings/content/automaticDownloads`).
+
 ## Formats
 
 - JSON canonique versionne.
@@ -48,4 +50,4 @@ Les images et fichiers joints sont detectes et references. Cette premiere versio
 
 ## Confidentialite
 
-L'extension utilise seulement `activeTab` et `downloads`, plus les permissions d'hote limitees a ChatGPT et Claude. Elle ne persiste pas le contenu des conversations dans `storage`.
+L'extension utilise seulement `activeTab`, plus les permissions d'hote limitees a ChatGPT et Claude. Elle ne persiste pas le contenu des conversations dans `storage`.
