@@ -1,6 +1,7 @@
 import type {
   ArchivedArtifact,
   ArchivedAttachment,
+  AttachmentOptions,
   ArchivedMessage,
   ArchivedSource,
   ConversationArchive,
@@ -12,6 +13,7 @@ import type {
 export interface PreparationResult {
   completed: boolean;
   warnings: string[];
+  messages?: ArchivedMessage[];
 }
 
 export interface ConversationAdapter {
@@ -21,7 +23,7 @@ export interface ConversationAdapter {
   extractConversationMetadata(): Promise<ConversationMetadata>;
   extractMessages(): Promise<ArchivedMessage[]>;
   extractSources(messages: ArchivedMessage[]): Promise<ArchivedSource[]>;
-  extractAttachments(messages: ArchivedMessage[]): Promise<ArchivedAttachment[]>;
+  extractAttachments(messages: ArchivedMessage[], options: AttachmentOptions): Promise<ArchivedAttachment[]>;
   extractArtifacts(messages: ArchivedMessage[]): Promise<ArchivedArtifact[]>;
   validateExtraction(archive: ConversationArchive): Promise<ExtractionDiagnostics>;
 }

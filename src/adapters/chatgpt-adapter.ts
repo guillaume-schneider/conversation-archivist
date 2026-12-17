@@ -1,7 +1,8 @@
+import { ThreadCapture } from "./thread-capture";
 import { buildMessage } from "../extraction/message-extractor";
 import type { ArchivedMessage, ExtractionMode } from "../shared/schema";
 import { BaseDomAdapter } from "./base-dom-adapter";
-import { findThreadMessages, findTimelineScroller, sweepTimeline, ThreadCapture, threadMessageContents } from "./chatgpt-thread";
+import { findThreadMessages, findTimelineScroller, sweepTimeline, threadMessageContents } from "./chatgpt-thread";
 import type { AdapterSelectors, PreparationResult } from "./types";
 
 export class ChatGptAdapter extends BaseDomAdapter {

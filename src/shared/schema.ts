@@ -1,6 +1,6 @@
 export const SCHEMA_VERSION = "1.0.0";
 
-export type Provider = "chatgpt" | "claude";
+export type Provider = "chatgpt" | "claude" | "gemini";
 export type MessageRole = "user" | "assistant" | "system" | "tool" | "unknown";
 export type ExportFormat = "json" | "markdown" | "html" | "zip";
 export type ExtractionMode = "fast" | "complete";
@@ -120,6 +120,8 @@ export interface AnalyzeResult {
   messageCount: number;
   warnings: DiagnosticWarning[];
 }
+
+export type AttachmentOptions = Pick<ExportOptions, "includeImages" | "includeAttachments">;
 
 /** What the content script reports to the popup once the files are saved. */
 export interface ExportResult {

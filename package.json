@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local Chromium MV3 extension for archiving visible ChatGPT and Claude conversations.",
+  "description": "Local Chromium MV3 extension for archiving visible ChatGPT, Claude and Gemini conversations.",
   "scripts": {
     "build": "vite build && cp manifest.json dist/manifest.json",
     "test": "node --test tests/unit/*.test.mjs",
@@ -12,6 +12,8 @@
   "devDependencies": {
     "@types/chrome": "^0.0.316",
     "@types/node": "^26.1.1",
+    "fflate": "^0.8.4",
+    "jsdom": "^31.3.0",
     "typescript": "^5.8.3",
     "vite": "^7.0.0"
   }

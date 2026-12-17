@@ -1,59 +1,116 @@
-import "./popup.css";
+﻿import "./popup.css";
 import type { AnalyzeResult, ExportFormat, ExportOptions, ExportResult } from "../shared/schema";
 
 const providerEl = byId("provider");
 const titleEl = byId("title");
 const messagesEl = byId("messages");
-const warningsEl = byId("warnings");
-const progressEl = byId("progress") as HTMLProgressElement;
-const analyzeButton = byId("analyze") as HTMLButtonElement;
+const feedback = byId("warnings");
+const progress = byId("progress") as HTMLProgressElement;
+const analyze = byId("analyze") as HTMLButtonElement;
 const exportButton = byId("export") as HTMLButtonElement;
+const formatLabels = { zip: "ZIP", html: "HTML", json: "JSON", markdown: "Markdown" };
+let available = false;
+let operation: "analyze" | "export" | undefined;
+let refreshPending = false;
+let activeTabId: number | undefined;
+let activeWindowId: number | undefined;
 
-analyzeButton.addEventListener("click", () => void runAnalyze());
+chrome.tabs.onActivated.addListener(info => {
+  if (activeWindowId === undefined || info.windowId === activeWindowId) void runAnalyze();
+});
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (tabId === activeTabId && (change.url || change.status === "complete")) void runAnalyze();
+});
+
+analyze.addEventListener("click", () => void runAnalyze());
 exportButton.addEventListener("click", () => void runExport());
+document.addEventListener("change", updateControls);
 void runAnalyze();
 
 async function runAnalyze(): Promise<void> {
-  setBusy(true);
+  if (operation) {
+    refreshPending = true;
+    return;
+  }
+  operation = "analyze";
+  updateControls();
+  showFeedback("Analyse de l’onglet…");
   try {
-    const result = await sendToActiveTab<AnalyzeResult>({ type: "ARCHIVIST_ANALYZE" });
-    providerEl.textContent = result.provider ?? "Non prise en charge";
-    titleEl.textContent = result.title ?? "-";
-    messagesEl.textContent = String(result.messageCount);
-    renderWarnings(result.warnings.map((item) => item.details));
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    activeTabId = tab?.id;
+    activeWindowId = tab?.windowId;
+    if (!tab || tab.id === undefined) throw new Error("Aucun onglet actif.");
+    const url = tab.url && new URL(tab.url);
+    if (!url || !chrome.runtime.getManifest().host_permissions?.includes(url.origin + "/*")) {
+      throw new Error("Ouvrez une conversation sur chatgpt.com, claude.ai ou gemini.google.com.");
+    }
+    const request = { type: "ARCHIVIST_ANALYZE" };
+    let result: AnalyzeResult;
+    try {
+      result = await sendToTab<AnalyzeResult>(tab.id, request);
+    } catch (error) {
+      if (!/receiving end does not exist/i.test(String(error))) throw error;
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["assets/content-script.js"] });
+      result = await sendToTab<AnalyzeResult>(tab.id, request);
+    }
+    available = Boolean(result.provider);
+    const names = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+    providerEl.textContent = result.provider ? names[result.provider] : "Onglet actif";
+    titleEl.textContent = result.title || "Aucune conversation détectée";
+    titleEl.title = titleEl.textContent;
+    setCount(result.messageCount, "détecté");
+    showFeedback(result.warnings.map(item => item.details).join("\n"), "warning");
   } catch (error) {
-    renderWarnings([error instanceof Error ? error.message : String(error)]);
+    available = false;
+    providerEl.textContent = "Onglet actif";
+    titleEl.textContent = "Conversation inaccessible";
+    titleEl.removeAttribute("title");
+    messagesEl.textContent = "—";
+    byId("count-label").textContent = "messages détectés";
+    showFeedback(errorText(error), "error");
   } finally {
-    setBusy(false);
+    finishOperation();
   }
 }
 
 async function runExport(): Promise<void> {
-  setBusy(true);
-  // The tab saves the files itself: closing the popup does not interrupt the export.
-  renderWarnings(["Export en cours. Ce popup peut etre ferme, les fichiers seront telecharges a la fin."]);
+  const options = readOptions();
+  operation = "export";
+  updateControls();
+  showFeedback("Vous pouvez fermer cette fenêtre pendant l’export.");
   try {
-    const result = await sendToActiveTab<ExportResult>({ type: "ARCHIVIST_EXPORT", options: readOptions() });
-    renderWarnings([
-      `Telecharges : ${result.fileNames.join(", ")}`,
-      ...result.warnings.map((item) => `${item.code}: ${item.details}`)
-    ]);
-    messagesEl.textContent = String(result.messageCount);
+    if (activeTabId === undefined) throw new Error("Aucun onglet actif.");
+    const result = await sendToTab<ExportResult>(activeTabId, { type: "ARCHIVIST_EXPORT", options });
+    setCount(result.messageCount, "exporté");
+    showFeedback("Téléchargement lancé");
+    for (const name of result.fileNames) appendDetail(name);
+    for (const item of result.warnings) appendDetail(item.details, "warning");
   } catch (error) {
-    renderWarnings([error instanceof Error ? error.message : String(error)]);
+    showFeedback(errorText(error), "error");
   } finally {
-    setBusy(false);
+    finishOperation();
   }
 }
 
+function finishOperation(): void {
+  operation = undefined;
+  if (refreshPending) {
+    refreshPending = false;
+    void runAnalyze();
+  } else {
+    updateControls();
+  }
+}
+
+function selectedFormats(): ExportFormat[] {
+  return Array.from(document.querySelectorAll<HTMLInputElement>("input[name=format]:checked"),
+    input => input.value as ExportFormat);
+}
+
 function readOptions(): ExportOptions {
-  const mode = (document.querySelector("input[name='mode']:checked") as HTMLInputElement).value as ExportOptions["mode"];
-  const formats = Array.from(document.querySelectorAll("input[name='format']:checked")).map(
-    (item) => (item as HTMLInputElement).value as ExportFormat
-  );
   return {
-    mode,
-    formats: formats.length ? formats : ["zip"],
+    mode: document.querySelector<HTMLInputElement>("input[name=mode]:checked")!.value as ExportOptions["mode"],
+    formats: selectedFormats(),
     includeImages: (byId("images") as HTMLInputElement).checked,
     includeAttachments: (byId("attachments") as HTMLInputElement).checked,
     includeSources: (byId("sources") as HTMLInputElement).checked,
@@ -61,26 +118,54 @@ function readOptions(): ExportOptions {
   };
 }
 
-async function sendToActiveTab<T>(message: unknown): Promise<T> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id) throw new Error("Aucun onglet actif.");
-  const response = await chrome.tabs.sendMessage(tab.id, message);
+function updateControls(): void {
+  const formats = selectedFormats();
+  const busy = Boolean(operation);
+  analyze.disabled = busy;
+  exportButton.disabled = busy || !available || formats.length === 0;
+  progress.hidden = !busy;
+  for (const field of document.querySelectorAll("fieldset")) field.disabled = busy;
+  const selection = formats.length === 1 ? formatLabels[formats[0]!] : formats.length + " formats";
+  byId("format-summary").textContent = formats.length ? selection : "Aucun format";
+  if (operation === "export") exportButton.textContent = "Export en cours…";
+  else if (!formats.length) exportButton.textContent = "Choisissez un format";
+  else exportButton.textContent = (formats.length === 1 ? "Exporter en " : "Exporter · ") + selection;
+}
+
+function setCount(count: number, label: string): void {
+  messagesEl.textContent = String(count);
+  const suffix = count > 1 ? "s" : "";
+  byId("count-label").textContent = "message" + suffix + " " + label + suffix;
+}
+
+function showFeedback(text: string, tone = "info"): void {
+  feedback.dataset.tone = tone;
+  feedback.textContent = text;
+}
+
+function appendDetail(text: string, className = ""): void {
+  const line = document.createElement("span");
+  line.className = className;
+  line.textContent = text;
+  feedback.append(line);
+}
+
+function errorText(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/receiving end does not exist|could not establish connection/i.test(message)) {
+    return "Ouvrez une conversation ChatGPT, Claude ou Gemini. Si elle est déjà ouverte, actualisez l’onglet.";
+  }
+  return message;
+}
+
+async function sendToTab<T>(tabId: number, message: unknown): Promise<T> {
+  const response = await chrome.tabs.sendMessage(tabId, message);
   if (response?.error) throw new Error(response.error);
   return response as T;
 }
 
-function renderWarnings(items: string[]): void {
-  warningsEl.textContent = items.length ? items.join("\n") : "Pret.";
-}
-
-function setBusy(value: boolean): void {
-  analyzeButton.disabled = value;
-  exportButton.disabled = value;
-  progressEl.hidden = !value;
-}
-
 function byId(id: string): HTMLElement {
   const element = document.getElementById(id);
-  if (!element) throw new Error(`Element manquant: ${id}`);
+  if (!element) throw new Error(`Élément manquant : ${id}`);
   return element;
 }

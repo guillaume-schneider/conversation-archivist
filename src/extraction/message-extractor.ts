@@ -18,18 +18,22 @@ export interface MessageParts {
 
 export function extractMessagesFromDom(providerPrefix: string, selectors: AdapterSelectors): ArchivedMessage[] {
   const candidates = collectMessageElements(selectors);
-  const messages = candidates.map((element, index) => messageFromElement(providerPrefix, element, index, selectors));
+  const messages: ArchivedMessage[] = [];
   const seen = new Set<string>();
-  return messages.filter((message) => {
-    const key = `${message.role}|${message.text}|${message.rawHtml ?? ""}`.slice(0, 4000);
-    if (!message.text && !message.html) return false;
-    if (seen.has(key)) {
-      message.warnings.push("DUPLICATE_MESSAGE_SKIPPED");
-      return false;
-    }
-    seen.add(key);
-    return true;
-  });
+  const contentElements = new Set<Element>();
+  for (const element of candidates) {
+    // Claude may mark both the message wrapper and its content with a message test id.
+    if (contentElements.has(element)) continue;
+    const content = findContentElement(element, selectors) ?? element;
+    contentElements.add(content);
+    const sourceId = element.getAttribute("data-message-id");
+    if (sourceId && seen.has(sourceId)) continue;
+    const message = messageFromElement(providerPrefix, element, content, messages.length, selectors);
+    if (!message.text && !message.html) continue;
+    if (sourceId) seen.add(sourceId);
+    messages.push(message);
+  }
+  return messages;
 }
 
 export function buildMessage(providerPrefix: string, parts: MessageParts): ArchivedMessage {
@@ -70,18 +74,19 @@ function collectMessageElements(selectors: AdapterSelectors): Element[] {
 
 function isUsefulMessageElement(element: Element): boolean {
   const text = textOf(element);
-  return text.length > 0 && !/^(copy|edit|retry|share)$/i.test(text);
+  if (!text) return element.querySelector("img[src], a[download]") !== null;
+  return !/^(copy|edit|retry|share)$/i.test(text);
 }
 
 function messageFromElement(
   providerPrefix: string,
   element: Element,
+  content: Element,
   index: number,
   selectors: AdapterSelectors
 ): ArchivedMessage {
-  const content = findContentElement(element, selectors) ?? element;
   const role = refineRole(inferRole(element), element, selectors);
-  const id = element.getAttribute("data-message-id") ?? element.getAttribute("data-testid") ?? stableId(role, index);
+  const id = element.getAttribute("data-message-id") || stableId(role, index);
   return buildMessage(providerPrefix, { wrapper: element, contents: [content], role, id, index });
 }
 

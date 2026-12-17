@@ -20,12 +20,16 @@ type RequestMessage =
   | { type: "ARCHIVIST_ANALYZE" }
   | { type: "ARCHIVIST_EXPORT"; options: ExportOptions };
 
-chrome.runtime.onMessage.addListener((message: RequestMessage, _sender, sendResponse) => {
-  void handleMessage(message).then(sendResponse).catch((error: unknown) => {
-    sendResponse({ error: error instanceof Error ? error.message : String(error) });
+const isolatedWindow = window as Window & { archivistListenerInstalled?: boolean };
+if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
+  chrome.runtime.onMessage.addListener((message: RequestMessage, _sender, sendResponse) => {
+    void handleMessage(message).then(sendResponse).catch((error: unknown) => {
+      sendResponse({ error: error instanceof Error ? error.message : String(error) });
+    });
+    return true;
   });
-  return true;
-});
+  isolatedWindow.archivistListenerInstalled = true;
+}
 
 async function handleMessage(message: RequestMessage): Promise<AnalyzeResult | ExportResult> {
   if (message.type === "ARCHIVIST_ANALYZE") return analyze();
@@ -44,7 +48,7 @@ async function handleMessage(message: RequestMessage): Promise<AnalyzeResult | E
 async function analyze(): Promise<AnalyzeResult> {
   const adapter = getAdapter();
   if (!adapter) {
-    return { messageCount: 0, warnings: [warning("UNSUPPORTED_PAGE", "Cette page n'est ni chatgpt.com ni claude.ai.")] };
+    return { messageCount: 0, warnings: [warning("UNSUPPORTED_PAGE", "Ouvrez une conversation sur ChatGPT, Claude ou Gemini.")] };
   }
   const metadata = await adapter.extractConversationMetadata();
   const messages = await adapter.extractMessages();
@@ -61,9 +65,9 @@ async function exportConversation(options: ExportOptions): Promise<ExportResult>
   if (!adapter) throw new Error("Page non prise en charge.");
   const preparation = await adapter.preparePage(options.mode);
   const conversation = await adapter.extractConversationMetadata();
-  const messages = await adapter.extractMessages();
+  const messages = preparation.messages ?? await adapter.extractMessages();
   const sources = options.includeSources ? await adapter.extractSources(messages) : [];
-  const attachments = options.includeAttachments || options.includeImages ? await adapter.extractAttachments(messages) : [];
+  const attachments = options.includeAttachments || options.includeImages ? await adapter.extractAttachments(messages, options) : [];
   const artifacts = options.includeArtifacts ? await adapter.extractArtifacts(messages) : [];
   const archiveWithoutDiagnostics = {
     schemaVersion: SCHEMA_VERSION,
@@ -86,8 +90,16 @@ async function exportConversation(options: ExportOptions): Promise<ExportResult>
       warnings: []
     }
   });
-  for (const item of preparation.warnings) {
-    diagnostics.warnings.push(warning(item, "Le chargement complet de la page n'a pas pu etre confirme."));
+  // Reaching the oldest mounted turn does not prove that the site loaded its entire history.
+  const coverageWarnings = new Set(preparation.warnings);
+  coverageWarnings.add(options.mode === "fast" ? "LOADED_MESSAGES_ONLY" : "FULL_HISTORY_UNCONFIRMED");
+  for (const item of coverageWarnings) {
+    const details = item === "LOADED_MESSAGES_ONLY"
+      ? "Mode rapide : messages déjà chargés uniquement. Début de l’historique non vérifié."
+      : item === "FULL_SCROLL_LIMIT_REACHED"
+        ? "Limite de défilement atteinte."
+        : "Mode complet : début de l’historique non vérifié.";
+    diagnostics.warnings.push(warning(item, details));
     diagnostics.status = diagnostics.status === "failed" ? "failed" : "partial";
   }
   const archive: ConversationArchive = { ...archiveWithoutDiagnostics, diagnostics };

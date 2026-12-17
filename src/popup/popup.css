@@ -1,84 +1,107 @@
-body {
-  width: 360px;
-  margin: 0;
-  color: #1f2933;
-  background: #f7f7f4;
-  font: 14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif;
+﻿:root {
+  font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+  color: #233a32;
+  background: #faf9f5;
+  accent-color: #21634f;
 }
 
-main {
-  padding: 16px;
-}
-
-h1 {
-  margin: 0 0 14px;
-  font-size: 20px;
-}
-
-.status {
-  margin: 0 0 14px;
-}
-
-.status div {
-  display: grid;
-  grid-template-columns: 92px 1fr;
-  gap: 8px;
-  margin: 5px 0;
-}
-
-dt {
-  color: #52606d;
-}
-
-dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-fieldset {
-  border: 1px solid #d9ded8;
-  border-radius: 8px;
-  margin: 10px 0;
-  padding: 10px;
-  background: #fff;
-}
-
-legend {
-  color: #52606d;
-}
-
-label {
-  display: block;
-  margin: 6px 0;
-}
-
-.actions {
+* { box-sizing: border-box; }
+body { margin: 0; width: 376px; }
+button, summary, label { cursor: pointer; }
+button { font: inherit; }
+:focus-visible { outline: 3px solid #a34a15; outline-offset: 3px; }
+.masthead, main, footer { padding-inline: 20px; }
+.masthead {
   display: flex;
-  gap: 8px;
-  margin-top: 12px;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  border-bottom: 1px solid #dcded5;
 }
-
-button {
-  flex: 1;
+h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.025em; }
+.archive-mark {
+  width: 22px;
+  height: 18px;
+  border: 2px solid #21634f;
+  border-top: 5px double #21634f;
+  border-radius: 2px;
+}
+.archive-mark::after {
+  content: "";
+  display: block;
+  width: 8px;
+  margin: 3px auto;
+  border-top: 2px solid #21634f;
+}
+#analyze {
+  margin-left: auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: transparent;
+  color: #295442;
+  border: 1px solid #cbd4cb;
+  border-radius: 50%;
+  font-size: 21px;
+}
+#analyze:hover:enabled { background: #e5eee6; }
+.conversation {
+  background: #193f34;
+  color: #fffdf6;
+  padding: 16px 18px;
+  margin: 18px 0;
+  border-radius: 8px;
+}
+#provider { color: #c6dfcf; font-size: 12px; font-weight: 600; }
+h2 {
+  font: 500 25px/1.13 Georgia, serif;
+  margin: 6px 0 12px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.conversation p { margin: 0; font-size: 12px; color: #d7e7db; }
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+legend, summary { padding: 0; font-weight: 650; }
+legend { margin-bottom: 8px; }
+.mode-grid, .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.mode-grid label {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 9px;
+  background: white;
+  border: 1px solid #cbd4cb;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.mode-grid label:has(:checked) { background: #e8f0e9; border-color: #48785e; }
+input { margin: 0; }
+small { display: block; font-size: 12px; color: #53665b; font-weight: 400; }
+details { margin-top: 14px; border-block: 1px solid #dcded5; }
+summary { padding: 12px 0; }
+#format-summary { float: right; font-size: 12px; font-weight: 500; color: #53665b; }
+.options { display: grid; gap: 12px; padding: 0 0 14px; }
+.choices { gap: 0 8px; }
+.choices label { display: flex; align-items: center; gap: 9px; min-height: 30px; }
+footer { padding-block: 14px; background: #faf9f5; }
+#export {
+  width: 100%;
   border: 0;
   border-radius: 6px;
-  padding: 9px 10px;
-  color: #fff;
-  background: #255c46;
-  cursor: pointer;
+  background: #21634f;
+  color: white;
+  padding: 11px 16px;
+  font-weight: 650;
 }
-
-button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-progress {
-  width: 100%;
-  margin-top: 12px;
-}
-
-#warnings {
-  margin-top: 12px;
-  color: #8a4b00;
-}
+#export:hover:enabled { background: #194f3f; }
+button:disabled { opacity: .58; cursor: default; }
+progress { width: 100%; height: 5px; }
+#warnings { white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; }
+#warnings:not(:empty) { margin-top: 10px; }
+#warnings[data-tone="error"] { color: #99372a; }
+#warnings[data-tone="warning"], .warning { color: #79500e; }
+#warnings strong, #warnings span { display: block; }
+#warnings span { margin-top: 4px; }

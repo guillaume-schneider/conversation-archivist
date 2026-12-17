@@ -1,8 +1,8 @@
 # Conversation Archivist
 
-Conversation Archivist est une extension Chromium Manifest V3 locale pour exporter la conversation actuellement ouverte et chargee sur `https://chatgpt.com/*` ou `https://claude.ai/*`.
+Conversation Archivist est une extension Chromium Manifest V3 locale pour exporter la conversation actuellement ouverte et chargee sur `https://chatgpt.com/*`, `https://claude.ai/*` ou `https://gemini.google.com/*`.
 
-Elle ne contacte aucun serveur d'archivage, ne contient pas de telemetrie, ne charge pas de script distant et n'utilise pas d'API privee ChatGPT ou Claude. L'extraction se fait depuis le DOM visible ou charge dans l'onglet.
+Elle ne contacte aucun serveur d'archivage, ne contient pas de telemetrie, ne charge pas de script distant et n'utilise pas d'API privee ChatGPT, Claude ou Gemini. L'extraction se fait depuis le DOM visible ou charge dans l'onglet.
 
 ## Installation
 
@@ -15,13 +15,15 @@ Puis ouvrir `chrome://extensions`, activer le mode developpeur, choisir "Load un
 
 ## Utilisation
 
-1. Ouvrir une conversation ChatGPT ou Claude.
+1. Ouvrir une conversation ChatGPT, Claude ou Gemini.
 2. Ouvrir le popup "Conversation Archivist".
-3. Cliquer sur `Analyser`.
-4. Choisir le mode et les formats.
-5. Cliquer sur `Exporter`.
+3. Vérifier le titre et le nombre de messages détectés automatiquement. Le bouton « Analyser à nouveau » actualise ces informations.
+4. Choisir le mode de capture. Ouvrir « Options d’export » pour modifier les formats ou les ressources.
+5. Cliquer sur « Exporter en ZIP » ou sur le bouton correspondant aux formats sélectionnés.
 
 Le mode `Rapide` exporte le DOM deja charge. Le mode `Complet` tente de faire defiler la page pour monter davantage de messages dans le DOM, sans boucle infinie et sans appel reseau applicatif.
+
+Le rapport indique le nombre de messages exportés et signale quand le début de l’historique reste non vérifié. Le ZIP est présélectionné et contient les trois formats de lecture. Les cases Images et Fichiers joints contrôlent séparément les références ajoutées à l’inventaire des ressources.
 
 Les fichiers sont enregistres par l'onglet lui-meme, dans le dossier de telechargement de Chrome : le popup peut etre ferme pendant l'export. Au premier export de plusieurs formats, Chrome demande d'autoriser le site a "telecharger plusieurs fichiers" ; si cette autorisation a ete refusee, seul le premier fichier arrive (reglage dans `chrome://settings/content/automaticDownloads`).
 
@@ -34,7 +36,7 @@ Les fichiers sont enregistres par l'onglet lui-meme, dans le dossier de telechar
 
 ## Limites connues
 
-Les interfaces ChatGPT et Claude changent souvent. Les selecteurs fournis sont des strategies robustes mais non confirmes par des fixtures DOM reelles dans ce depot. Une extraction partielle est signalee par `diagnostics.status = "partial"` et par des avertissements explicites.
+Les interfaces ChatGPT, Claude et Gemini changent souvent. Les selecteurs fournis sont des strategies robustes mais non confirmes par des fixtures DOM reelles dans ce depot. Une extraction partielle est signalee par `diagnostics.status = "partial"` et par des avertissements explicites.
 
 Les images et fichiers joints sont detectes et references. Cette premiere version ne force pas encore leur telechargement binaire dans `assets/`; elle conserve les URL et statuts detectables sans appeler d'endpoints internes.
 
@@ -50,4 +52,4 @@ Les images et fichiers joints sont detectes et references. Cette premiere versio
 
 ## Confidentialite
 
-L'extension utilise seulement `activeTab`, plus les permissions d'hote limitees a ChatGPT et Claude. Elle ne persiste pas le contenu des conversations dans `storage`.
+L’extension utilise `activeTab` pour identifier l’onglet et `scripting` pour y charger son lecteur si la conversation était déjà ouverte. Les permissions d’hôte couvrent ChatGPT, Claude et Gemini. Elle ne persiste pas le contenu des conversations dans `storage`.

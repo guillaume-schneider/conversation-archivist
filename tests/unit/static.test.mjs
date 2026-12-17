@@ -4,8 +4,9 @@ import test from "node:test";
 
 test("manifest keeps permissions minimal and CSP local", () => {
   const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
-  assert.deepEqual(manifest.permissions, ["activeTab"]);
-  assert.deepEqual(manifest.host_permissions, ["https://chatgpt.com/*", "https://claude.ai/*"]);
+  assert.deepEqual(manifest.permissions, ["activeTab", "scripting"]);
+  assert.deepEqual(manifest.host_permissions, ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*"]);
+  assert.deepEqual(manifest.content_scripts[0].matches, manifest.host_permissions);
   assert.match(manifest.content_security_policy.extension_pages, /script-src 'self'/);
   assert.doesNotMatch(manifest.content_security_policy.extension_pages, /https:\/\/(?!chatgpt\.com|claude\.ai)/);
 });
@@ -14,6 +15,7 @@ test("required source layout exists", () => {
   for (const path of [
     "src/adapters/chatgpt-adapter.ts",
     "src/adapters/claude-adapter.ts",
+    "src/adapters/gemini-adapter.ts",
     "src/export/zip-exporter.ts",
     "src/diagnostics/extraction-report.ts",
     "docs/schema.md",

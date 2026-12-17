@@ -5,7 +5,7 @@ Version actuelle: `1.0.0`.
 `ConversationArchive` contient:
 
 - `schemaVersion`
-- `provider`: `chatgpt` ou `claude`
+- `provider`: `chatgpt`, `claude` ou `gemini`
 - `conversation`: titre, URL, date d'export, langue si disponible
 - `messages`: messages ordonnes
 - `sources`: citations et sources rattachees aux messages

@@ -57,3 +57,8 @@ Artifacts:
 ## Hypotheses
 
 Ces strategies privilegient les attributs semantiques et `data-*`, puis retombent sur `article` et `role='article'`. Elles doivent etre ajustees avec des fixtures DOM anonymisees lorsque les interfaces changent.
+## Gemini
+
+Sur `gemini.google.com`, l'adaptateur lit les elements `user-query` et `model-response` dans l'ordre du fil. Les invites proviennent de `.query-text` et les reponses de `message-content`. Le jeu d'essai synthetique se trouve dans `tests/fixtures/simple-gemini.html`.
+
+Le mode Complet remonte le panneau qui fait défiler les messages. Il conserve une copie des échanges à chaque étape, y compris leurs liens et pièces jointes, avant que Gemini puisse les retirer de la page. Au sommet, il attend jusqu’à huit secondes le chargement d’une page précédente. Le parcours est limité à quatre minutes. Le rapport signale la limite atteinte ou un début d’historique non vérifié.

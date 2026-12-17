@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
@@ -7,42 +7,57 @@
     <script type="module" src="./popup.ts"></script>
   </head>
   <body>
-    <main>
+    <header class="masthead">
+      <span class="archive-mark" aria-hidden="true"></span>
       <h1>Conversation Archivist</h1>
-      <dl class="status">
-        <div><dt>Plateforme</dt><dd id="provider">Non analysee</dd></div>
-        <div><dt>Titre</dt><dd id="title">-</dd></div>
-        <div><dt>Messages</dt><dd id="messages">-</dd></div>
-      </dl>
+      <button id="analyze" type="button" aria-label="Analyser à nouveau" title="Analyser à nouveau">↻</button>
+    </header>
+    <main>
+      <section class="conversation" aria-labelledby="title">
+        <span id="provider">Conversation active</span>
+        <h2 id="title">Analyse de l’onglet…</h2>
+        <p><strong id="messages">—</strong> <span id="count-label">messages détectés</span></p>
+      </section>
 
-      <fieldset>
-        <legend>Mode</legend>
-        <label><input type="radio" name="mode" value="complete" checked /> Complet</label>
-        <label><input type="radio" name="mode" value="fast" /> Rapide</label>
+      <fieldset class="modes">
+        <legend>Mode de capture</legend>
+        <div class="mode-grid">
+          <label><input type="radio" name="mode" value="complete" checked />
+            <span>Complet<small>Parcourir l’historique</small></span></label>
+          <label><input type="radio" name="mode" value="fast" />
+            <span>Rapide<small>Messages chargés</small></span></label>
+        </div>
       </fieldset>
 
-      <fieldset>
-        <legend>Formats</legend>
-        <label><input type="checkbox" name="format" value="json" checked /> JSON</label>
-        <label><input type="checkbox" name="format" value="markdown" checked /> Markdown</label>
-        <label><input type="checkbox" name="format" value="html" checked /> HTML</label>
-        <label><input type="checkbox" name="format" value="zip" checked /> ZIP</label>
-      </fieldset>
-
-      <fieldset>
-        <legend>Ressources</legend>
-        <label><input id="images" type="checkbox" checked /> Images</label>
-        <label><input id="attachments" type="checkbox" checked /> Fichiers joints</label>
-        <label><input id="sources" type="checkbox" checked /> Sources</label>
-        <label><input id="artifacts" type="checkbox" checked /> Artifacts</label>
-      </fieldset>
-
-      <div class="actions">
-        <button id="analyze" type="button">Analyser</button>
-        <button id="export" type="button">Exporter</button>
-      </div>
-      <progress id="progress" hidden></progress>
-      <section id="warnings" aria-live="polite"></section>
+      <details>
+        <summary>Options d’export <span id="format-summary">ZIP</span></summary>
+        <div class="options">
+          <fieldset>
+            <legend>Formats</legend>
+            <div class="choices">
+              <label><input type="checkbox" name="format" value="zip" checked /> ZIP</label>
+              <label><input type="checkbox" name="format" value="markdown" /> Markdown</label>
+              <label><input type="checkbox" name="format" value="json" /> JSON</label>
+              <label><input type="checkbox" name="format" value="html" /> HTML</label>
+            </div>
+            <small>Le ZIP contient les trois formats et le rapport d’extraction.</small>
+          </fieldset>
+          <fieldset>
+            <legend>Ressources à référencer</legend>
+            <div class="choices">
+              <label><input id="images" type="checkbox" checked /> Images</label>
+              <label><input id="attachments" type="checkbox" checked /> Fichiers joints</label>
+              <label><input id="sources" type="checkbox" checked /> Sources</label>
+              <label><input id="artifacts" type="checkbox" checked /> Artefacts</label>
+            </div>
+          </fieldset>
+        </div>
+      </details>
     </main>
+    <footer>
+      <button id="export" type="button" disabled>Exporter en ZIP</button>
+      <progress id="progress" aria-label="Opération en cours" hidden></progress>
+      <div id="warnings" role="status" aria-live="polite" aria-atomic="true"></div>
+    </footer>
   </body>
 </html>

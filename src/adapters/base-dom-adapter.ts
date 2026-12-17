@@ -7,6 +7,7 @@ import { extractSourcesFromMessages } from "../extraction/source-extractor";
 import type {
   ArchivedArtifact,
   ArchivedAttachment,
+  AttachmentOptions,
   ArchivedMessage,
   ArchivedSource,
   ConversationArchive,
@@ -55,8 +56,8 @@ export abstract class BaseDomAdapter implements ConversationAdapter {
     return extractSourcesFromMessages(messages, this.selectors);
   }
 
-  async extractAttachments(messages: ArchivedMessage[]): Promise<ArchivedAttachment[]> {
-    return extractAttachmentsFromMessages(messages, this.selectors, true);
+  async extractAttachments(messages: ArchivedMessage[], options: AttachmentOptions): Promise<ArchivedAttachment[]> {
+    return extractAttachmentsFromMessages(messages, this.selectors, options);
   }
 
   async extractArtifacts(messages: ArchivedMessage[]): Promise<ArchivedArtifact[]> {

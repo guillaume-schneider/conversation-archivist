@@ -1,4 +1,4 @@
-import type { ArchivedAttachment, ArchivedMessage } from "../shared/schema";
+import type { ArchivedAttachment, ArchivedMessage, AttachmentOptions } from "../shared/schema";
 import { isFaviconUrl, safeUrl, stableId, textOf } from "../shared/utils";
 import type { AdapterSelectors } from "../adapters/types";
 import { findMessageWrapper } from "./message-wrapper";
@@ -8,19 +8,20 @@ const DOCUMENT_EXT = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|zip|json|md)$/i;
 export function extractAttachmentsFromMessages(
   messages: ArchivedMessage[],
   selectors: AdapterSelectors,
-  includeImages: boolean
+  options: AttachmentOptions
 ): ArchivedAttachment[] {
   const attachments: ArchivedAttachment[] = [];
   for (const message of messages) {
     const wrapper = findMessageWrapper(message);
     if (!wrapper) continue;
-    const candidates = selectors.attachmentCandidates.flatMap((selector) => Array.from(wrapper.querySelectorAll(selector)));
+    const candidates = wrapper.querySelectorAll(selectors.attachmentCandidates.join(", "));
     for (const element of candidates) {
       const url = safeUrl(element.getAttribute("href") ?? element.getAttribute("src"))?.href;
       const text = textOf(element);
       const filename = filenameFromElement(element, url, text);
       const isImage = element.tagName === "IMG";
-      if (isImage && (!includeImages || isFaviconUrl(url))) continue;
+      if (isImage && (!options.includeImages || isFaviconUrl(url))) continue;
+      if (!isImage && !options.includeAttachments) continue;
       if (!isImage && !filename && !DOCUMENT_EXT.test(url ?? text)) continue;
       const attachment: ArchivedAttachment = {
         id: stableId(isImage ? "image" : "attachment", attachments.length),
