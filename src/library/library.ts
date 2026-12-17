@@ -14,7 +14,7 @@ import {
 } from "./folder";
 import { syncBackup } from "./backup";
 import { centralFailure } from "./central";
-import { RefreshSession, refreshText } from "./refresh";
+import { checkText, RefreshSession, refreshText } from "./refresh";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
 import { listArchives, readArchive, readFiles, type StoredFile } from "./store";
 
@@ -358,32 +358,46 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   download.addEventListener("click", () => void runExport(summary.key, find<HTMLSelectElement>("select").value as Format, download));
   find(".delete").addEventListener("click", () => void remove(summary));
   item.dataset.key = summary.key;
-  find(".refresh").addEventListener("click", () => void runRefresh([summary]));
+  find(".refresh").addEventListener("click", () => void runSession("update", [summary]));
   showRefresh(item);
   return item;
 }
 
-/* Updating archives from here: see refresh.ts. */
+/* Checking and updating archives from here: see refresh.ts. */
+type Line = { text: string; failed?: boolean; running?: boolean; behind?: boolean };
+type Run = "check" | "update";
 let session: RefreshSession | undefined;
-/** Each archive's last update line; kept across renders of the list, which saves trigger. */
-const refreshLines = new Map<string, { text: string; failed?: boolean; running?: boolean }>();
-const refreshAll = byId("refresh-all") as HTMLButtonElement;
+/** Each archive's last check or update line; kept across renders of the list, which saves trigger. */
+const refreshLines = new Map<string, Line>();
+/** Archives the last check found behind their conversation. */
+const behind = new Set<string>();
+const runButtons: Record<Run | "behind", HTMLButtonElement> = {
+  check: byId("check-all") as HTMLButtonElement,
+  update: byId("refresh-all") as HTMLButtonElement,
+  behind: byId("refresh-behind") as HTMLButtonElement
+};
+const WINDOW_NOTE = "Chacune s’ouvre à son tour dans une fenêtre à part, qui se ferme à la fin. Laissez cette fenêtre ouverte, même derrière les autres : " +
+  "réduite, les sites ne chargent plus les messages.";
 
-refreshAll.addEventListener("click", () => {
+function startOrStop(kind: Run, button: HTMLButtonElement, pick: (archives: ArchiveSummary[]) => ArchiveSummary[], ask: (count: number) => string): void {
   if (session) {
     session.stop();
-    refreshAll.disabled = true;
-    refreshAll.textContent = "Arrêt après cette conversation…";
+    button.disabled = true;
+    button.textContent = "Arrêt après cette conversation…";
     return;
   }
   void listArchives().then(archives => {
-    if (!archives.length) return;
-    const question = "Mettre à jour " + plural(archives.length, "conversation") + " ?\n\n" +
-      "Chacune s’ouvre à son tour dans une fenêtre à part, qui se ferme à la fin. Laissez cette fenêtre ouverte, même derrière les autres : " +
-      "réduite, les sites ne chargent plus les messages. Comptez quelques secondes par conversation.";
-    if (confirm(question)) void runRefresh(archives, true);
+    const chosen = pick(archives);
+    if (chosen.length && confirm(ask(chosen.length) + "\n\n" + WINDOW_NOTE)) void runSession(kind, chosen, button);
   });
-});
+}
+
+runButtons.check.addEventListener("click", () => startOrStop("check", runButtons.check, archives => archives,
+  count => "Vérifier si " + (count > 1 ? count + " conversations ont" : "la conversation a") + " de nouveaux messages ? Rien n’est enregistré."));
+runButtons.update.addEventListener("click", () => startOrStop("update", runButtons.update, archives => archives,
+  count => "Mettre à jour " + plural(count, "conversation") + " ? Comptez quelques secondes par conversation."));
+runButtons.behind.addEventListener("click", () => startOrStop("update", runButtons.behind, archives => archives.filter(item => behind.has(item.key)),
+  count => "Mettre à jour " + plural(count, "conversation") + (count > 1 ? " qui ont" : " qui a") + " du nouveau ?"));
 
 function showRefresh(item: HTMLElement): void {
   const line = refreshLines.get(item.dataset.key ?? "");
@@ -392,45 +406,76 @@ function showRefresh(item: HTMLElement): void {
   text.textContent = line?.text ?? "";
   text.classList.toggle("failed", Boolean(line?.failed));
   text.classList.toggle("running", Boolean(line?.running));
-  item.querySelector<HTMLButtonElement>(".refresh")!.disabled = Boolean(session);
+  text.classList.toggle("behind", Boolean(line?.behind));
+  const button = item.querySelector<HTMLButtonElement>(".refresh")!;
+  button.disabled = Boolean(session);
+  button.classList.toggle("wanted", behind.has(item.dataset.key ?? ""));
 }
 
-async function runRefresh(archives: ArchiveSummary[], all = false): Promise<void> {
+function showRunButtons(): void {
+  const labels = { check: "Vérifier les nouveaux messages", update: "Tout mettre à jour", behind: "Mettre à jour celles qui ont du nouveau (" + behind.size + ")" };
+  for (const [name, button] of Object.entries(runButtons) as [keyof typeof runButtons, HTMLButtonElement][]) {
+    if (button.dataset.running) continue;
+    button.textContent = labels[name];
+    button.disabled = Boolean(session);
+  }
+  runButtons.behind.hidden = !behind.size;
+}
+
+async function runSession(kind: Run, archives: ArchiveSummary[], button?: HTMLButtonElement): Promise<void> {
   if (session) return;
   const current = session = new RefreshSession();
-  refreshAll.textContent = "Arrêter la mise à jour";
+  if (button) {
+    button.dataset.running = "true";
+    button.textContent = kind === "check" ? "Arrêter la vérification" : "Arrêter la mise à jour";
+  }
+  showRunButtons();
+  if (button) button.disabled = false;
   list.querySelectorAll<HTMLElement>(".archive").forEach(showRefresh);
+  let done = 0;
   let changed = 0;
   let failed = 0;
-  let done = 0;
   try {
     for (const [position, summary] of archives.entries()) {
       const prefix = archives.length > 1 ? position + 1 + "/" + archives.length + " · " : "";
-      const show = (line: { text: string; failed?: boolean; running?: boolean }) => {
+      const show = (line: Line) => {
         refreshLines.set(summary.key, line);
         const item = list.querySelector<HTMLElement>(`.archive[data-key="${CSS.escape(summary.key)}"]`);
         if (item) showRefresh(item);
         status.textContent = prefix + "« " + summary.title + " » : " + line.text;
       };
       show({ text: "En attente…", running: true });
-      const outcome = await current.refresh(summary, text => show({ text, running: true }));
-      if (outcome.status === "stopped") {
-        refreshLines.delete(summary.key);
-        break;
+      const progress = (text: string) => show({ text, running: true });
+      if (kind === "check") {
+        const outcome = await current.check(summary, progress);
+        if (outcome.status === "stopped") { refreshLines.delete(summary.key); break; }
+        done++;
+        if (outcome.status === "failed") failed++;
+        const isBehind = outcome.status === "checked" && outcome.unarchived > 0;
+        if (isBehind) { changed++; behind.add(summary.key); } else behind.delete(summary.key);
+        show({ text: checkText(outcome), failed: outcome.status === "failed", behind: isBehind });
+      } else {
+        const outcome = await current.refresh(summary, progress);
+        if (outcome.status === "stopped") { refreshLines.delete(summary.key); break; }
+        done++;
+        if (outcome.status === "failed") failed++;
+        else {
+          behind.delete(summary.key);
+          if (outcome.update.added + outcome.update.edited + outcome.update.superseded) changed++;
+        }
+        show({ text: refreshText(outcome), failed: outcome.status === "failed" });
       }
-      done++;
-      if (outcome.status === "failed") failed++;
-      else if (outcome.update.added + outcome.update.edited + outcome.update.superseded) changed++;
-      show({ text: refreshText(outcome), failed: outcome.status === "failed" });
     }
   } finally {
     await current.close();
     session = undefined;
-    refreshAll.disabled = false;
-    refreshAll.textContent = "Tout mettre à jour";
-    if (all) {
-      status.textContent = "Mise à jour terminée : " + plural(done, "conversation") + " sur " + archives.length +
-        (changed ? ", " + changed + " avec du nouveau" : "") + (failed ? ", " + plural(failed, "échec") : "") + ".";
+    if (button) delete button.dataset.running;
+    showRunButtons();
+    if (button) {
+      status.textContent = (kind === "check" ? "Vérification terminée : " : "Mise à jour terminée : ") +
+        plural(done, "conversation") + " sur " + archives.length +
+        (changed ? ", " + changed + (kind === "check" ? " à mettre à jour" : " avec du nouveau") : kind === "check" && done ? ", aucune n’a de nouveau message" : "") +
+        (failed ? ", " + plural(failed, "échec") : "") + ".";
     }
     await renderList();
   }

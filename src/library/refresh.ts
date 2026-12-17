@@ -11,6 +11,11 @@ export type RefreshOutcome =
   | { status: "failed"; reason: string }
   | { status: "stopped" };
 
+export type CheckOutcome =
+  | { status: "checked"; unarchived: number }
+  | { status: "failed"; reason: string }
+  | { status: "stopped" };
+
 const OPTIONS: ExportOptions = {
   destination: "library",
   mode: "complete",
@@ -32,6 +37,22 @@ export class RefreshSession {
   /** Stops after the current step: an update already saving is left to finish in its tab. */
   stop(): void {
     this.stopped = true;
+  }
+
+  /**
+   * Only looks: opens the conversation and counts the loaded messages its archive lacks or
+   * holds with another text (the newest ones, where a conversation grows). Saves nothing.
+   */
+  async check(summary: ArchiveSummary, progress: (text: string) => void): Promise<CheckOutcome> {
+    if (this.stopped) return { status: "stopped" };
+    try {
+      progress("Ouverture de la conversation…");
+      const page = await this.waitForConversation(await this.open(summary.url), summary.key);
+      if (!page) return this.stopped ? { status: "stopped" } : { status: "failed", reason: "conversation introuvable ou connexion requise" };
+      return { status: "checked", unarchived: page.unarchived ?? 0 };
+    } catch (error) {
+      return { status: "failed", reason: error instanceof Error ? error.message : String(error) };
+    }
   }
 
   async refresh(summary: ArchiveSummary, progress: (text: string) => void): Promise<RefreshOutcome> {
@@ -107,6 +128,14 @@ export class RefreshSession {
 
 function pause(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/** One line for an archive's row once checked. */
+export function checkText(outcome: CheckOutcome): string {
+  if (outcome.status === "stopped") return "Vérification arrêtée.";
+  if (outcome.status === "failed") return "Échec : " + outcome.reason + ".";
+  const n = outcome.unarchived;
+  return n ? n + (n > 1 ? " nouveaux messages" : " nouveau message") + " à archiver." : "Aucun nouveau message.";
 }
 
 /** One line for an archive's row once updated. */

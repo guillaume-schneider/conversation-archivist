@@ -112,17 +112,36 @@ test("the archives page opens a conversation in its own window, updates it and c
   await until(() => doc.querySelector(".archive"), "archive listed");
   assert.match(doc.querySelector(".archive .figures").textContent, /^4 messages/);
 
-  doc.querySelector(".archive .refresh").click();
-  await until(() => windows.length === 1, "window opened");
+  // A check only looks: it counts what the archive lacks and saves nothing.
+  doc.getElementById("check-all").click();
+  await until(() => /^2 nouveaux messages à archiver\.$/.test(doc.querySelector(".archive .refresh-status")?.textContent ?? ""), "check reported");
+  await until(() => windows.length === 1 && !windows[0].open, "check window closed");
+  await until(() => /Vérification terminée : 1 conversation sur 1, 1 à mettre à jour\./.test(doc.getElementById("status").textContent), "check summed up");
+  assert.match(doc.querySelector(".archive .figures").textContent, /^4 messages/, "nothing saved");
+  const behind = doc.getElementById("refresh-behind");
+  assert.equal(behind.hidden, false);
+  assert.equal(behind.textContent, "Mettre à jour celles qui ont du nouveau (1)");
+  assert.ok(doc.querySelector(".archive .refresh").classList.contains("wanted"));
+
+  // Then only those are updated.
+  behind.click();
+  await until(() => windows.length === 2, "window opened");
   assert.equal(doc.querySelector(".archive .refresh").disabled, true, "one update at a time");
   await until(() => /Mise à jour : 2 nouveaux messages\./.test(doc.querySelector(".archive .refresh-status")?.textContent ?? ""), "update reported");
-  await until(() => !windows[0].open, "window closed");
+  await until(() => !windows[1].open, "window closed");
   await until(() => /^6 messages/.test(doc.querySelector(".archive .figures").textContent), "list updated");
   assert.equal(doc.querySelector(".archive .refresh").disabled, false);
+  assert.equal(behind.hidden, true, "nothing left behind");
+  assert.equal(doc.querySelector(".archive .refresh").classList.contains("wanted"), false);
+
+  // Checking again finds nothing.
+  doc.getElementById("check-all").click();
+  await until(() => doc.querySelector(".archive .refresh-status")?.textContent === "Aucun nouveau message.", "nothing new");
+  await until(() => /aucune n’a de nouveau message/.test(doc.getElementById("status").textContent), "check summed up again");
 
   // Updating all of them again: nothing new, and the window closes too.
   doc.getElementById("refresh-all").click();
-  await until(() => windows.length === 2 && !windows[1].open, "second run done");
+  await until(() => windows.length === 4 && !windows[3].open, "second run done");
   await until(() => /Mise à jour terminée : 1 conversation sur 1\./.test(doc.getElementById("status").textContent), "run summed up");
   assert.equal(doc.querySelector(".archive .refresh-status").textContent, "Déjà à jour.");
   assert.equal(doc.getElementById("refresh-all").textContent, "Tout mettre à jour");

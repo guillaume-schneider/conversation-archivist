@@ -221,3 +221,6 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 .refresh-status.failed { color: #99372a; }
 @keyframes refresh-pulse { from { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .refresh-status.running::before { animation: none; } }
+.refresh-status.behind { color: #88511d; font-weight: 600; }
+.actions .refresh.wanted { border-color: #ba7933; color: #88511d; font-weight: 600; }
+#refresh-behind { border-color: #ba7933; color: #88511d; font-weight: 600; }
