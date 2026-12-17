@@ -105,3 +105,15 @@ progress { width: 100%; height: 5px; }
 #warnings[data-tone="warning"], .warning { color: #79500e; }
 #warnings strong, #warnings span { display: block; }
 #warnings span { margin-top: 4px; }
+#stop {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px;
+  color: #193f34;
+  background: white;
+  border: 1px solid #48785e;
+  border-radius: 6px;
+}
+#coverage dl { margin-bottom: 0; border-top: 1px solid #dcded5; }
+#coverage dt { margin-top: 8px; font-size: 12px; font-weight: 650; }
+#coverage dd { margin: 2px 0; overflow-wrap: anywhere; }

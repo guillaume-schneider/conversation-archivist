@@ -3,7 +3,7 @@ import type { ArchivedMessage, ExtractionMode } from "../shared/schema";
 import { stableId, wait } from "../shared/utils";
 import { BaseDomAdapter } from "./base-dom-adapter";
 import { ThreadCapture, type ThreadMessage } from "./thread-capture";
-import type { AdapterSelectors, PreparationResult } from "./types";
+import type { AdapterSelectors, CaptureControl, PreparationResult } from "./types";
 
 const turns = "user-query, model-response";
 const historyPanel = "infinite-scroller.chat-history, #chat-history, [data-test-id='chat-history-container']";
@@ -32,12 +32,12 @@ export class GeminiAdapter extends BaseDomAdapter {
     }));
   }
 
-  async preparePage(mode: ExtractionMode = "fast"): Promise<PreparationResult> {
+  async preparePage(mode: ExtractionMode, control: CaptureControl): Promise<PreparationResult> {
     if (mode === "fast") return { completed: true, warnings: [] };
     const history = document.querySelector(historyPanel);
     const root = history ?? document;
     const scroller = findScroller(root.querySelector(turns), history);
-    if (!scroller) return { completed: false, warnings: ["FULL_HISTORY_UNCONFIRMED"] };
+    if (!scroller) return { completed: false, warnings: ["FULL_HISTORY_UNCONFIRMED"], reason: "Aucun panneau d’historique détecté." };
 
     const url = location.href;
     const originalDistance = scroller.scrollHeight - scroller.scrollTop;
@@ -68,6 +68,7 @@ export class GeminiAdapter extends BaseDomAdapter {
       capture.add(Array.from(root.querySelectorAll(turns), element => ({
         element, role: roleOf(element), key: keyOf(element)
       })));
+      control.progress(capture.size);
     }
 
     const deadline = Date.now() + 240_000;
@@ -76,7 +77,7 @@ export class GeminiAdapter extends BaseDomAdapter {
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" });
       await wait(180);
       snapshot();
-      while (Date.now() < deadline) {
+      while (Date.now() < deadline && !control.signal.aborted) {
         const before = scroller.scrollTop;
         const height = scroller.scrollHeight;
         const first = root.querySelector(turns);
@@ -94,7 +95,7 @@ export class GeminiAdapter extends BaseDomAdapter {
 
         // Gemini may prepend a page asynchronously, even when the height stays constant.
         let changed = false;
-        for (let poll = 0; poll < 32 && Date.now() < deadline; poll++) {
+        for (let poll = 0; poll < 32 && Date.now() < deadline && !control.signal.aborted; poll++) {
           checkConversation();
           const head = root.querySelector(turns);
           if ((head && keyOf(head)) !== firstKey || height !== scroller.scrollHeight || scroller.scrollTop > before + 1) {
@@ -110,7 +111,10 @@ export class GeminiAdapter extends BaseDomAdapter {
         }
       }
       snapshot();
-      return { completed: false, warnings: [warning], messages: geminiMessages(capture.messages()) };
+      const reason = warning === "FULL_SCROLL_LIMIT_REACHED"
+        ? "Limite de quatre minutes atteinte."
+        : "Aucun échange plus ancien chargé après huit secondes d’attente.";
+      return { completed: false, warnings: control.signal.aborted ? [] : [warning], reason, messages: geminiMessages(capture.messages()) };
     } finally {
       if (location.href === url && scroller.isConnected) {
         scroller.scrollTo({ top: scroller.scrollHeight - originalDistance, behavior: "instant" });

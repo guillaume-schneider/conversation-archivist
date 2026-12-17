@@ -70,13 +70,13 @@ const STALL_LIMIT = 3;
  * Works whichever way the scroller is laid out: it is column-reverse (scrollTop 0 is the
  * newest end, older history at negative offsets), and scroll offsets clamp to their range.
  */
-export async function sweepTimeline(scroller: Element, capture: () => void): Promise<PreparationResult> {
+export async function sweepTimeline(scroller: Element, capture: () => void, signal: AbortSignal): Promise<PreparationResult> {
   const originalTop = scroller.scrollTop;
   const warnings: string[] = [];
   await scrollAndSettle(scroller, Number.MAX_SAFE_INTEGER, 100);
   capture();
   let stalled = 0;
-  for (let steps = 0; stalled < STALL_LIMIT; steps += 1) {
+  for (let steps = 0; stalled < STALL_LIMIT && !signal.aborted; steps += 1) {
     if (steps === 400) {
       warnings.push("FULL_SCROLL_LIMIT_REACHED");
       break;
@@ -88,7 +88,8 @@ export async function sweepTimeline(scroller: Element, capture: () => void): Pro
     stalled = Math.abs(scroller.scrollTop - before) < 1 ? stalled + 1 : 0;
   }
   scroller.scrollTo({ top: originalTop, behavior: "instant" });
-  return { completed: warnings.length === 0, warnings };
+  const reason = warnings.length ? "Limite de 400 étapes atteinte." : "Le panneau n’a plus avancé pendant trois étapes.";
+  return { completed: warnings.length === 0, warnings, reason };
 }
 
 /**

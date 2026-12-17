@@ -10,6 +10,14 @@ export function diagnosticsToMarkdown(report: ExtractionDiagnostics): string {
     `- Sources : ${report.sourceCount}`,
     `- Fichiers et images : ${report.attachmentCount}`,
     `- Artifacts : ${report.artifactCount}`,
+    ...(report.coverage ? [
+      "",
+      "## Couverture de l’archive",
+      "",
+      `- Premier message : ${report.coverage.first}`,
+      `- Dernier message : ${report.coverage.last}`,
+      `- Fin de la collecte : ${report.coverage.reason}`
+    ] : []),
     "",
     "## Avertissements",
     ""

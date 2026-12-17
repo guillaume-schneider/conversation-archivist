@@ -56,8 +56,16 @@
     </main>
     <footer>
       <button id="export" type="button" disabled>Exporter en ZIP</button>
+      <button id="stop" type="button" hidden>Arrêter et exporter</button>
       <progress id="progress" aria-label="Opération en cours" hidden></progress>
       <div id="warnings" role="status" aria-live="polite" aria-atomic="true"></div>
+      <section id="coverage" aria-label="Couverture de l’archive" hidden>
+        <dl>
+          <dt>Premier message</dt><dd id="first-message"></dd>
+          <dt>Dernier message</dt><dd id="last-message"></dd>
+          <dt>Fin de la collecte</dt><dd id="stop-reason"></dd>
+        </dl>
+      </section>
     </footer>
   </body>
 </html>

@@ -25,6 +25,8 @@ Le mode `Rapide` exporte le DOM deja charge. Le mode `Complet` tente de faire de
 
 Le rapport indique le nombre de messages exportés et signale quand le début de l’historique reste non vérifié. Le ZIP est présélectionné et contient les trois formats de lecture. Les cases Images et Fichiers joints contrôlent séparément les références ajoutées à l’inventaire des ressources.
 
+Pendant un export complet, le compteur suit la collecte. « Arrêter et exporter » termine le parcours et génère les formats choisis avec les messages recueillis. Vous pouvez fermer la fenêtre de l’extension et la rouvrir sur le même onglet pour retrouver la progression ou le résultat. Le résumé affiche le premier et le dernier message exportés ainsi que la raison de l’arrêt. L’onglet conserve ce suivi en mémoire jusqu’au prochain export ou au rechargement de la page.
+
 Les fichiers sont enregistres par l'onglet lui-meme, dans le dossier de telechargement de Chrome : le popup peut etre ferme pendant l'export. Au premier export de plusieurs formats, Chrome demande d'autoriser le site a "telecharger plusieurs fichiers" ; si cette autorisation a ete refusee, seul le premier fichier arrive (reglage dans `chrome://settings/content/automaticDownloads`).
 
 ## Formats

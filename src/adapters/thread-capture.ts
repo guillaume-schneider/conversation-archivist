@@ -18,6 +18,10 @@ export class ThreadCapture {
   private readonly entries = new Map<string, ThreadMessage & { length: number }>();
   private readonly order: string[] = [];
 
+  get size(): number {
+    return this.entries.size;
+  }
+
   add(snapshot: ThreadMessage[]): void {
     const firstKnown = snapshot.find((message) => this.entries.has(message.key));
     // A snapshot sharing nothing with what is known is older: the sweep runs newest to oldest.

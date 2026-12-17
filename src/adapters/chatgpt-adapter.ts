@@ -3,7 +3,7 @@ import { buildMessage } from "../extraction/message-extractor";
 import type { ArchivedMessage, ExtractionMode } from "../shared/schema";
 import { BaseDomAdapter } from "./base-dom-adapter";
 import { findThreadMessages, findTimelineScroller, sweepTimeline, threadMessageContents } from "./chatgpt-thread";
-import type { AdapterSelectors, PreparationResult } from "./types";
+import type { AdapterSelectors, CaptureControl, PreparationResult } from "./types";
 
 export class ChatGptAdapter extends BaseDomAdapter {
   provider = "chatgpt" as const;
@@ -44,30 +44,29 @@ export class ChatGptAdapter extends BaseDomAdapter {
     artifactCandidates: []
   };
 
-  // Snapshots taken by a complete-mode sweep, consumed by the next extractMessages().
-  private capture: ThreadCapture | undefined;
-
   canHandle(location: Location): boolean {
     return location.hostname === "chatgpt.com";
   }
 
-  async preparePage(mode: ExtractionMode = "fast"): Promise<PreparationResult> {
-    this.capture = undefined;
+  async preparePage(mode: ExtractionMode, control: CaptureControl): Promise<PreparationResult> {
     const scroller = findTimelineScroller();
-    if (mode === "fast" || !scroller || findThreadMessages().length === 0) return super.preparePage(mode);
+    if (mode === "fast" || !scroller || findThreadMessages().length === 0) return super.preparePage(mode, control);
     const capture = new ThreadCapture();
-    const result = await sweepTimeline(scroller, () => capture.add(findThreadMessages()));
-    this.capture = capture;
-    return result;
+    const result = await sweepTimeline(scroller, () => {
+      capture.add(findThreadMessages());
+      control.progress(capture.size);
+    }, control.signal);
+    return { ...result, messages: this.buildThread(capture) };
   }
 
   async extractMessages(): Promise<ArchivedMessage[]> {
-    const capture = this.capture ?? new ThreadCapture();
-    this.capture = undefined;
+    const capture = new ThreadCapture();
     capture.add(findThreadMessages());
-    const thread = capture.messages();
-    if (thread.length === 0) return super.extractMessages();
-    return thread.map(({ element, key, role }, index) =>
+    return capture.size ? this.buildThread(capture) : super.extractMessages();
+  }
+
+  private buildThread(capture: ThreadCapture): ArchivedMessage[] {
+    return capture.messages().map(({ element, key, role }, index) =>
       buildMessage(this.provider, { wrapper: element, contents: threadMessageContents(element, role), role, id: key, index })
     );
   }

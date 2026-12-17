@@ -85,6 +85,7 @@ export interface DiagnosticWarning {
 }
 
 export interface ExtractionDiagnostics {
+  coverage?: ExportCoverage;
   status: DiagnosticStatus;
   provider: Provider;
   messageCount: number;
@@ -115,6 +116,7 @@ export interface ExportOptions {
 }
 
 export interface AnalyzeResult {
+  job?: ExportJob;
   provider?: Provider;
   title?: string;
   messageCount: number;
@@ -125,9 +127,24 @@ export type AttachmentOptions = Pick<ExportOptions, "includeImages" | "includeAt
 
 /** What the content script reports to the popup once the files are saved. */
 export interface ExportResult {
+  coverage: ExportCoverage;
   messageCount: number;
   fileNames: string[];
   warnings: DiagnosticWarning[];
+}
+
+export interface ExportCoverage {
+  first: string;
+  last: string;
+  reason: string;
+}
+
+export interface ExportJob {
+  id: string;
+  phase: "collecting" | "stopping" | "saving" | "done" | "failed";
+  count: number;
+  result?: ExportResult;
+  failure?: string;
 }
 
 export interface ExportedFile {

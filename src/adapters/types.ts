@@ -11,15 +11,21 @@ import type {
 } from "../shared/schema";
 
 export interface PreparationResult {
+  reason?: string;
   completed: boolean;
   warnings: string[];
   messages?: ArchivedMessage[];
 }
 
+export interface CaptureControl {
+  signal: AbortSignal;
+  progress(count: number): void;
+}
+
 export interface ConversationAdapter {
   provider: Provider;
   canHandle(location: Location, document: Document): boolean;
-  preparePage(mode?: "fast" | "complete"): Promise<PreparationResult>;
+  preparePage(mode: "fast" | "complete", control: CaptureControl): Promise<PreparationResult>;
   extractConversationMetadata(): Promise<ConversationMetadata>;
   extractMessages(): Promise<ArchivedMessage[]>;
   extractSources(messages: ArchivedMessage[]): Promise<ArchivedSource[]>;

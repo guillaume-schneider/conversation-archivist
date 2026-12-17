@@ -110,6 +110,10 @@ test("popup exports distinct turns and the selected resources in a readable ZIP"
     assert.deepEqual(archive.messages[1].attachmentRefs, archive.attachments.map(a => a.id));
     const report = JSON.parse(read("extraction-report.json"));
     assert.deepEqual(report, archive.diagnostics);
+    assert.equal(doc.getElementById("coverage").hidden, false);
+    assert.equal(doc.getElementById("first-message").textContent, "Continue");
+    assert.equal(doc.getElementById("last-message").textContent, "Continue");
+    assert.equal(doc.getElementById("stop-reason").textContent, report.coverage.reason);
     assert.equal(report.status, "partial");
     assert.equal(report.messageCount, 3);
     assert.equal(report.warnings[0].code, mode === "fast" ? "LOADED_MESSAGES_ONLY" : "FULL_HISTORY_UNCONFIRMED");
@@ -200,4 +204,60 @@ test("Gemini complete export retains virtualized turns across delayed history lo
   }
   assert.equal(panel.scrollTop, panel.scrollHeight - panel.clientHeight);
   assert.equal((await send({ type: "ARCHIVIST_ANALYZE" })).messageCount, 4);
+  assert.match(result.coverage.reason, /huit secondes/);
+  assert.equal(result.coverage.last, "Réponse 6");
+
+  // Start another export, close its popup, and stop it from a new popup while older pages are pending.
+  firstLoaded = 3;
+  loading = true;
+  panel.scrollTo({ top: panel.scrollHeight });
+  let downloads = 0;
+  tab.HTMLAnchorElement.prototype.click = () => { downloads++; };
+  function openPopup() {
+    const popup = new JSDOM(readFileSync("src/popup/popup.html"), { runScripts: "outside-only" }).window;
+    popup.chrome = {
+      runtime: { getManifest: () => JSON.parse(readFileSync("manifest.json", "utf8")) },
+      tabs: {
+        onActivated: { addListener() {} }, onUpdated: { addListener() {} },
+        query: async () => [{ id: 1, windowId: 7, url: tab.location.href }],
+        sendMessage: (_, message) => send(message)
+      }
+    };
+    popup.eval(scripts.get("assets/popup.js"));
+    return popup;
+  }
+  const firstPopup = openPopup();
+  await waitForIdle(firstPopup.document.getElementById("export"));
+  firstPopup.document.getElementById("export").click();
+  const startDeadline = Date.now() + 2000;
+  while (true) {
+    const state = await send({ type: "ARCHIVIST_STATUS" });
+    if (state?.phase === "collecting" && state.count > 4) break;
+    assert.ok(Date.now() < startDeadline, "new export did not collect older messages");
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  firstPopup.close();
+  const reopened = openPopup();
+  t.after(() => reopened.close());
+  const stop = reopened.document.getElementById("stop");
+  const until = Date.now() + 2000;
+  while (stop.hidden || stop.disabled) {
+    assert.ok(Date.now() < until, "reopened popup did not reconnect to collection");
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  const count = Number(reopened.document.getElementById("messages").textContent);
+  assert.ok(count > 4 && count < 12);
+  stop.click();
+  await waitForIdle(reopened.document.getElementById("export"));
+  assert.equal(downloads, 1);
+  const stopped = await send({ type: "ARCHIVIST_STATUS" });
+  assert.equal(stopped.phase, "done");
+  assert.ok(stopped.result.messageCount >= count && stopped.result.messageCount < 12);
+  assert.match(reopened.document.getElementById("stop-reason").textContent, /votre demande/);
+  assert.equal(stopped.result.coverage.last, "Réponse 6");
+  const again = openPopup();
+  t.after(() => again.close());
+  await waitForIdle(again.document.getElementById("export"));
+  assert.equal(again.document.getElementById("coverage").hidden, false);
+  assert.equal(downloads, 1);
 });
