@@ -9,9 +9,10 @@ import { formatBytes, formatDate, plural } from "../shared/format";
 import type { ArchiveSummary, StoredArchive } from "../shared/schema";
 import { bytesToBase64 } from "../shared/utils";
 import {
-  chooseFolder, folderState, forgetFolder, importFiles, importFolder, importZip, removeArchive, syncBackup,
+  chooseFolder, folderState, forgetFolder, importFiles, importFolder, importZip, removeArchive,
   type ImportReport, type SyncReport
 } from "./folder";
+import { syncBackup } from "./backup";
 import { centralFailure } from "./central";
 import { listArchives, readArchive, readFiles, type StoredFile } from "./store";
 
@@ -33,6 +34,12 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && reader.hidden) void renderList().then(() => backgroundSync());
 });
 void route().then(() => backgroundSync());
+// Archived from a conversation, or received from another browser: the list follows.
+if (typeof chrome !== "undefined") {
+  chrome.runtime?.onMessage?.addListener((request: { type?: string }) => {
+    if (request?.type === "ARCHIVIST_LIBRARY_CHANGED" && reader.hidden) void renderList().then(renderBackup);
+  });
+}
 
 byId("backup-choose").addEventListener("click", () => void folderAction(async () => {
   const report = await chooseFolder();

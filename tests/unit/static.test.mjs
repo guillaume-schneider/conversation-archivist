@@ -6,8 +6,9 @@ test("manifest keeps permissions minimal and CSP local", () => {
   const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
   // unlimitedStorage keeps the library's archives from being evicted when the disk fills up;
   // downloads writes their backup copy where pages may not write to disk (Brave);
-  // nativeMessaging reaches the central base shared by every browser (host/).
-  assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging"]);
+  // nativeMessaging reaches the central base shared by every browser (host/), synced in an
+  // offscreen document (it needs the DOM) on startup and every half hour (alarms).
+  assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging", "offscreen", "alarms"]);
   const sites = ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*"];
   assert.deepEqual(manifest.host_permissions, [...sites, "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*"]);
   assert.deepEqual(manifest.content_scripts[0].matches, sites);

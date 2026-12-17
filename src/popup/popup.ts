@@ -1,5 +1,5 @@
 import "./popup.css";
-import { syncBackup } from "../library/folder";
+import { syncBackup } from "../library/backup";
 import { getSummary } from "../library/store";
 import { formatBytes, formatDate, plural } from "../shared/format";
 import type { AnalyzeResult, ArchiveSummary, ExportFormat, ExportJob, ExportOptions, LibraryUpdate } from "../shared/schema";
@@ -115,8 +115,6 @@ async function runExport(destination: "download" | "library"): Promise<void> {
   showFeedback("Vous pouvez fermer cette fenêtre pendant l’export.");
   try {
     if (activeTabId === undefined) throw new Error("Aucun onglet actif.");
-    // Bring in what other browsers archived first: the update then starts from their version.
-    if (destination === "library") await syncBackup(false).catch(() => undefined);
     const tabId = activeTabId;
     const job = await sendToTab<ExportJob>(tabId, { type: "ARCHIVIST_START", options });
     await watchExport(tabId, job, token);
@@ -142,8 +140,9 @@ async function watchExport(tabId: number, initial: ExportJob, token: number): Pr
         showFeedback(libraryReport(library));
         archived = library.summary;
         await showArchiveStatus(token);
-        // Mirror the update into the backup folder while Chrome still grants access to it.
-        const copy = await syncBackup(false).catch(() => undefined);
+        // Mirror the update into the backup folder while Chrome still grants access to it. With
+        // the central base, the service worker has already started: this waits for it.
+        const copy = await syncBackup(false, [library.summary.key]).catch(() => undefined);
         if (token !== view) return;
         if (copy?.folder) {
           appendDetail(copy.done ? (copy.pulled === undefined ? "Copie à jour dans « " : "Base centrale à jour : « ") + copy.folder + " »."

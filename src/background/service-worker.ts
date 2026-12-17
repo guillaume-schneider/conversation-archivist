@@ -1,3 +1,5 @@
+import { BRIDGE_PORT, HOST_NAME, openHost, runsInServiceWorker } from "../library/central";
+import type { SyncReport } from "../library/folder";
 import { putFile, readArchive, saveArchive } from "../library/store";
 import type { StoredArchive } from "../shared/schema";
 
@@ -28,7 +30,11 @@ chrome.runtime.onMessage.addListener((request: LibraryRequest, sender, respond) 
 });
 
 async function handleLibrary(request: LibraryRequest) {
-  if (request.type === "ARCHIVIST_LIBRARY_READ") return { archive: await readArchive(request.key) ?? null };
+  if (request.type === "ARCHIVIST_LIBRARY_READ") {
+    // An update starts here: bring in what other browsers archived of this conversation first.
+    await Promise.race([backgroundSync([request.key]).catch(() => undefined), new Promise(done => setTimeout(done, 20000))]);
+    return { archive: await readArchive(request.key) ?? null };
+  }
   if (request.type === "ARCHIVIST_LIBRARY_FILE") {
     const binary = atob(request.base64);
     const bytes = new Uint8Array(binary.length);
@@ -36,8 +42,118 @@ async function handleLibrary(request: LibraryRequest) {
     await putFile({ key: request.key, id: request.id, mime: request.mime, bytes: bytes.buffer });
     return { ok: true };
   }
-  return { summary: await saveArchive(request.archive, request.dropped) };
+  const summary = await saveArchive(request.archive, request.dropped);
+  libraryChanged();
+  void backgroundSync([summary.key]).catch(() => undefined);
+  return { summary };
 }
+
+/*
+ * The central base. The service worker holds the only native ports: pages reach the host
+ * through a bridge, and syncs run one after the other in an offscreen document, which has
+ * the DOM the exporters need and goes on after the popup is closed.
+ */
+runsInServiceWorker();
+const SYNC_ALARM = "archivist-sync";
+
+function fromExtensionPage(sender: chrome.runtime.MessageSender | undefined): boolean {
+  return sender?.id === chrome.runtime.id && (sender.url ?? "").startsWith(chrome.runtime.getURL(""));
+}
+
+chrome.runtime.onConnect?.addListener(port => {
+  if (port.name !== BRIDGE_PORT) return;
+  if (!fromExtensionPage(port.sender)) {
+    port.disconnect();
+    return;
+  }
+  const native = chrome.runtime.connectNative(HOST_NAME);
+  let open = true;
+  native.onMessage.addListener(message => port.postMessage(message));
+  native.onDisconnect.addListener(() => {
+    if (!open) return;
+    open = false;
+    // The page sees its port close, not the host's: tell it why first.
+    port.postMessage({ closed: chrome.runtime.lastError?.message ?? "Base centrale déconnectée" });
+    port.disconnect();
+  });
+  port.onMessage.addListener(message => native.postMessage(message));
+  port.onDisconnect.addListener(() => {
+    if (!open) return;
+    open = false;
+    native.disconnect();
+  });
+});
+
+chrome.runtime.onMessage.addListener((request: { type?: string; keys?: unknown }, sender, respond) => {
+  if (request?.type !== "ARCHIVIST_SYNC" || !fromExtensionPage(sender)) return;
+  const keys = Array.isArray(request.keys) ? request.keys.filter((key): key is string => typeof key === "string") : undefined;
+  void backgroundSync(keys).then(
+    report => respond({ report }),
+    (error: unknown) => respond({ error: error instanceof Error ? error.message : String(error) })
+  );
+  return true;
+});
+
+/** Tells the open archives pages to list the library again. */
+function libraryChanged(): void {
+  void chrome.runtime.sendMessage?.({ type: "ARCHIVIST_LIBRARY_CHANGED" })?.catch(() => undefined);
+}
+
+let hostCheck: { at: number; ok: boolean } | undefined;
+
+/** Whether the host is installed: asked again after 5 minutes, or 1 minute while it is missing. */
+async function hostAvailable(): Promise<boolean> {
+  if (hostCheck && Date.now() - hostCheck.at < (hostCheck.ok ? 300_000 : 60_000)) return hostCheck.ok;
+  const ok = await openHost().then(host => {
+    host.close();
+    return true;
+  }, () => false);
+  hostCheck = { at: Date.now(), ok };
+  return ok;
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+let queued = 0;
+
+/** A sync with the central base, after those already asked for; undefined without the base. */
+function backgroundSync(keys?: string[]): Promise<SyncReport | undefined> {
+  queued++;
+  const run = queue.catch(() => undefined).then(async () => {
+    if (!chrome.offscreen || !(await hostAvailable())) return undefined;
+    await openOffscreen();
+    const reply = await chrome.runtime.sendMessage({ type: "ARCHIVIST_OFFSCREEN_SYNC", ...(keys ? { keys } : {}) }) as
+      { report?: SyncReport; error?: string } | undefined;
+    if (reply?.error) throw new Error(reply.error);
+    const report = reply?.report;
+    if (report && (report.written || report.removed || report.pulled || report.deletedHere)) libraryChanged();
+    return report;
+  }).finally(() => {
+    if (--queued === 0) void chrome.offscreen?.closeDocument().catch(() => undefined);
+  });
+  queue = run;
+  return run;
+}
+
+async function openOffscreen(): Promise<void> {
+  try {
+    await chrome.offscreen.createDocument({
+      url: "src/library/offscreen.html",
+      reasons: ["DOM_PARSER" as chrome.offscreen.Reason],
+      justification: "Synchroniser les archives avec la base centrale."
+    });
+  } catch (error) {
+    // Already open: a sync that ended as this one started.
+    if (!/single offscreen|already/i.test(String(error))) throw error;
+  }
+}
+
+// Archives changed in other browsers come in without a visit to the archives page.
+chrome.runtime.onStartup?.addListener(() => void backgroundSync().catch(() => undefined));
+chrome.alarms?.onAlarm.addListener(alarm => {
+  if (alarm.name === SYNC_ALARM) void backgroundSync().catch(() => undefined);
+});
+// Created once: creating it on each wake of the service worker would push it back each time.
+void chrome.alarms?.get(SYNC_ALARM).then(alarm => alarm ?? chrome.alarms.create(SYNC_ALARM, { periodInMinutes: 30 }));
 
 chrome.runtime.onMessage.addListener((request, sender, respond) => {
   if (request?.type === "ARCHIVIST_PREVIEW" && sender.origin === "https://gemini.google.com" && sender.tab) {

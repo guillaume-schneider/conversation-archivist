@@ -7,6 +7,8 @@ import type { FolderHandle } from "./folder";
  * reads and writes files; it is seen here as one more FolderHandle.
  */
 export const HOST_NAME = "com.conversation_archivist.host";
+/** Pages reach the host through the service worker, which holds the only native ports. */
+export const BRIDGE_PORT = "archivist-native";
 const WRITE_CHUNK = 6 * 1024 * 1024;
 
 export interface CentralEntry {
@@ -20,17 +22,23 @@ export class HostConnection {
   private next = 1;
   private readonly pending = new Map<number, { resolve(value: any): void; reject(error: Error): void }>();
   private closed?: Error;
+  /** Why the bridge's native port closed, sent just before the bridge closes too. */
+  private reason?: string;
   root = "";
 
   constructor(private readonly port: chrome.runtime.Port) {
-    port.onMessage.addListener((reply: { id: number; error?: string }) => {
+    port.onMessage.addListener((reply: { id: number; error?: string; closed?: string }) => {
+      if (reply.closed !== undefined) {
+        this.reason = reply.closed;
+        return;
+      }
       const waiting = this.pending.get(reply.id);
       this.pending.delete(reply.id);
       if (reply.error) waiting?.reject(new Error(reply.error));
       else waiting?.resolve(reply);
     });
     port.onDisconnect.addListener(() => {
-      this.closed = new Error(chrome.runtime.lastError?.message ?? "Base centrale déconnectée");
+      this.closed = new Error(this.reason ?? chrome.runtime.lastError?.message ?? "Base centrale déconnectée");
       for (const waiting of this.pending.values()) waiting.reject(this.closed);
       this.pending.clear();
       if (connection && current === this) connection = undefined;
@@ -47,7 +55,12 @@ export class HostConnection {
   }
 
   close(): void {
-    this.port.disconnect();
+    this.closed ??= new Error("Base centrale déconnectée");
+    try {
+      this.port.disconnect();
+    } catch {
+      // Already closed.
+    }
   }
 }
 
@@ -55,20 +68,41 @@ let connection: Promise<HostConnection | undefined> | undefined;
 let current: HostConnection | undefined;
 let failure = "";
 
+let worker = false;
+/** Called once by the service worker: there, ports go straight to the host. */
+export function runsInServiceWorker(): void {
+  worker = true;
+}
+
+function openPort(): chrome.runtime.Port | undefined {
+  if (typeof chrome === "undefined") return undefined;
+  if (worker) return chrome.runtime.connectNative?.(HOST_NAME);
+  return chrome.runtime?.connect ? chrome.runtime.connect({ name: BRIDGE_PORT }) : undefined;
+}
+
+/** A connection of its own, to close once done (the service worker checking the host is there). */
+export async function openHost(): Promise<HostConnection> {
+  const port = openPort();
+  if (!port) throw new Error("autorisation manquante");
+  const host = new HostConnection(port);
+  try {
+    const hello = await Promise.race([
+      host.request<{ root: string }>("hello"),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("pas de réponse")), 5000))
+    ]);
+    host.root = hello.root;
+    return host;
+  } catch (error) {
+    host.close();
+    throw error;
+  }
+}
+
 /** The host, if it is installed and answers; one connection per page. */
 export function connectCentral(): Promise<HostConnection | undefined> {
   connection ??= (async () => {
-    if (typeof chrome === "undefined" || typeof chrome.runtime?.connectNative !== "function") {
-      failure = "autorisation manquante";
-      return undefined;
-    }
     try {
-      const host = new HostConnection(chrome.runtime.connectNative(HOST_NAME));
-      const hello = await Promise.race([
-        host.request<{ root: string }>("hello"),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("pas de réponse")), 5000))
-      ]);
-      host.root = hello.root;
+      const host = await openHost();
       current = host;
       failure = "";
       return host;

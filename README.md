@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File host\install.ps1 -ExtensionId <identifi
 
 L’identifiant et la commande complète s’affichent dans la page « Archives ». Une extension non empaquetée peut avoir un identifiant par navigateur : relancez la commande avec chacun (les précédents restent autorisés). `-Root <dossier>` choisit un autre emplacement. Relancez aussi le script après une mise à jour de `host/`. `host\uninstall.ps1` retire l’inscription sans toucher aux archives.
 
-Synchronisation : à l’ouverture de la page « Archives » et avant chaque mise à jour d’archive. Une archive modifiée dans deux navigateurs entre deux synchronisations garde la version la plus récente ; l’autre est conservée dans `conflicts/` de son sous-dossier. Une suppression se propage aux autres navigateurs. Sans base centrale, la copie va dans le dossier choisi ou, sous Brave, dans `Téléchargements/Conversation Archivist`.
+Synchronisation : en arrière-plan, après chaque archivage, avant chaque mise à jour (la conversation part de la dernière version connue de la base), au démarrage du navigateur, toutes les 30 minutes et à l’ouverture de la page « Archives ». Fermer le popup ne l’interrompt pas. Une archive modifiée dans deux navigateurs entre deux synchronisations est fusionnée comme une mise à jour : les messages des deux versions sont gardés, une réponse modifiée garde son ancien texte dans l’historique. Si les deux versions n’ont aucun message en commun, la plus récente l’emporte et l’autre est conservée dans `conflicts/` de son sous-dossier. Une suppression se propage aux autres navigateurs. Sans base centrale, la copie va dans le dossier choisi ou, sous Brave, dans `Téléchargements/Conversation Archivist`.
 
 ## Formats
 

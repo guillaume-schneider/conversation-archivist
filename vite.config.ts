@@ -40,6 +40,7 @@ export default defineConfig({
       input: {
         popup: resolve(__dirname, "src/popup/popup.html"),
         library: resolve(__dirname, "src/library/library.html"),
+        offscreen: resolve(__dirname, "src/library/offscreen.html"),
         "service-worker": resolve(__dirname, "src/background/service-worker.ts")
       },
       output: {

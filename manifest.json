@@ -9,7 +9,7 @@
   },
   "version": "0.1.0",
   "description": "Export the currently loaded ChatGPT, Claude or Gemini conversation locally as JSON, Markdown, HTML, or ZIP.",
-  "permissions": ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging"],
+  "permissions": ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging", "offscreen", "alarms"],
   "host_permissions": ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*", "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*"],
   "action": {
     "default_icon": {

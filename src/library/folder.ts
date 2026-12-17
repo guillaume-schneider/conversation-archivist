@@ -3,7 +3,7 @@ import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
 import { offlineHtml } from "../export/offline-assets";
 import { sanitizeHtml } from "../normalization/html-sanitizer";
-import { CentralFolder, connectCentral, readIndex, type CentralEntry, type HostConnection } from "./central";
+import { connectCentral } from "./central";
 import { clearDownloadsIndex, downloadsAvailable, openDownloadsFolder } from "./downloads-folder";
 import { MemoryFolder } from "./memory-folder";
 import type { ArchiveSummary, StoredArchive } from "../shared/schema";
@@ -63,6 +63,7 @@ export type FolderState =
   | { state: "none"; via: BackupVia }
   | { state: "disconnected" | "ready"; via: BackupVia; name: string; pending: number };
 
+/** What a sync did, for the pages to report. */
 export interface SyncReport {
   folder?: string;
   /** False when the folder is missing, unsupported, or waiting for access. */
@@ -189,7 +190,7 @@ export async function removeArchive(key: string): Promise<void> {
 }
 
 /** A subfolder name for a new archive, never one holding another conversation's copy. */
-async function freeFolderName(root: FolderHandle, summary: ArchiveSummary, used: Set<string>): Promise<string> {
+export async function freeFolderName(root: FolderHandle, summary: ArchiveSummary, used: Set<string>): Promise<string> {
   const base = archiveBaseName(new Date(summary.createdAt), summary.provider, summary.title);
   for (let n = 1; ; n++) {
     const name = n === 1 ? base : base + "-" + n;
@@ -210,7 +211,7 @@ export async function importZip(file: File): Promise<ImportReport> {
  * Writes an archive's subfolder. Images already there are kept unless `overwriteAssets`:
  * the same name may hold another image when two browsers archived the conversation apart.
  */
-async function writeArchive(root: FolderHandle, folder: string, key: string, record = true, overwriteAssets = false): Promise<StoredArchive | undefined> {
+export async function writeArchive(root: FolderHandle, folder: string, key: string, record = true, overwriteAssets = false): Promise<StoredArchive | undefined> {
   const [archive, files] = await Promise.all([readArchive(key), readFiles(key)]);
   if (!archive) return undefined;
   const dir = await root.getDirectoryHandle(folder, { create: true });
@@ -232,13 +233,13 @@ async function writeArchive(root: FolderHandle, folder: string, key: string, rec
   return archive;
 }
 
-async function writeFile(dir: FolderHandle, name: string, data: ArrayBuffer | string): Promise<void> {
+export async function writeFile(dir: FolderHandle, name: string, data: ArrayBuffer | string): Promise<void> {
   const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
   await writable.write(data);
   await writable.close();
 }
 
-async function readJson(dir: FolderHandle): Promise<StoredArchive> {
+export async function readJson(dir: FolderHandle): Promise<StoredArchive> {
   const file = await (await dir.getFileHandle("conversation.json")).getFile();
   return JSON.parse(await file.text()) as StoredArchive;
 }
@@ -301,7 +302,7 @@ async function importFrom(root: FolderHandle, record: boolean): Promise<ImportRe
   return report;
 }
 
-function checkArchive(archive: StoredArchive): void {
+export function checkArchive(archive: StoredArchive): void {
   if (archive.key === undefined && Array.isArray(archive.messages)) {
     throw new Error("export simple, sans suivi : ouvrez la conversation et cliquez « Enregistrer dans les archives »");
   }
@@ -311,7 +312,7 @@ function checkArchive(archive: StoredArchive): void {
 }
 
 /** Puts a folder's archive and its files into the library, in place of the local version. */
-async function restoreArchive(dir: FolderHandle, archive: StoredArchive): Promise<void> {
+export async function restoreArchive(dir: FolderHandle, archive: StoredArchive): Promise<void> {
   // The file may have been edited by hand: render nothing it could have slipped in.
   for (const item of [...archive.messages, ...(archive.artifacts ?? [])]) {
     if (item.html) item.html = sanitizeHtml(item.html);
@@ -337,115 +338,9 @@ async function restoreArchive(dir: FolderHandle, archive: StoredArchive): Promis
  * before the central base was installed, or another base) would read here as "deleted in
  * another browser": they are dropped, and that target is compared afresh.
  */
-async function recordsFor(target: string): Promise<void> {
+export async function recordsFor(target: string): Promise<void> {
   const previous = await getSetting<string>("syncTarget");
   if (previous === target) return;
   if (previous !== undefined || target !== "folder") await deleteSyncRecords();
   await setSetting("syncTarget", target);
-}
-
-let syncing: Promise<unknown> = Promise.resolve();
-
-/**
- * Keeps the library and the central base in step, both ways, when the base is installed;
- * otherwise copies the library to the backup folder. `interactive` (a click) may ask
- * Chrome for access to that folder again.
- */
-export function syncBackup(interactive: boolean): Promise<SyncReport> {
-  // One at a time: two passes comparing the same records would copy and delete twice.
-  const run = syncing.catch(() => undefined).then(async () => {
-    const host = await connectCentral();
-    return host ? syncCentral(host) : syncFolder(interactive);
-  });
-  syncing = run;
-  return run;
-}
-
-/**
- * Each conversation is compared in three versions: this browser's, the base's, and the one
- * they last had in common (the sync record). What changed on one side only is copied to the
- * other; a deletion travels the same way. Changed on both sides (the base was unreachable
- * meanwhile), the newer wins and the other is kept in the subfolder's conflicts/.
- */
-async function syncCentral(host: HostConnection): Promise<SyncReport> {
-  const report: SyncReport = { folder: host.root, done: false, written: 0, removed: 0, pulled: 0, deletedHere: 0, failures: [] };
-  await recordsFor("central:" + host.root);
-  const root = new CentralFolder(host, host.root);
-  const [index, summaries, records] = await Promise.all([readIndex(host), listArchives(), listSyncRecords()]);
-  const local = new Map(summaries.map(summary => [summary.key, summary]));
-  const synced = new Map(records.map(record => [record.key, record]));
-  const used = new Set([...Object.values(index).map(entry => entry.folder), ...records.map(record => record.folder)]);
-
-  const push = async (summary: ArchiveSummary, folder: string | undefined, overwrite: boolean) => {
-    folder ??= await freeFolderName(root, summary, used);
-    used.add(folder);
-    const archive = await writeArchive(root, folder, summary.key, false, overwrite);
-    if (!archive) return;
-    const entry: CentralEntry = { folder, updatedAt: archive.updatedAt, title: archive.conversation.title, provider: archive.provider };
-    await host.request("indexSet", { key: summary.key, entry });
-    await putSyncRecord({ key: summary.key, folder, updatedAt: archive.updatedAt });
-    report.written++;
-  };
-  const pull = async (key: string, entry: CentralEntry) => {
-    const dir = await root.getDirectoryHandle(entry.folder);
-    const archive = await readJson(dir);
-    checkArchive(archive);
-    if (archive.key !== key) throw new Error("le dossier « " + entry.folder + " » contient une autre conversation");
-    await restoreArchive(dir, archive);
-    await putSyncRecord({ key, folder: entry.folder, updatedAt: archive.updatedAt });
-    report.pulled!++;
-  };
-  const keepConflict = async (folder: string, archive: StoredArchive) => {
-    const conflicts = await (await root.getDirectoryHandle(folder, { create: true })).getDirectoryHandle("conflicts", { create: true });
-    await writeFile(conflicts, archive.updatedAt.replace(/[:.]/g, "-") + ".json", exportJson(archive));
-  };
-
-  for (const key of new Set([...Object.keys(index), ...local.keys(), ...synced.keys()])) {
-    const here = local.get(key);
-    const there = index[key];
-    const record = synced.get(key);
-    try {
-      if (record?.deleted) {
-        // Deleted here. Changed in another browser since: that version stays and comes back.
-        if (there && there.updatedAt !== record.updatedAt) await pull(key, there);
-        else {
-          if (there) {
-            await root.removeEntry(there.folder, { recursive: true });
-            await host.request("indexRemove", { key });
-            report.removed++;
-          }
-          await deleteSyncRecords([key]);
-        }
-      } else if (here && there) {
-        const changedHere = here.updatedAt !== record?.updatedAt;
-        const changedThere = there.updatedAt !== record?.updatedAt;
-        if (here.updatedAt === there.updatedAt) {
-          if (changedHere || record?.folder !== there.folder) await putSyncRecord({ key, folder: there.folder, updatedAt: here.updatedAt });
-        } else if (changedHere && changedThere) {
-          if (here.updatedAt > there.updatedAt) {
-            await keepConflict(there.folder, await readJson(await root.getDirectoryHandle(there.folder)));
-            await push(here, there.folder, true);
-          } else {
-            const mine = await readArchive(key);
-            if (mine) await keepConflict(there.folder, mine);
-            await pull(key, there);
-          }
-        } else if (changedHere) await push(here, there.folder, false);
-        else await pull(key, there);
-      } else if (here) {
-        // Synced before and gone from the base: deleted in another browser, unless changed here since.
-        if (record && here.updatedAt === record.updatedAt) {
-          await deleteArchive(key);
-          await deleteSyncRecords([key]);
-          report.deletedHere!++;
-        } else await push(here, record?.folder, Boolean(record));
-      } else if (there) await pull(key, there);
-      else if (record) await deleteSyncRecords([key]);
-    } catch (error) {
-      const title = here?.title ?? there?.title ?? key;
-      report.failures.push(title + " — " + (error instanceof Error ? error.message : String(error)));
-    }
-  }
-  report.done = report.failures.length === 0;
-  return report;
 }

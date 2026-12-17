@@ -19,6 +19,8 @@ export interface MergeResult {
   fetch: ArchivedAttachment[];
   /** Ids of stored attachments the archive no longer uses: their files can be deleted. */
   dropped: string[];
+  /** Attachments taken from the capture: their id in the archive → their id in the capture. */
+  adopted: Map<string, string>;
 }
 
 interface Entities {
@@ -52,7 +54,9 @@ export function mergeArchive(
   capture: ConversationArchive,
   key: string,
   now: string,
-  authoritative: boolean
+  authoritative: boolean,
+  /** Off when the capture is another stored version, not a page: its files are already saved. */
+  retry = true
 ): MergeResult | undefined {
   const stored = previous?.messages ?? [];
   const storedEntities = groupEntities(previous);
@@ -62,6 +66,7 @@ export function mergeArchive(
   const out: { message: ArchivedMessage; entities: Entities }[] = [];
   const usedIds = new Set<string>();
   const fetch: ArchivedAttachment[] = [];
+  const adopted = new Map<string, string>();
   let added = 0;
   let edited = 0;
   let superseded = 0;
@@ -72,7 +77,9 @@ export function mergeArchive(
   };
   const take = (message: ArchivedMessage, id: string) => {
     usedIds.add(id);
-    const entities = counters.adopt(capturedEntities.get(message.id) ?? emptyEntities(), id);
+    const captured = capturedEntities.get(message.id) ?? emptyEntities();
+    const entities = counters.adopt(captured, id);
+    entities.attachments.forEach((item, position) => adopted.set(item.id, captured.attachments[position]!.id));
     fetch.push(...entities.attachments.filter(item => item.originalUrl));
     out.push({ message: { ...message, id, ...refs(entities) }, entities });
   };
@@ -116,7 +123,7 @@ export function mergeArchive(
       take(message, old.id);
     } else {
       keep(old);
-      retryFailed(storedEntities.get(old.id), capturedEntities.get(message.id), fetch);
+      if (retry) retryFailed(storedEntities.get(old.id), capturedEntities.get(message.id), fetch);
     }
   }
 
@@ -155,7 +162,8 @@ export function mergeArchive(
     edited,
     superseded,
     fetch,
-    dropped
+    dropped,
+    adopted
   };
 }
 
