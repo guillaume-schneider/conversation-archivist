@@ -215,12 +215,109 @@ export function activateReader(root: Document | ShadowRoot) {
   };
   let requested = "";
   let temporaryUrl = "";
-  function showImage(src: string, name: string) {
+  function showImage(src: string, name: string, change?: () => void) {
     const enlarged = new Image();
     enlarged.src = src;
     enlarged.alt = name;
     dialog.append(enlarged);
+    if (change) {
+      // An image linked by hand to its name: the link can be undone.
+      const other = document.createElement("button");
+      other.className = "dialog-extra";
+      other.textContent = "Ce n’est pas la bonne image";
+      other.onclick = event => {
+        event.stopPropagation();
+        dialog.close();
+        change();
+      };
+      dialog.append(other);
+    }
     dialog.showModal();
+  }
+
+  // Gemini cites the images sent with a question by their file name (IMG_1234.png), a name
+  // it shows nowhere next to them: the reader asks once which archived image it is, among
+  // those sent with the question, and remembers the answer.
+  const userImages = Array.from(main.querySelectorAll<HTMLImageElement>("article.user img"));
+  const linksKey = "archivist.reader.image-links." + (main.querySelector<HTMLAnchorElement>(".meta a")?.href ?? document.title);
+  let links: Record<string, number> = {};
+  try { links = JSON.parse(localStorage.getItem(linksKey) || "{}") || {}; } catch {}
+  const linked = (name: string) => {
+    const position = links[keyOf(name)];
+    return position === undefined ? undefined : userImages[position];
+  };
+  /** The images sent with the nearest question before this reply; all of them failing that. */
+  const sentBefore = (element: Element) => {
+    const article = element.closest("article");
+    const all = Array.from(main.querySelectorAll<HTMLElement>("article.message"));
+    for (let i = all.indexOf(article as HTMLElement) - 1; i >= 0; i--) {
+      const images = Array.from(all[i]!.querySelectorAll<HTMLImageElement>(":scope.user img"));
+      if (images.length) return images;
+    }
+    return userImages;
+  };
+  function choose(button: HTMLElement, name: string, everything = false) {
+    const nearby = sentBefore(button);
+    const shown = everything ? userImages : nearby;
+    const panel = document.createElement("div");
+    panel.className = "image-choice dialog-extra";
+    panel.onclick = event => event.stopPropagation();
+    const intro = document.createElement("p");
+    intro.textContent = shown.length
+      ? "Gemini ne donne pas le nom des images envoyées. Laquelle est " + name + " ?"
+      : "Aucune image envoyée n’a été archivée avec cette conversation.";
+    const grid = document.createElement("div");
+    grid.className = "image-choice-grid";
+    for (const image of shown) {
+      const pick = document.createElement("button");
+      pick.type = "button";
+      pick.setAttribute("aria-label", "Relier " + name + " à cette image");
+      const thumbnail = new Image();
+      thumbnail.src = image.src;
+      thumbnail.alt = "";
+      pick.append(thumbnail);
+      pick.onclick = () => {
+        links[keyOf(name)] = userImages.indexOf(image);
+        try { localStorage.setItem(linksKey, JSON.stringify(links)); } catch {}
+        markLinked();
+        dialog.close();
+        showImage(image.src, name, () => choose(button, name));
+      };
+      grid.append(pick);
+    }
+    const actions = document.createElement("div");
+    actions.className = "image-choice-actions";
+    if (!everything && nearby !== userImages && userImages.length > nearby.length) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.textContent = "Voir toutes les images envoyées (" + userImages.length + ")";
+      more.onclick = () => {
+        dialog.close();
+        choose(button, name, true);
+      };
+      actions.append(more);
+    }
+    const device = document.createElement("button");
+    device.type = "button";
+    device.textContent = "Choisir sur l’appareil…";
+    device.onclick = () => {
+      dialog.close();
+      requested = name;
+      button.after(notice);
+      notice.textContent = "Sélectionnez " + name + " sur votre appareil.";
+      picker.click();
+    };
+    actions.append(device);
+    panel.append(intro, grid, actions);
+    dialog.append(panel);
+    dialog.showModal();
+  }
+  function markLinked() {
+    for (const button of buttons) {
+      const known = Boolean(linked(button.dataset.localImage!));
+      button.classList.toggle("linked", known);
+      button.title = known ? "Voir l’image" : localFiles.has(keyOf(button.dataset.localImage!)) ? "Ouvrir l’image locale" : "Choisir l’image parmi celles envoyées";
+    }
   }
   function openFile(name: string) {
     const file = localFiles.get(keyOf(name));
@@ -236,13 +333,15 @@ export function activateReader(root: Document | ShadowRoot) {
   };
   for (const button of buttons) {
     button.onclick = () => {
-      requested = button.dataset.localImage!;
-      if (openFile(requested)) return;
-      button.after(notice);
-      notice.textContent = "Sélectionnez " + requested + " sur votre appareil.";
-      picker.click();
+      const name = button.dataset.localImage!;
+      requested = name;
+      const image = linked(name);
+      if (image) return showImage(image.src, name, () => choose(button, name));
+      if (openFile(name)) return;
+      choose(button, name);
     };
   }
+  markLinked();
   for (const link of main.querySelectorAll<HTMLAnchorElement>('.image-references a[href^="data:image/"]')) {
     link.onclick = event => {
       event.preventDefault();
@@ -316,7 +415,8 @@ export function activateReader(root: Document | ShadowRoot) {
   }
   dialog.onclick = () => dialog.close();
   dialog.onclose = () => {
-    dialog.querySelector("img")?.remove();
+    dialog.querySelector(":scope > img")?.remove();
+    dialog.querySelectorAll(".dialog-extra").forEach(element => element.remove());
     if (temporaryUrl) URL.revokeObjectURL(temporaryUrl);
     temporaryUrl = "";
   };

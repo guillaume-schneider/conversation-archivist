@@ -124,7 +124,17 @@ details { border-top: 1px solid #ccd7ce; padding: 18px 0; }
 dialog { background: #10251e; color: white; border: none; padding: 10px; border-radius: 12px; }
 dialog::backdrop { background: #081912da; }
 dialog button { display: block; margin: 0 0 8px auto; }
-dialog img { display: block; max-width: 88vw; max-height: 80dvh; cursor: zoom-out; }
+dialog > img { display: block; max-width: 88vw; max-height: 80dvh; cursor: zoom-out; }
+dialog .dialog-extra { margin: 10px 0 0 auto; }
+.image-choice { max-width: min(860px, 88vw); margin: 0; }
+.image-choice p { margin: 0 0 12px; }
+.image-choice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; max-height: 62dvh; overflow: auto; }
+.image-choice-grid button { display: block; margin: 0; padding: 4px; background: #ffffff14; border: 2px solid transparent; }
+.image-choice-grid button:hover, .image-choice-grid button:focus-visible { border-color: #df9946; }
+.image-choice-grid img { display: block; width: 100%; height: 160px; object-fit: contain; }
+.image-choice-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.image-choice-actions button { margin: 0; }
+.image-references button.linked { text-decoration: none; background: #d7e9dc; }
 @media (max-width: 780px) {
   .resize-handle, .reading-width { display: none; }
   main { display: block; padding: 10px 16px 60px; }
