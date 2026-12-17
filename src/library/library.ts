@@ -1,6 +1,6 @@
 import "./library.css";
 import { archiveBaseName } from "../export/filename";
-import { activateReader, activateWidths, widthControls } from "../export/reader";
+import { activateReader } from "../export/reader";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
 import { offlineHtml, type Asset } from "../export/offline-assets";
@@ -23,10 +23,6 @@ const providers = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
 const list = byId("archives");
 const status = byId("status");
 const reader = byId("reader");
-const widths = byId("reader-widths");
-widths.innerHTML = widthControls;
-activateWidths(widths);
-widths.closest("details")!.ontoggle = () => activateWidths(widths);
 let readerUrls: string[] = [];
 
 byId("back").addEventListener("click", () => {
@@ -443,7 +439,6 @@ async function openReader(key: string, query = "", messageId = ""): Promise<void
     // The archive's own page, isolated in a shadow root so its styles stay inside it.
     const parsed = new DOMParser().parseFromString(page, "text/html");
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
-    activateWidths(root, root.querySelector("main")!);
     activateReader(root);
     reader.scrollIntoView?.();
     if (query) {

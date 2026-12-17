@@ -114,6 +114,40 @@ test("the archives page finds conversations by their content and opens the reade
   assert.ok(root().getElementById("gemini:one-m1").classList.contains("selected"), "the passage is selected");
   assert.equal(root().querySelector("main output").textContent, "1 / 1");
 
+  // The summary folds into a rail from its own button; the magnifier opens it on the search.
+  const main = root().querySelector("main");
+  const toggle = main.querySelector("aside .toggle-summary");
+  toggle.click();
+  assert.ok(main.classList.contains("collapsed"));
+  assert.equal(main.querySelector(".summary-body").hidden, true);
+  assert.equal(toggle.getAttribute("aria-label"), "Afficher le sommaire");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  main.querySelector(".open-search").click();
+  assert.equal(main.classList.contains("collapsed"), false);
+  assert.equal(main.querySelector(".summary-body").hidden, false);
+  assert.equal(root().activeElement, main.querySelector('aside input[type="search"]'));
+  assert.equal(toggle.getAttribute("aria-label"), "Masquer le sommaire");
+
+  // The summary's width from its handle, by keyboard; the line length from three choices.
+  const handle = main.querySelector("aside .resize-handle");
+  const key = name => handle.dispatchEvent(new page.KeyboardEvent("keydown", { key: name, bubbles: true }));
+  key("ArrowRight");
+  assert.equal(handle.getAttribute("aria-valuenow"), "22");
+  assert.equal(main.style.getPropertyValue("--sidebar-width"), "22%");
+  key("End");
+  assert.equal(handle.getAttribute("aria-valuenow"), "40");
+  handle.dispatchEvent(new page.MouseEvent("dblclick", { bubbles: true }));
+  assert.equal(main.style.getPropertyValue("--sidebar-width"), "20%");
+  assert.equal(main.dataset.reading, "normal");
+  const widths = [...main.querySelectorAll(".reading-width button")];
+  assert.deepEqual(widths.map(button => button.getAttribute("aria-label")), ["Étroite", "Normale", "Large"]);
+  widths[2].click();
+  assert.equal(main.dataset.reading, "wide");
+  assert.deepEqual(widths.map(button => button.getAttribute("aria-checked")), ["false", "false", "true"]);
+  widths[2].dispatchEvent(new page.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  assert.equal(main.dataset.reading, "narrow", "arrows go round the choices");
+  assert.equal(page.localStorage.getItem("archivist.reader.reading-width"), "narrow");
+
   // Back to the list: the search is still there.
   doc.getElementById("back").click();
   await until(() => titles().length === 1, "search kept");

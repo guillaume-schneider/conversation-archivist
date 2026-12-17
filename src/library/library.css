@@ -185,10 +185,6 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 .central-setup pre { overflow-x: auto; padding: 10px 12px; background: #f1f3ee; border-radius: 6px; font-size: 13px; }
 .central-setup button { padding: 6px 12px; color: #193f34; background: white; border: 1px solid #b9c7bd; border-radius: 6px; }
 
-.reading-settings { margin-block: 12px; }
-.reading-settings summary { cursor: pointer; }
-#reader-widths label { display: flex; align-items: center; gap: 12px; margin-block: 8px; }
-#reader-widths input { max-width: 45%; }
 
 .search-bar { display: flex; align-items: center; gap: 12px; margin: 14px 0 4px; }
 .search-bar input {

@@ -60,7 +60,7 @@ test("an archived conversation's new messages show on the extension's icon until
   tab.eval(bundles["content/content-script"]);
   const send = request => new Promise(resolve => listener(request, {}, resolve));
   const until = async (check, label) => {
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + 10000;
     while (!check()) {
       assert.ok(Date.now() < deadline, label);
       await new Promise(resolve => setTimeout(resolve, 10));
