@@ -170,6 +170,8 @@ export interface AnalyzeResult {
   conversationKey?: string;
   title?: string;
   messageCount: number;
+  /** Archived conversation only: loaded messages its archive lacks or holds with another text. */
+  unarchived?: number;
   warnings: DiagnosticWarning[];
 }
 

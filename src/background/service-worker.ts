@@ -1,6 +1,7 @@
 import { BRIDGE_PORT, HOST_NAME, openHost, runsInServiceWorker } from "../library/central";
 import type { SyncReport } from "../library/folder";
-import { putFile, readArchive, saveArchive } from "../library/store";
+import { archivedSet, unarchived, type Fingerprint } from "../library/fingerprint";
+import { getSummary, putFile, readArchive, saveArchive } from "../library/store";
 import type { StoredArchive } from "../shared/schema";
 
 const siteProviders: Record<string, string> = {
@@ -12,7 +13,8 @@ const siteProviders: Record<string, string> = {
 type LibraryRequest =
   | { type: "ARCHIVIST_LIBRARY_READ"; key: string }
   | { type: "ARCHIVIST_LIBRARY_FILE"; key: string; id: string; mime: string; base64: string }
-  | { type: "ARCHIVIST_LIBRARY_SAVE"; archive: StoredArchive; dropped: string[] };
+  | { type: "ARCHIVIST_LIBRARY_SAVE"; archive: StoredArchive; dropped: string[] }
+  | { type: "ARCHIVIST_LIBRARY_STATUS"; key: string; page: Fingerprint[] };
 
 // Content scripts reach the library through here; each site may only touch its own archives.
 chrome.runtime.onMessage.addListener((request: LibraryRequest, sender, respond) => {
@@ -23,13 +25,14 @@ chrome.runtime.onMessage.addListener((request: LibraryRequest, sender, respond) 
     respond({ error: "Archive refusée pour ce site." });
     return;
   }
-  void handleLibrary(request).then(respond, (error: unknown) => respond({
+  void handleLibrary(request, sender.tab?.id).then(respond, (error: unknown) => respond({
     error: error instanceof Error ? error.message : "Archives indisponibles"
   }));
   return true;
 });
 
-async function handleLibrary(request: LibraryRequest) {
+async function handleLibrary(request: LibraryRequest, tabId: number | undefined) {
+  if (request.type === "ARCHIVIST_LIBRARY_STATUS") return archiveStatus(request.key, request.page, tabId);
   if (request.type === "ARCHIVIST_LIBRARY_READ") {
     // An update starts here: bring in what other browsers archived of this conversation first.
     await Promise.race([backgroundSync([request.key]).catch(() => undefined), new Promise(done => setTimeout(done, 20000))]);
@@ -44,6 +47,7 @@ async function handleLibrary(request: LibraryRequest) {
   }
   const summary = await saveArchive(request.archive, request.dropped);
   libraryChanged();
+  if (tabId !== undefined) showUnarchived(tabId, 0);
   void backgroundSync([summary.key]).catch(() => undefined);
   return { summary };
 }
@@ -155,7 +159,45 @@ chrome.alarms?.onAlarm.addListener(alarm => {
 // Created once: creating it on each wake of the service worker would push it back each time.
 void chrome.alarms?.get(SYNC_ALARM).then(alarm => alarm ?? chrome.alarms.create(SYNC_ALARM, { periodInMinutes: 30 }));
 
+/** Archived messages as fingerprints, per conversation, while the archive does not change. */
+const fingerprints = new Map<string, { updatedAt: string; archived: Set<string> }>();
+
+/** How many messages the page shows that its archive lacks; the tab's badge says so. */
+async function archiveStatus(key: string, page: unknown, tabId: number | undefined) {
+  const summary = await getSummary(key);
+  let count = 0;
+  if (summary && Array.isArray(page)) {
+    let known = fingerprints.get(key);
+    if (known?.updatedAt !== summary.updatedAt) {
+      known = { updatedAt: summary.updatedAt, archived: archivedSet(await readArchive(key) ?? { messages: [] }) };
+      fingerprints.set(key, known);
+    }
+    count = unarchived(known.archived, page.filter(isFingerprint));
+  }
+  if (tabId !== undefined) showUnarchived(tabId, summary ? count : 0);
+  return { archived: Boolean(summary), unarchived: count };
+}
+
+function isFingerprint(item: unknown): item is Fingerprint {
+  const value = item as Fingerprint;
+  return typeof value?.id === "string" && typeof value.role === "string" && typeof value.hash === "string";
+}
+
+function showUnarchived(tabId: number, count: number): void {
+  if (!chrome.action) return;
+  void chrome.action.setBadgeText({ tabId, text: count ? (count > 99 ? "99+" : String(count)) : "" }).catch(() => undefined);
+  void chrome.action.setBadgeBackgroundColor({ tabId, color: "#21634f" }).catch(() => undefined);
+  void chrome.action.setTitle({
+    tabId,
+    title: count ? "Conversation Archivist · " + count + (count > 1 ? " nouveaux messages" : " nouveau message") + " à archiver" : "Conversation Archivist"
+  }).catch(() => undefined);
+}
+
 chrome.runtime.onMessage.addListener((request, sender, respond) => {
+  if (request?.type === "ARCHIVIST_BADGE_CLEAR" && siteProviders[sender.origin ?? ""] && sender.tab?.id !== undefined) {
+    showUnarchived(sender.tab.id, 0);
+    return;
+  }
   if (request?.type === "ARCHIVIST_PREVIEW" && sender.origin === "https://gemini.google.com" && sender.tab) {
     void cropPreview(sender.tab, request).then(respond, error => respond({ failure: String(error) }));
     return true;

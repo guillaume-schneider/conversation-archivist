@@ -34,6 +34,7 @@
         <button id="central-copy" type="button">Copier la commande</button>
         <p id="central-reason"></p>
       </details>
+      <details class="reading-settings"><summary>Paramètres de lecture</summary><div id="reader-widths"></div></details>
       <div class="toolbar">
         <button id="import-folder" type="button">Importer un dossier</button>
         <button id="import-archive" type="button">Importer une archive (ZIP)</button>
@@ -42,6 +43,10 @@
         <input id="import-file" type="file" accept=".zip,application/zip" multiple hidden />
       </div>
       <p id="status" role="status"></p>
+      <div class="search-bar">
+        <input id="search" type="search" placeholder="Rechercher dans toutes les archives" aria-label="Rechercher dans toutes les archives" autocomplete="off" />
+        <span id="search-count" aria-live="polite"></span>
+      </div>
       <ul id="archives"></ul>
       <section id="empty" hidden>
         <h2>Aucune conversation archivée</h2>
@@ -65,6 +70,7 @@
           <h2><button class="title" type="button"></button></h2>
           <p class="figures"></p>
           <p class="dates"></p>
+          <ol class="excerpts" hidden></ol>
         </div>
         <div class="actions">
           <button class="open" type="button">Consulter</button>

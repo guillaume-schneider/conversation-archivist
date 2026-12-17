@@ -7,6 +7,7 @@ import { exportZip } from "../export/zip-exporter";
 import { assetPath, failureReason, fetchAttachment } from "../export/offline-assets";
 import { buildDiagnostics } from "../diagnostics/diagnostics";
 import { conversationKey } from "../library/conversation-key";
+import { fingerprint } from "../library/fingerprint";
 import { isStableId, mergeArchive } from "../library/merge";
 import type { PreparationResult } from "../adapters/types";
 import {
@@ -28,6 +29,8 @@ import { bytesToBase64, warning } from "../shared/utils";
 let job: ExportJob | undefined;
 let jobUrl = "";
 let controller: AbortController | undefined;
+/** Set by watchArchive: checks the archive again once an export has finished scrolling the page. */
+let watchJobEnd: () => void = () => {};
 
 type RequestMessage =
   | { type: "ARCHIVIST_ANALYZE" }
@@ -44,6 +47,7 @@ if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
     return true;
   });
   isolatedWindow.archivistListenerInstalled = true;
+  watchArchive();
 }
 
 async function handleMessage(message: RequestMessage) {
@@ -85,6 +89,7 @@ async function runJob(options: ExportOptions, current: ExportJob, signal: AbortS
     throw error;
   } finally {
     controller = undefined;
+    watchJobEnd();
   }
 }
 
@@ -96,10 +101,12 @@ async function analyze(): Promise<AnalyzeResult> {
   const metadata = await adapter.extractConversationMetadata();
   const key = conversationKey(adapter.provider, location.href);
   const messages = await adapter.extractMessages();
+  const status = key ? await archiveStatus(key, messages).catch(() => undefined) : undefined;
   return {
     ...(job && location.href === jobUrl ? { job } : {}),
     provider: adapter.provider,
     ...(key ? { conversationKey: key } : {}),
+    ...(status?.archived ? { unarchived: status.unarchived } : {}),
     title: metadata.title,
     messageCount: messages.length,
     warnings: messages.length ? [] : [warning("NO_MESSAGES_FOUND", "Aucun message visible n'a ete detecte.")]
@@ -270,6 +277,58 @@ async function archiveConversation(options: ExportOptions, current: ExportJob, s
       summary
     }
   };
+}
+
+/** Compares the loaded messages with the archive; the extension's icon shows how many it lacks. */
+function archiveStatus(key: string, messages: ArchivedMessage[]) {
+  return library<{ archived: boolean; unarchived: number }>({ type: "ARCHIVIST_LIBRARY_STATUS", key, page: messages.map(fingerprint) });
+}
+
+/**
+ * Watches an archived conversation for messages its archive lacks: after the page has been
+ * still for 3 s (a reply being written is checked once finished), at most 10 s after the
+ * first change, and when another conversation is opened. Never during an export, which
+ * scrolls the page.
+ */
+function watchArchive(): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let since = 0;
+  let checking = false;
+  let url = location.href;
+  const check = async () => {
+    timer = undefined;
+    since = 0;
+    const adapter = getAdapter();
+    if (!adapter || controller || checking) return;
+    checking = true;
+    try {
+      const key = conversationKey(adapter.provider, location.href);
+      if (key) await archiveStatus(key, await adapter.extractMessages());
+      else await chrome.runtime.sendMessage({ type: "ARCHIVIST_BADGE_CLEAR" });
+    } catch {
+      // The extension was reloaded or the page is changing: the next change checks again.
+    } finally {
+      observer.takeRecords(); // What reading the page may have stirred is not a change.
+      checking = false;
+    }
+  };
+  const schedule = (delay: number) => {
+    const now = Date.now();
+    since ||= now;
+    clearTimeout(timer);
+    timer = setTimeout(() => void check(), Math.max(0, Math.min(delay, since + 10_000 - now)));
+  };
+  const observer = new MutationObserver(() => {
+    if (!checking) schedule(3000);
+  });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  setInterval(() => {
+    if (location.href === url) return;
+    url = location.href;
+    schedule(1500);
+  }, 1000);
+  watchJobEnd = () => schedule(500);
+  schedule(2000);
 }
 
 async function library<T = unknown>(message: unknown): Promise<T> {

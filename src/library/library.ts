@@ -1,6 +1,6 @@
 import "./library.css";
 import { archiveBaseName } from "../export/filename";
-import { activateReader } from "../export/reader";
+import { activateReader, activateWidths, widthControls } from "../export/reader";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
 import { offlineHtml, type Asset } from "../export/offline-assets";
@@ -14,6 +14,7 @@ import {
 } from "./folder";
 import { syncBackup } from "./backup";
 import { centralFailure } from "./central";
+import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
 import { listArchives, readArchive, readFiles, type StoredFile } from "./store";
 
 type Format = "zip" | "markdown" | "html" | "json";
@@ -22,6 +23,10 @@ const providers = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
 const list = byId("archives");
 const status = byId("status");
 const reader = byId("reader");
+const widths = byId("reader-widths");
+widths.innerHTML = widthControls;
+activateWidths(widths);
+widths.closest("details")!.ontoggle = () => activateWidths(widths);
 let readerUrls: string[] = [];
 
 byId("back").addEventListener("click", () => {
@@ -29,6 +34,12 @@ byId("back").addEventListener("click", () => {
   void route();
 });
 addEventListener("popstate", () => void route());
+const search = byId("search") as HTMLInputElement;
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+search.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => void renderList(), 150);
+});
 // Archives change while this page is open whenever a conversation is updated from the popup.
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && reader.hidden) void renderList().then(() => backgroundSync());
@@ -226,8 +237,9 @@ function renderCentralSetup(central: boolean): void {
 }
 
 async function route(): Promise<void> {
-  const key = new URLSearchParams(location.search).get("key");
-  if (key) await openReader(key);
+  const params = new URLSearchParams(location.search);
+  const key = params.get("key");
+  if (key) await openReader(key, params.get("q") ?? "", params.get("m") ?? "");
   else {
     closeReader();
     await renderList();
@@ -247,10 +259,79 @@ async function renderList(): Promise<void> {
     ? plural(archives.length, "conversation") + " · " + formatBytes(total)
     : "";
   byId("empty").hidden = archives.length > 0;
-  list.replaceChildren(...archives.map(row));
+  search.parentElement!.hidden = archives.length === 0;
+  const terms = searchTerms(search.value);
+  if (!terms.length) {
+    byId("search-count").textContent = "";
+    list.replaceChildren(...archives.map(summary => row(summary)));
+    return;
+  }
+  const query = search.value;
+  const matches = await findArchives(archives, terms);
+  if (query !== search.value) return; // Typed on meanwhile: the next render shows that.
+  byId("search-count").textContent = matches.length
+    ? plural(matches.length, "conversation") + " · " + plural(matches.reduce((sum, match) => sum + match.hits, 0), "passage")
+    : "Aucune archive ne contient « " + query.trim() + " ».";
+  const byKey = new Map(archives.map(summary => [summary.key, summary]));
+  list.replaceChildren(...matches.map(match => row(byKey.get(match.key)!, match)));
 }
 
-function row(summary: ArchiveSummary): HTMLElement {
+/** Archives read for searching, kept while they do not change. */
+const searchCache = new Map<string, StoredArchive>();
+
+async function findArchives(archives: ArchiveSummary[], terms: string[]): Promise<ArchiveMatch[]> {
+  const matches: ArchiveMatch[] = [];
+  for (const summary of archives) {
+    let archive = searchCache.get(summary.key);
+    if (archive?.updatedAt !== summary.updatedAt) {
+      archive = await readArchive(summary.key);
+      if (!archive) continue;
+      searchCache.set(summary.key, archive);
+    }
+    const match = searchArchive(archive, terms);
+    if (match) matches.push(match);
+  }
+  return matches.sort((a, b) => b.hits - a.hits);
+}
+
+const roles: Record<string, string> = { user: "Vous", assistant: "Réponse" };
+
+function excerptList(match: ArchiveMatch): HTMLElement[] {
+  return match.excerpts.map(excerpt => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    const role = document.createElement("span");
+    role.className = "role";
+    role.textContent = roles[excerpt.role] ?? "Message";
+    button.append(role);
+    let at = 0;
+    for (const [from, to] of excerpt.marks) {
+      if (from < at) continue;
+      const mark = document.createElement("mark");
+      mark.textContent = excerpt.text.slice(from, to);
+      button.append(excerpt.text.slice(at, from), mark);
+      at = to;
+    }
+    button.append(excerpt.text.slice(at));
+    button.addEventListener("click", () => openArchive(match.key, excerpt.messageId));
+    item.append(button);
+    return item;
+  });
+}
+
+/** Opens an archive in the reader; from a search, at the message found and with the words looked for. */
+function openArchive(key: string, messageId?: string): void {
+  const params = new URLSearchParams({ key });
+  if (messageId) {
+    params.set("q", search.value.trim());
+    params.set("m", messageId);
+  }
+  history.pushState(null, "", "?" + params.toString());
+  void route();
+}
+
+function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   const template = byId("row") as HTMLTemplateElement;
   const item = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
   const find = <T extends Element>(selector: string) => item.querySelector(selector) as T;
@@ -267,10 +348,13 @@ function row(summary: ArchiveSummary): HTMLElement {
   find(".dates").textContent = "Mise à jour le " + formatDate(summary.updatedAt) +
     (summary.createdAt !== summary.updatedAt ? " · créée le " + formatDate(summary.createdAt) : "");
   find<HTMLAnchorElement>(".source").href = summary.url;
-  const open = () => {
-    history.pushState(null, "", "?key=" + encodeURIComponent(summary.key));
-    void route();
-  };
+  if (match) {
+    find(".figures").textContent = plural(match.hits, "passage") + " · " + find(".figures").textContent;
+    const excerpts = find<HTMLElement>(".excerpts");
+    excerpts.replaceChildren(...excerptList(match));
+    excerpts.hidden = match.excerpts.length === 0;
+  }
+  const open = () => openArchive(summary.key, match?.excerpts[0]?.messageId);
   find(".title").addEventListener("click", open);
   find(".open").addEventListener("click", open);
   const download = find<HTMLButtonElement>(".download");
@@ -340,7 +424,7 @@ async function runExport(key: string, format: Format, button: HTMLButtonElement)
   }
 }
 
-async function openReader(key: string): Promise<void> {
+async function openReader(key: string, query = "", messageId = ""): Promise<void> {
   closeReader();
   byId("list-view").hidden = true;
   reader.hidden = false;
@@ -359,8 +443,26 @@ async function openReader(key: string): Promise<void> {
     // The archive's own page, isolated in a shadow root so its styles stay inside it.
     const parsed = new DOMParser().parseFromString(page, "text/html");
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
+    activateWidths(root, root.querySelector("main")!);
     activateReader(root);
     reader.scrollIntoView?.();
+    if (query) {
+      // The reader's own search then highlights the words and steps through them.
+      const field = root.querySelector<HTMLInputElement>('main input[type="search"]');
+      if (field) {
+        field.value = query;
+        field.dispatchEvent(new Event("input"));
+      }
+    }
+    const target = messageId ? root.getElementById(messageId) : null;
+    if (target) {
+      // Its results are listed in its sidebar: select the one the excerpt came from.
+      for (const button of root.querySelectorAll<HTMLButtonElement>("main nav button")) {
+        if (target.classList.contains("selected")) break;
+        button.click();
+      }
+      if (!target.classList.contains("selected")) target.scrollIntoView?.({ block: "start" });
+    }
     const actions = reader.querySelector(".reader-actions")!;
     const exporter = (byId("row") as HTMLTemplateElement).content.querySelector(".export")!.cloneNode(true) as HTMLElement;
     const button = exporter.querySelector("button")!;

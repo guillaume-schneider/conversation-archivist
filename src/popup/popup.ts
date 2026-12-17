@@ -16,6 +16,8 @@ let available = false;
 let operation: "analyze" | "export" | "archive" | undefined;
 let conversationKey: string | undefined;
 let archived: ArchiveSummary | undefined;
+/** Loaded messages of the conversation its archive lacks, as last analysed. */
+let unarchived = 0;
 const archiveButton = byId("archive") as HTMLButtonElement;
 let view = 0;
 let watchedId: string | undefined;
@@ -85,6 +87,7 @@ async function runAnalyze(): Promise<void> {
     titleEl.title = titleEl.textContent;
     setCount(result.messageCount, "détecté");
     conversationKey = result.conversationKey;
+    unarchived = result.unarchived ?? 0;
     await showArchiveStatus(token);
     if (token !== view) return;
     showFeedback(result.warnings.map(item => item.details).join("\n"), "warning");
@@ -139,6 +142,7 @@ async function watchExport(tabId: number, initial: ExportJob, token: number): Pr
         setCount(messageCount, "archivé");
         showFeedback(libraryReport(library));
         archived = library.summary;
+        unarchived = 0;
         await showArchiveStatus(token);
         // Mirror the update into the backup folder while Chrome still grants access to it. With
         // the central base, the service worker has already started: this waits for it.
@@ -221,7 +225,7 @@ function updateControls(): void {
   archiveButton.disabled = busy || !available || !conversationKey;
   archiveButton.title = available && !conversationKey ? "Envoyez un premier message pour pouvoir archiver la conversation." : "";
   archiveButton.textContent = operation === "archive" ? "Archivage en cours…"
-    : archived ? "Mettre à jour l’archive" : "Enregistrer dans les archives";
+    : archived ? "Mettre à jour l’archive" + (unarchived ? " (+" + unarchived + ")" : "") : "Enregistrer dans les archives";
   progress.hidden = !busy;
   for (const field of document.querySelectorAll("fieldset")) field.disabled = busy;
   const selection = formats.length === 1 ? formatLabels[formats[0]!] : formats.length + " formats";
@@ -241,7 +245,9 @@ async function showArchiveStatus(token: number): Promise<void> {
   status.hidden = !archived;
   if (archived) {
     status.textContent = "Archivée · " + plural(archived.messageCount, "message") + " · " +
-      formatBytes(archived.sizeBytes) + " · " + formatDate(archived.updatedAt);
+      formatBytes(archived.sizeBytes) + " · " + formatDate(archived.updatedAt) +
+      (unarchived ? " · " + unarchived + (unarchived > 1 ? " nouveaux messages" : " nouveau message") + " à archiver" : "");
+    status.classList.toggle("behind", unarchived > 0);
   }
   updateControls();
 }
