@@ -39,6 +39,16 @@ export function extractAttachmentsFromMessages(
 }
 
 function filenameFromElement(element: Element, url: string | undefined, text: string): string | undefined {
+  if (element.tagName === "IMG") {
+    const owner = element.closest("button, a, figure, [data-filename]");
+    const candidates = [element, ...(owner && owner.querySelectorAll("img").length === 1 ? [owner] : [])];
+    for (const candidate of candidates) {
+      for (const attr of ["data-filename", "download", "title", "alt", "aria-label"]) {
+        const label = candidate.getAttribute(attr)?.trim();
+        if (label && /\.(?:png|jpe?g|gif|webp|avif|heic)$/i.test(label)) return label;
+      }
+    }
+  }
   const explicit = element.getAttribute("download") ?? element.getAttribute("alt") ?? element.getAttribute("title");
   if (explicit?.trim()) return explicit.trim();
   if (DOCUMENT_EXT.test(text)) return text.trim();

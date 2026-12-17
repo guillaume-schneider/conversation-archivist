@@ -8,7 +8,7 @@ body, :host {
 * { box-sizing: border-box; }
 main {
   display: grid;
-  grid-template-columns: clamp(240px, 20vw, 360px) minmax(0, 1fr);
+  grid-template-columns: minmax(180px, var(--sidebar-width, 20%)) minmax(0, 1fr);
   align-items: start;
   gap: clamp(20px, 2vw, 42px);
   padding: 36px clamp(16px, 2vw, 48px) 100px;
@@ -50,7 +50,18 @@ nav button {
   -webkit-box-orient: vertical;
 }
 .ends { border-top: 1px solid #ffffff3b; }
-.thread { min-width: 0; overflow-wrap: anywhere; }
+.thread { min-width: 0; width: var(--thread-width, 100%); margin-inline: auto; overflow-wrap: anywhere; }
+.reader-tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+.reader-tools .toggle-summary, .layout summary { padding: 6px 12px; background: #e6efe7; color: #193f34; border-radius: 7px; }
+.layout { border: 0; padding: 0; }
+.layout > div { padding: 8px 0; }
+.layout [hidden], aside[hidden] { display: none; }
+main.collapsed { grid-template-columns: minmax(0, 1fr); }
+
+.layout label { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+.layout input { width: min(45%, 240px); }
+.image-references { display: inline-flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.image-references button { color: #11654d; text-decoration: underline; padding: 2px 6px; background: #e6efe7; }
 .heading { border-bottom: 1px solid #d5dad3; margin-bottom: 32px; }
 .heading h1 { font: 500 clamp(30px, 4vw, 46px)/1.14 Georgia, serif; margin: 16px 0 28px; letter-spacing: -.025em; }
 .meta { flex-wrap: wrap; color: #52665a; font-size: 14px; }
@@ -79,15 +90,18 @@ dialog::backdrop { background: #081912da; }
 dialog button { display: block; margin: 0 0 8px auto; }
 dialog img { display: block; max-width: 88vw; max-height: 80dvh; cursor: zoom-out; }
 @media (max-width: 780px) {
+  .layout label:first-of-type { display: none; }
   main { display: block; padding: 10px 16px 60px; }
   aside, :host aside { top: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px; margin-bottom: 24px; }
+  .reader-tools { margin-bottom: 12px; }
+  aside[hidden], :host aside[hidden] { display: none; }
   .steps { gap: 5px; padding: 0; font-size: 12px; }
   .steps button { padding: 6px 9px; }
   nav, .ends { display: none; }
   article.user { max-width: 96%; }
 }
 @media print {
-  aside, dialog { display: none; }
+  aside, dialog, .reader-tools { display: none; }
   main { display: block; padding: 0; }
   pre { white-space: pre-wrap; }
 }
