@@ -40,7 +40,7 @@ Les fichiers sont enregistres par l'onglet lui-meme, dans le dossier de telechar
 
 Les interfaces ChatGPT, Claude et Gemini changent souvent. Les selecteurs fournis sont des strategies robustes mais non confirmes par des fixtures DOM reelles dans ce depot. Une extraction partielle est signalee par `diagnostics.status = "partial"` et par des avertissements explicites.
 
-Les images et fichiers joints sont detectes et references. Cette premiere version ne force pas encore leur telechargement binaire dans `assets/`; elle conserve les URL et statuts detectables sans appeler d'endpoints internes.
+Pour consulter les fichiers hors ligne, sélectionnez ZIP, puis cochez « Inclure les fichiers accessibles dans le ZIP ». Cette option désactivée par défaut demande les ressources sélectionnées à leurs hébergeurs. Après extraction du ZIP, ouvrez `conversation.html` à côté du dossier `assets/`. Les fichiers indisponibles sont signalés dans la liste des ressources et le rapport. Les copies sont limitées à 100 Mio au total et à 15 secondes par requête.
 
 ## Verification manuelle
 
@@ -50,8 +50,8 @@ Les images et fichiers joints sont detectes et references. Cette premiere versio
 4. Tester sur une conversation Claude avec un artifact visible.
 5. Comparer le nombre de messages affiche dans le popup au DOM visible.
 6. Ouvrir le ZIP et verifier les fichiers `conversation.*` et `extraction-report.*`.
-7. Confirmer dans DevTools reseau qu'aucune requete tierce n'est emise par l'extension.
+7. Tester une image générée par Gemini avec la copie hors ligne activée. Après extraction du ZIP, ouvrir `conversation.html` hors connexion et vérifier que l’image apparaît dans la réponse.
 
 ## Confidentialite
 
-L’extension utilise `activeTab` pour identifier l’onglet et `scripting` pour y charger son lecteur si la conversation était déjà ouverte. Les permissions d’hôte couvrent ChatGPT, Claude et Gemini. Elle ne persiste pas le contenu des conversations dans `storage`.
+L’extension utilise `activeTab` pour identifier l’onglet et `scripting` pour y charger son lecteur si la conversation était déjà ouverte. Les permissions d’hôte couvrent ChatGPT, Claude, Gemini et `lh3.googleusercontent.com`. Si la copie hors ligne d’une image Gemini échoue dans l’onglet, le service worker réessaie sur cet hébergeur avec la session Google disponible, dans la limite de 32 Mio par image. L’extension ne persiste pas le contenu des conversations dans `storage`.

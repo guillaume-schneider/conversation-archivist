@@ -3,6 +3,7 @@ import type { ConversationArchive } from "../shared/schema";
 import { exportHtml } from "./html-exporter";
 import { exportJson } from "./json-exporter";
 import { exportMarkdown } from "./markdown-exporter";
+import { collectAssets, offlineHtml } from "./offline-assets";
 
 interface ZipEntry {
   path: string;
@@ -11,12 +12,14 @@ interface ZipEntry {
 
 const encoder = new TextEncoder();
 
-export async function exportZip(archive: ConversationArchive, rootName: string): Promise<Uint8Array> {
+export async function exportZip(archive: ConversationArchive, rootName: string, offline = false): Promise<Uint8Array> {
   const root = rootName.replace(/\/+$/, "");
+  const assets = offline ? await collectAssets(archive) : [];
   const entries: ZipEntry[] = [
+    ...assets.map(asset => ({ path: root + "/" + asset.path, data: asset.data })),
     textEntry(`${root}/conversation.json`, exportJson(archive)),
     textEntry(`${root}/conversation.md`, exportMarkdown(archive)),
-    textEntry(`${root}/conversation.html`, exportHtml(archive)),
+    textEntry(`${root}/conversation.html`, offline ? offlineHtml(archive) : exportHtml(archive)),
     textEntry(`${root}/metadata.json`, JSON.stringify(archive.conversation, null, 2)),
     textEntry(`${root}/sources.json`, JSON.stringify(archive.sources, null, 2)),
     textEntry(`${root}/attachments.json`, JSON.stringify(archive.attachments, null, 2)),

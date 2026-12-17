@@ -26,10 +26,12 @@ export class GeminiAdapter extends BaseDomAdapter {
 
   async extractMessages(): Promise<ArchivedMessage[]> {
     const root = document.querySelector(historyPanel) ?? document;
-    return geminiMessages(Array.from(root.querySelectorAll(turns), (element, index) => {
+    const capture = new ThreadCapture();
+    capture.add(Array.from(root.querySelectorAll(turns), (element, index) => {
       const role = roleOf(element);
-      return { element, role, key: stableId(role, index) };
+      return { element, role, key: stableId(role, index), imageSources: imageSources(element) };
     }));
+    return geminiMessages(capture.messages());
   }
 
   async preparePage(mode: ExtractionMode, control: CaptureControl): Promise<PreparationResult> {
@@ -66,7 +68,7 @@ export class GeminiAdapter extends BaseDomAdapter {
     function snapshot(): void {
       checkConversation();
       capture.add(Array.from(root.querySelectorAll(turns), element => ({
-        element, role: roleOf(element), key: keyOf(element)
+        element, role: roleOf(element), key: keyOf(element), imageSources: imageSources(element)
       })));
       control.progress(capture.size);
     }
@@ -123,6 +125,15 @@ export class GeminiAdapter extends BaseDomAdapter {
   }
 }
 
+function imageSources(element: Element): string[] {
+  return Array.from(element.querySelectorAll("img"), image => {
+    const src = image.currentSrc || image.getAttribute("src");
+    const lazy = image.getAttribute("data-src") || image.getAttribute("data-original");
+    if (lazy && (!src || src.startsWith("data:"))) return lazy;
+    return src || image.srcset.split(",")[0]?.trim().split(/\s+/)[0] || "";
+  });
+}
+
 function findScroller(message: Element | null, history: Element | null): Element | null {
   for (let node = message?.parentElement ?? history; node; node = node.parentElement) {
     if (node.scrollHeight > node.clientHeight && /auto|scroll|overlay/.test(getComputedStyle(node).overflowY)) return node;
@@ -145,7 +156,7 @@ function geminiMessages(thread: ThreadMessage[]): ArchivedMessage[] {
     }
     if (!contents.length && !wrapper.querySelector("img[src], a[download]")) continue;
     const message = buildMessage("gemini", { wrapper, contents, role, index: messages.length, id: key });
-    if (message.text || message.html.trim()) messages.push(message);
+    if (message.text || message.html.trim() || wrapper.querySelector("img[src]")) messages.push(message);
   }
   return messages;
 }

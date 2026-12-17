@@ -107,6 +107,7 @@ export interface ConversationArchive {
 }
 
 export interface ExportOptions {
+  includeFilesOffline?: boolean;
   mode: ExtractionMode;
   formats: ExportFormat[];
   includeImages: boolean;

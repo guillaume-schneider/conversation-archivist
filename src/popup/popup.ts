@@ -54,7 +54,7 @@ async function runAnalyze(): Promise<void> {
     activeWindowId = tab?.windowId;
     if (!tab || tab.id === undefined) throw new Error("Aucun onglet actif.");
     const url = tab.url && new URL(tab.url);
-    if (!url || !chrome.runtime.getManifest().host_permissions?.includes(url.origin + "/*")) {
+    if (!url || !chrome.runtime.getManifest().content_scripts?.[0]?.matches?.includes(url.origin + "/*")) {
       throw new Error("Ouvrez une conversation sur chatgpt.com, claude.ai ou gemini.google.com.");
     }
     const request = { type: "ARCHIVIST_ANALYZE" };
@@ -162,6 +162,7 @@ function selectedFormats(): ExportFormat[] {
 
 function readOptions(): ExportOptions {
   return {
+    includeFilesOffline: (byId("offline") as HTMLInputElement).checked,
     mode: document.querySelector<HTMLInputElement>("input[name=mode]:checked")!.value as ExportOptions["mode"],
     formats: selectedFormats(),
     includeImages: (byId("images") as HTMLInputElement).checked,
@@ -174,6 +175,11 @@ function readOptions(): ExportOptions {
 function updateControls(): void {
   const formats = selectedFormats();
   const busy = Boolean(operation);
+  const canCopy = formats.includes("zip") && document.querySelector("#images:checked, #attachments:checked");
+  (byId("offline") as HTMLInputElement).disabled = !canCopy;
+  byId("offline-hint").textContent = canCopy
+    ? "Télécharge les ressources sélectionnées depuis leurs sites d’origine."
+    : "Sélectionnez ZIP et au moins un type de fichier ou d’image.";
   analyze.disabled = busy;
   exportButton.disabled = busy || !available || formats.length === 0;
   progress.hidden = !busy;

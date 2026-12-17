@@ -192,9 +192,13 @@ test("Gemini complete export retains virtualized turns across delayed history lo
   assert.equal((await send({ type: "ARCHIVIST_ANALYZE" })).messageCount, 4);
   const options = { formats: ["json"], includeAttachments: true, mode: "fast" };
   assert.equal((await send({ type: "ARCHIVIST_EXPORT", options })).messageCount, 4);
-  const result = await send({ type: "ARCHIVIST_EXPORT", options: { ...options, mode: "complete" } });
+  const result = await send({ type: "ARCHIVIST_EXPORT", options: { ...options, formats: ["zip"], mode: "complete" } });
   assert.equal(result.error, undefined);
-  const archive = JSON.parse(await file.text());
+  const readArchive = async result => {
+    const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
+    return JSON.parse(strFromU8(entries[result.fileNames[0].slice(0, -4) + "/conversation.json"]));
+  };
+  const archive = await readArchive(result);
   assert.equal(result.messageCount, 12);
   for (let n = 1; n <= last; n++) {
     const [user, reply] = archive.messages.slice(2 * (n - 1));
@@ -255,9 +259,140 @@ test("Gemini complete export retains virtualized turns across delayed history lo
   assert.ok(stopped.result.messageCount >= count && stopped.result.messageCount < 12);
   assert.match(reopened.document.getElementById("stop-reason").textContent, /votre demande/);
   assert.equal(stopped.result.coverage.last, "Réponse 6");
+  const partial = await readArchive(stopped.result);
+  assert.equal(partial.messages.length, stopped.result.messageCount);
+  assert.ok(partial.diagnostics.warnings.some(item => item.code === "STOPPED_BY_USER"));
+  const expected = [];
+  for (let n = last - partial.messages.length / 2 + 1; n <= last; n++) {
+    expected.push("Continue", "Réponse " + n);
+  }
+  assert.deepEqual(partial.messages.map(m => m.text), expected);
   const again = openPopup();
   t.after(() => again.close());
   await waitForIdle(again.document.getElementById("export"));
   assert.equal(again.document.getElementById("coverage").hidden, false);
   assert.equal(downloads, 1);
+});
+
+function exportTab(t, url, markup) {
+  const tab = new JSDOM(markup, { url, runScripts: "outside-only" }).window;
+  t.after(() => tab.close());
+  let listener;
+  let file;
+  Object.assign(tab, { Blob, TextEncoder, AbortSignal });
+  tab.chrome = { runtime: { onMessage: { addListener(fn) { listener = fn; } } } };
+  tab.URL.createObjectURL = blob => { file = blob; return "blob:test"; };
+  tab.HTMLAnchorElement.prototype.click = () => {};
+  tab.eval(scripts.get("assets/content-script.js"));
+  const send = request => new Promise(resolve => listener(request, {}, resolve));
+  async function zip(options) {
+    const result = await send({ type: "ARCHIVIST_EXPORT", options: { formats: ["zip"], ...options } });
+    assert.equal(result.error, undefined);
+    const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
+    const root = result.fileNames[0].slice(0, -4);
+    return path => strFromU8(entries[root + "/" + path]);
+  }
+  return { tab, zip, send };
+}
+
+test("offline ZIP stores accessible files once and reports unavailable links", async t => {
+  const { tab, zip } = exportTab(t, "https://claude.ai/chat/test", `
+    <div data-testid="user-message">Documents
+      <img src="/photo.png"><img src="/photo.png">
+      <a download href="/read.pdf">Lire</a><a download href="/missing.pdf">Absent</a>
+    </div>`);
+  const requests = [];
+  tab.fetch = async url => {
+    requests.push(url);
+    if (url.endsWith("missing.pdf")) return new Response("denied", { status: 403 });
+    return new Response("contents", { headers: { "content-type": url.endsWith("png") ? "image/png" : "application/pdf" } });
+  };
+  const options = { mode: "fast", includeImages: true, includeAttachments: true };
+  await zip(options);
+  assert.equal(requests.length, 0);
+  const read = await zip({ ...options, includeFilesOffline: true });
+  assert.equal(requests.length, 3);
+  const [image, copy, pdf, missing] = JSON.parse(read("attachments.json"));
+  assert.equal(image.localPath, copy.localPath);
+  assert.equal(read(image.localPath), "contents");
+  assert.equal(read(pdf.localPath), "contents");
+  assert.equal(missing.status, "failed");
+  const html = read("conversation.html");
+  assert.ok(html.includes('src="' + image.localPath + '"'));
+  assert.ok(html.includes('href="' + pdf.localPath + '"'));
+  assert.match(html, /En ligne uniquement/);
+  assert.match(read("extraction-report.md"), /missing.pdf/);
+});
+
+for (const provider of ["chatgpt.com", "claude.ai"]) {
+  test(provider + " ZIP retains every virtualized turn in order", async t => {
+    const { tab, zip } = exportTab(t, "https://" + provider + "/chat/test", "<main data-app-action-timeline-scroll></main>");
+    const panel = tab.document.querySelector("main");
+    const isChat = provider === "chatgpt.com";
+    let first = 5;
+    const render = () => {
+      panel.innerHTML = [first, first + 1].map(n => {
+        const role = n % 2 ? "user" : "assistant";
+        return isChat
+          ? `<div data-turn-key="t${n}"><div data-chatgpt-search-unit-key="t${n}:0:${role}">Message ${n}</div></div>`
+          : `<div data-testid="${role}-message" data-message-id="m${n}">Message ${n}</div>`;
+      }).join("");
+    };
+    render();
+    const scroller = isChat ? panel : tab.document.documentElement;
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 250 },
+      scrollHeight: { get: () => 1250 + (isChat ? 0 : (5 - first) * 100) }
+    });
+    panel.scrollTop = 1000;
+    (isChat ? panel : tab).scrollTo = ({ top }) => {
+      if (top < panel.scrollTop && first > 1) {
+        first -= 2;
+        tab.setTimeout(render, 80);
+      }
+      panel.scrollTop = Math.max(0, Math.min(1000, top));
+    };
+    const read = await zip({ mode: "complete" });
+    const archive = JSON.parse(read("conversation.json"));
+    assert.deepEqual(archive.messages.map(m => m.text), [1,2,3,4,5,6].map(n => "Message " + n));
+    assert.deepEqual(archive.messages.map(m => m.role), ["user", "assistant", "user", "assistant", "user", "assistant"]);
+  });
+}
+
+test("Gemini offline ZIP embeds delayed Google images even outside message-content", async t => {
+  const { tab, zip } = exportTab(t, "https://gemini.google.com/app/images", `
+    <infinite-scroller class="chat-history">
+      <model-response><message-content>Illustration</message-content><generated-image></generated-image></model-response>
+    </infinite-scroller>`);
+  const url = "https://lh3.googleusercontent.com/gg/example";
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const worker = new JSDOM("", { runScripts: "outside-only" }).window;
+  t.after(() => worker.close());
+  let handler;
+  worker.chrome = { runtime: { onMessage: { addListener(fn) { handler = fn; } } } };
+  worker.AbortSignal = AbortSignal;
+  worker.fetch = async (target, options) => {
+    assert.equal(target, url);
+    assert.equal(options.credentials, "include");
+    return new Response(Buffer.from(png, "base64"), { headers: { "content-type": "image/png" } });
+  };
+  worker.eval(scripts.get("assets/service-worker.js"));
+  tab.chrome.runtime.sendMessage = message => new Promise(resolve => handler(message, { origin: tab.location.origin }, resolve));
+  tab.fetch = async target => {
+    if (target === url) throw new TypeError("CORS");
+    return fetch(target);
+  };
+  const panel = tab.document.querySelector("infinite-scroller");
+  let scrolls = 0;
+  panel.scrollTo = () => {
+    if (++scrolls === 2) panel.querySelector("generated-image").innerHTML = '<img data-src="' + url + '">';
+  };
+  const schedule = tab.setTimeout.bind(tab);
+  tab.setTimeout = (fn, delay) => schedule(fn, delay / 50);
+  const read = await zip({ mode: "complete", includeImages: true, includeFilesOffline: true });
+  const [image] = JSON.parse(read("attachments.json"));
+  assert.equal(image.status, "downloaded");
+  assert.equal(image.sizeBytes, Buffer.from(png, "base64").length);
+  assert.match(read(image.localPath), /PNG/);
+  assert.ok(read("conversation.html").includes('<img src="' + image.localPath + '"'));
 });

@@ -161,7 +161,7 @@ async function exportConversation(options: ExportOptions, current: ExportJob, si
     files.push({ name: `${base}.html`, mimeType: "text/html", data: exportHtml(archive) });
   }
   if (options.formats.includes("zip")) {
-    files.push({ name: `${base}.zip`, mimeType: "application/zip", data: await exportZip(archive, base) });
+    files.push({ name: `${base}.zip`, mimeType: "application/zip", data: await exportZip(archive, base, options.includeFilesOffline) });
   }
   checkLocation();
   files.forEach(saveFile);

@@ -6,6 +6,7 @@ export interface ThreadMessage {
   /** Stable across scroll positions, so snapshots of one message can be merged. */
   key: string;
   role: MessageRole;
+  imageSources?: string[];
 }
 
 /**
@@ -29,8 +30,16 @@ export class ThreadCapture {
     for (const message of snapshot) {
       const known = this.entries.get(message.key);
       const length = textOf(message.element).length;
-      if (!known || length > known.length) {
-        this.entries.set(message.key, { ...message, element: message.element.cloneNode(true) as Element, length });
+      const imagesChanged = message.imageSources?.some((src, index) => src && src !== known?.imageSources?.[index]);
+      if (!known || length > known.length || (imagesChanged && length >= known.length)) {
+        const element = message.element.cloneNode(true) as Element;
+        if (message.imageSources?.length) {
+          element.querySelectorAll("img").forEach((image, index) => {
+            const src = message.imageSources?.[index];
+            if (src) image.setAttribute("src", src);
+          });
+        }
+        this.entries.set(message.key, { ...message, element, length });
       }
       const position = this.order.indexOf(message.key);
       if (position >= 0) {
