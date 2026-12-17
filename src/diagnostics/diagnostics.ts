@@ -7,10 +7,14 @@ export function buildDiagnostics(provider: Provider, archive: Omit<ConversationA
       message.warnings.map((details) => warning(details, details, message.id))
     ),
     ...archive.sources.flatMap((source) =>
-      source.warnings.map((details) => warning(details, details, source.messageId))
+      source.warnings.map((code) => warning(code, code === "SOURCE_URL_UNRESOLVED"
+        ? "Source sans adresse web : " + (source.title ?? source.id)
+        : code, source.messageId))
     ),
     ...archive.attachments.flatMap((attachment) =>
-      attachment.warnings.map((details) => warning(details, details, attachment.messageId))
+      attachment.warnings.map((code) => warning(code, /^ASSET_/.test(code)
+        ? "Fichier non enregistré : " + (attachment.filename ?? attachment.id)
+        : code, attachment.messageId))
     ),
     ...archive.artifacts.flatMap((artifact) =>
       artifact.warnings.map((details) => warning(details, details, artifact.messageId))

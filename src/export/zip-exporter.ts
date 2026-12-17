@@ -3,18 +3,23 @@ import type { ConversationArchive } from "../shared/schema";
 import { exportHtml } from "./html-exporter";
 import { exportJson } from "./json-exporter";
 import { exportMarkdown } from "./markdown-exporter";
-import { collectAssets, offlineHtml } from "./offline-assets";
+import { collectAssets, offlineHtml, type Asset } from "./offline-assets";
 
-interface ZipEntry {
+export interface ZipEntry {
   path: string;
   data: Uint8Array;
 }
 
 const encoder = new TextEncoder();
 
-export async function exportZip(archive: ConversationArchive, rootName: string, offline = false): Promise<Uint8Array> {
+/**
+ * `offline` downloads the attachments into the ZIP; `stored` supplies them instead, already
+ * fetched (the library's copies, whose attachments carry their localPath).
+ */
+export async function exportZip(archive: ConversationArchive, rootName: string, offline = false, stored?: Asset[], capturePreviews = false): Promise<Uint8Array> {
   const root = rootName.replace(/\/+$/, "");
-  const assets = offline ? await collectAssets(archive) : [];
+  const assets = stored ?? (offline ? await collectAssets(archive, capturePreviews) : []);
+  offline ||= Boolean(stored);
   const entries: ZipEntry[] = [
     ...assets.map(asset => ({ path: root + "/" + asset.path, data: asset.data })),
     textEntry(`${root}/conversation.json`, exportJson(archive)),
@@ -26,7 +31,7 @@ export async function exportZip(archive: ConversationArchive, rootName: string, 
     textEntry(`${root}/artifacts.json`, JSON.stringify(archive.artifacts, null, 2)),
     textEntry(`${root}/extraction-report.json`, JSON.stringify(archive.diagnostics, null, 2)),
     textEntry(`${root}/extraction-report.md`, diagnosticsToMarkdown(archive.diagnostics)),
-    textEntry(`${root}/raw/page-metadata.json`, JSON.stringify({ title: document.title, url: location.href }, null, 2)),
+    textEntry(`${root}/raw/page-metadata.json`, JSON.stringify({ title: archive.conversation.title, url: archive.conversation.url }, null, 2)),
     ...archive.messages.map((message) =>
       textEntry(`${root}/raw/messages/${message.id}.html`, message.rawHtml ?? message.html)
     )
@@ -38,7 +43,7 @@ function textEntry(path: string, text: string): ZipEntry {
   return { path, data: encoder.encode(text) };
 }
 
-function writeStoredZip(entries: ZipEntry[]): Uint8Array {
+export function writeStoredZip(entries: ZipEntry[]): Uint8Array {
   const fileRecords: Uint8Array[] = [];
   const centralRecords: Uint8Array[] = [];
   let offset = 0;
@@ -57,8 +62,7 @@ function writeStoredZip(entries: ZipEntry[]): Uint8Array {
       u32(entry.data.length),
       u16(name.length),
       u16(0),
-      name,
-      entry.data
+      name
     ]);
     const central = concat([
       u32(0x02014b50),
@@ -80,9 +84,9 @@ function writeStoredZip(entries: ZipEntry[]): Uint8Array {
       u32(offset),
       name
     ]);
-    fileRecords.push(local);
+    fileRecords.push(local, entry.data);
     centralRecords.push(central);
-    offset += local.length;
+    offset += local.length + entry.data.length;
   }
   const centralStart = offset;
   const central = concat(centralRecords);
@@ -118,13 +122,17 @@ function concat(parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
+const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
+  for (let bit = 0; bit < 8; bit++) {
+    value = value & 1 ? (value >>> 1) ^ 0xedb88320 : value >>> 1;
+  }
+  return value;
+});
+
 function crc32(data: Uint8Array): number {
   let crc = 0xffffffff;
-  for (const byte of data) {
-    crc ^= byte;
-    for (let i = 0; i < 8; i += 1) {
-      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-    }
+  for (let index = 0; index < data.length; index++) {
+    crc = (crc >>> 8) ^ crcTable[(crc ^ data[index]!) & 0xff]!;
   }
   return (crc ^ 0xffffffff) >>> 0;
 }

@@ -12,6 +12,7 @@
   "devDependencies": {
     "@types/chrome": "^0.0.316",
     "@types/node": "^26.1.1",
+    "fake-indexeddb": "^6.2.9",
     "fflate": "^0.8.4",
     "jsdom": "^31.3.0",
     "typescript": "^5.8.3",

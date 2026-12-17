@@ -36,6 +36,11 @@ export function extractMessagesFromDom(providerPrefix: string, selectors: Adapte
   return messages;
 }
 
+/** The archived id of a message read under `key`. */
+export function messageIdFor(providerPrefix: string, key: string): string {
+  return key.startsWith(providerPrefix) ? key : `${providerPrefix}-${key}`;
+}
+
 export function buildMessage(providerPrefix: string, parts: MessageParts): ArchivedMessage {
   const contents = parts.contents.length > 0 ? parts.contents : [parts.wrapper];
   const rawHtml = contents.length === 1 ? contents[0]!.innerHTML : contents.map((content) => content.outerHTML).join("\n");
@@ -48,7 +53,7 @@ export function buildMessage(providerPrefix: string, parts: MessageParts): Archi
     blocks.length === 1 ? blocks[0]!.innerHTML : blocks.map((block) => `<div>${block.innerHTML}</div>`).join("")
   );
   const message: ArchivedMessage = {
-    id: parts.id.startsWith(providerPrefix) ? parts.id : `${providerPrefix}-${parts.id}`,
+    id: messageIdFor(providerPrefix, parts.id),
     index: parts.index,
     role: parts.role,
     text: blocks.map(textOf).filter(Boolean).join("\n\n"),

@@ -20,6 +20,11 @@ export interface PreparationResult {
 export interface CaptureControl {
   signal: AbortSignal;
   progress(count: number): void;
+  /**
+   * Given the ids of the messages captured so far, true once the sweep has reached history
+   * that is already archived: a library update then stops scrolling toward older turns.
+   */
+  reached?(messageIds: string[]): boolean;
 }
 
 export interface ConversationAdapter {

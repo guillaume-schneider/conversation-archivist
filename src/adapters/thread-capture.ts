@@ -41,14 +41,17 @@ export class ThreadCapture {
         }
         this.entries.set(message.key, { ...message, element, length });
       }
-      const position = this.order.indexOf(message.key);
-      if (position >= 0) {
-        cursor = position + 1;
-      } else {
+      if (!known) {
         this.order.splice(cursor, 0, message.key);
-        cursor += 1;
+      } else if (this.order[cursor] !== message.key) {
+        cursor = this.order.indexOf(message.key);
       }
+      cursor += 1;
     }
+  }
+
+  keys(): string[] {
+    return [...this.order];
   }
 
   messages(): ThreadMessage[] {

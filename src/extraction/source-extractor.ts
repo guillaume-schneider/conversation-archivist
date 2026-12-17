@@ -17,6 +17,8 @@ export async function extractSourcesFromMessages(
     candidates.forEach((element, index) => {
       // A citation pill can sit inside its link or wrap it.
       const anchor = element instanceof HTMLAnchorElement ? element : element.closest("a[href]") ?? element.querySelector("a[href]");
+      // tel:, mailto: and similar buttons are actions, not cited pages.
+      if (anchor instanceof HTMLAnchorElement && anchor.getAttribute("href") && !/^https?:$/.test(anchor.protocol)) return;
       const href = anchor instanceof HTMLAnchorElement ? anchor.href : element.getAttribute("data-url");
       const url = safeUrl(href)?.href;
       const title = textOf(element).replace(/^\[\d+\]\s*/, "") || element.getAttribute("aria-label") || undefined;

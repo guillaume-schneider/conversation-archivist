@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
@@ -10,6 +10,7 @@
     <header class="masthead">
       <span class="archive-mark" aria-hidden="true"></span>
       <h1>Conversation Archivist</h1>
+      <button id="library" type="button" title="Ouvrir mes archives">Archives</button>
       <button id="analyze" type="button" aria-label="Analyser à nouveau" title="Analyser à nouveau">↻</button>
     </header>
     <main>
@@ -17,6 +18,7 @@
         <span id="provider">Conversation active</span>
         <h2 id="title">Analyse de l’onglet…</h2>
         <p><strong id="messages">—</strong> <span id="count-label">messages détectés</span></p>
+        <p id="archive-status" hidden></p>
       </section>
 
       <fieldset class="modes">
@@ -51,6 +53,10 @@
               <label><input id="artifacts" type="checkbox" checked /> Artefacts</label>
             </div>
             <label id="offline-option"><input id="offline" type="checkbox" /> Inclure les fichiers accessibles dans le ZIP</label>
+            <div id="preview-option" hidden>
+              <label><input id="previews" type="checkbox" /> Capturer les aperçus Gemini en cas d’échec</label>
+              <small>Gardez cet onglet actif. Chaque aperçu sera affiché seul puis recadré en PNG à partir de l’onglet visible.</small>
+            </div>
             <small id="offline-hint">Télécharge les ressources sélectionnées depuis leurs sites d’origine.</small>
           </fieldset>
         </div>
@@ -58,6 +64,7 @@
     </main>
     <footer>
       <button id="export" type="button" disabled>Exporter en ZIP</button>
+      <button id="archive" type="button" disabled>Enregistrer dans les archives</button>
       <button id="stop" type="button" hidden>Arrêter et exporter</button>
       <progress id="progress" aria-label="Opération en cours" hidden></progress>
       <div id="warnings" role="status" aria-live="polite" aria-atomic="true"></div>

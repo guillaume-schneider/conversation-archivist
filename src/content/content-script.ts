@@ -4,17 +4,26 @@ import { exportHtml } from "../export/html-exporter";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
 import { exportZip } from "../export/zip-exporter";
+import { assetPath, failureReason, fetchAttachment } from "../export/offline-assets";
+import { buildDiagnostics } from "../diagnostics/diagnostics";
+import { conversationKey } from "../library/conversation-key";
+import { isStableId, mergeArchive } from "../library/merge";
+import type { PreparationResult } from "../adapters/types";
 import {
   SCHEMA_VERSION,
   type AnalyzeResult,
+  type ArchiveSummary,
   type ArchivedMessage,
+  type DiagnosticWarning,
+  type ExportCoverage,
+  type StoredArchive,
   type ExportJob,
   type ConversationArchive,
   type ExportedFile,
   type ExportOptions,
   type ExportResult
 } from "../shared/schema";
-import { warning } from "../shared/utils";
+import { bytesToBase64, warning } from "../shared/utils";
 
 let job: ExportJob | undefined;
 let jobUrl = "";
@@ -50,7 +59,10 @@ async function handleMessage(message: RequestMessage) {
   if (message.type === "ARCHIVIST_EXPORT" || message.type === "ARCHIVIST_START") {
     if (controller) throw new Error("Un export est déjà en cours dans cet onglet.");
     jobUrl = location.href;
-    job = { id: crypto.randomUUID(), count: 0, phase: message.options.mode === "fast" ? "saving" : "collecting" };
+    job = {
+      id: crypto.randomUUID(), count: 0, phase: message.options.mode === "fast" ? "saving" : "collecting",
+      ...(message.options.destination ? { destination: message.options.destination } : {})
+    };
     controller = new AbortController();
     const task = runJob(message.options, job, controller.signal);
     if (message.type === "ARCHIVIST_EXPORT") return task;
@@ -62,7 +74,9 @@ async function handleMessage(message: RequestMessage) {
 
 async function runJob(options: ExportOptions, current: ExportJob, signal: AbortSignal) {
   try {
-    current.result = await exportConversation(options, current, signal);
+    current.result = options.destination === "library"
+      ? await archiveConversation(options, current, signal)
+      : await exportConversation(options, current, signal);
     current.phase = "done";
     return current.result;
   } catch (error) {
@@ -80,23 +94,33 @@ async function analyze(): Promise<AnalyzeResult> {
     return { messageCount: 0, warnings: [warning("UNSUPPORTED_PAGE", "Ouvrez une conversation sur ChatGPT, Claude ou Gemini.")] };
   }
   const metadata = await adapter.extractConversationMetadata();
+  const key = conversationKey(adapter.provider, location.href);
   const messages = await adapter.extractMessages();
   return {
     ...(job && location.href === jobUrl ? { job } : {}),
     provider: adapter.provider,
+    ...(key ? { conversationKey: key } : {}),
     title: metadata.title,
     messageCount: messages.length,
     warnings: messages.length ? [] : [warning("NO_MESSAGES_FOUND", "Aucun message visible n'a ete detecte.")]
   };
 }
 
-async function exportConversation(options: ExportOptions, current: ExportJob, signal: AbortSignal): Promise<ExportResult> {
+interface Capture {
+  archive: ConversationArchive;
+  coverage: ExportCoverage;
+  preparation: PreparationResult;
+}
+
+async function captureConversation(
+  options: ExportOptions,
+  current: ExportJob,
+  signal: AbortSignal,
+  reached?: (ids: string[]) => boolean
+): Promise<Capture> {
   const adapter = getAdapter();
   if (!adapter) throw new Error("Page non prise en charge.");
-  const checkLocation = () => {
-    if (location.href !== jobUrl) throw new Error("La conversation a changé pendant l’export.");
-  };
-  const preparation = await adapter.preparePage(options.mode, { signal, progress(count) {
+  const preparation = await adapter.preparePage(options.mode, { signal, ...(reached ? { reached } : {}), progress(count) {
     checkLocation();
     current.count = count;
   } });
@@ -132,7 +156,7 @@ async function exportConversation(options: ExportOptions, current: ExportJob, si
   // Reaching the oldest mounted turn does not prove that the site loaded its entire history.
   const coverageWarnings = new Set(preparation.warnings);
   if (signal.aborted) coverageWarnings.add("STOPPED_BY_USER");
-  coverageWarnings.add(options.mode === "fast" ? "LOADED_MESSAGES_ONLY" : "FULL_HISTORY_UNCONFIRMED");
+  if (!reached) coverageWarnings.add(options.mode === "fast" ? "LOADED_MESSAGES_ONLY" : "FULL_HISTORY_UNCONFIRMED");
   for (const item of coverageWarnings) {
     const details = item === "LOADED_MESSAGES_ONLY"
       ? "Mode rapide : messages déjà chargés uniquement. Début de l’historique non vérifié."
@@ -148,8 +172,17 @@ async function exportConversation(options: ExportOptions, current: ExportJob, si
     reason: signal.aborted ? "Collecte arrêtée à votre demande." : preparation.reason ?? "Export des messages déjà chargés."
   };
   diagnostics.coverage = coverage;
-  const archive: ConversationArchive = { ...archiveWithoutDiagnostics, diagnostics };
-  const base = archiveBaseName(new Date(conversation.exportedAt), adapter.provider, conversation.title);
+  return { archive: { ...archiveWithoutDiagnostics, diagnostics }, coverage, preparation };
+}
+
+function checkLocation(): void {
+  if (location.href !== jobUrl) throw new Error("La conversation a changé pendant l’export.");
+}
+
+async function exportConversation(options: ExportOptions, current: ExportJob, signal: AbortSignal): Promise<ExportResult> {
+  const { archive, coverage } = await captureConversation(options, current, signal);
+  const { conversation, provider, diagnostics } = archive;
+  const base = archiveBaseName(new Date(conversation.exportedAt), provider, conversation.title);
   const files: ExportedFile[] = [];
   if (options.formats.includes("json")) {
     files.push({ name: `${base}.json`, mimeType: "application/json", data: exportJson(archive) });
@@ -161,11 +194,89 @@ async function exportConversation(options: ExportOptions, current: ExportJob, si
     files.push({ name: `${base}.html`, mimeType: "text/html", data: exportHtml(archive) });
   }
   if (options.formats.includes("zip")) {
-    files.push({ name: `${base}.zip`, mimeType: "application/zip", data: await exportZip(archive, base, options.includeFilesOffline) });
+    files.push({ name: `${base}.zip`, mimeType: "application/zip", data: await exportZip(archive, base, options.includeFilesOffline, undefined, options.capturePreviews) });
   }
   checkLocation();
   files.forEach(saveFile);
-  return { coverage, messageCount: messages.length, fileNames: files.map((file) => file.name), warnings: diagnostics.warnings };
+  return { coverage, messageCount: archive.messages.length, fileNames: files.map((file) => file.name), warnings: diagnostics.warnings };
+}
+
+/**
+ * Saves the conversation into the library, or brings its archive up to date. An update
+ * sweeps from the newest message toward older ones only until it meets archived messages,
+ * then merges (see mergeArchive) and fetches the files of new messages alone.
+ */
+async function archiveConversation(options: ExportOptions, current: ExportJob, signal: AbortSignal): Promise<ExportResult> {
+  const adapter = getAdapter();
+  if (!adapter) throw new Error("Page non prise en charge.");
+  const key = conversationKey(adapter.provider, location.href);
+  if (!key) throw new Error("Cette page n’a pas encore d’adresse de conversation. Envoyez un premier message, puis réessayez.");
+  const previous = (await library<{ archive: StoredArchive | null }>({ type: "ARCHIVIST_LIBRARY_READ", key })).archive ?? undefined;
+  const known = new Set(previous?.messages.map(message => message.id).filter(isStableId));
+  const reached = previous ? (ids: string[]) => ids.some(id => known.has(id)) : undefined;
+  const mode = previous ? "complete" : options.mode;
+  current.phase = mode === "fast" ? "saving" : "collecting";
+  const { archive: capture, coverage, preparation } = await captureConversation({ ...options, mode }, current, signal, reached);
+  // Without a shared message, a capture may only replace the archive if it spans the whole thread.
+  const spansThread = mode === "complete" && !signal.aborted && !preparation.warnings.includes("FULL_SCROLL_LIMIT_REACHED");
+  const now = new Date().toISOString();
+  const merged = mergeArchive(previous, capture, key, now, spansThread);
+  if (!merged) {
+    throw new Error("Aucun message en commun avec l’archive existante : mise à jour annulée. Relancez-la sans l’arrêter.");
+  }
+  const { archive } = merged;
+  const failures: DiagnosticWarning[] = [];
+  let remaining = 100 * 1024 * 1024;
+  let filesSaved = 0;
+  let imagesSaved = 0;
+  for (const item of merged.fetch) {
+    try {
+      if (!remaining) throw new RangeError();
+      const file = await fetchAttachment(archive.provider, item, remaining);
+      remaining -= file.data.byteLength;
+      await library({ type: "ARCHIVIST_LIBRARY_FILE", key, id: item.id, mime: file.mime, base64: bytesToBase64(file.data) });
+      Object.assign(item, { status: "downloaded", localPath: assetPath(item, file.mime), sizeBytes: file.data.byteLength, mimeType: file.mime });
+      if (item.id.startsWith("image-")) imagesSaved++;
+      else filesSaved++;
+    } catch (error) {
+      const { code, reason } = failureReason(error);
+      item.status = "failed";
+      item.warnings = [code];
+      failures.push(warning(code, (item.filename || item.id) + " — " + reason, item.messageId));
+    }
+  }
+  archive.diagnostics = buildDiagnostics(archive.provider, archive);
+  archive.diagnostics.coverage = {
+    first: excerpt(archive.messages[0]),
+    last: excerpt(archive.messages[archive.messages.length - 1]),
+    reason: coverage.reason
+  };
+  checkLocation();
+  const { summary } = await library<{ summary: ArchiveSummary }>({ type: "ARCHIVIST_LIBRARY_SAVE", archive, dropped: merged.dropped });
+  const warnings = [...failures, ...(previous ? [] : capture.diagnostics.warnings.filter(item => !item.messageId))];
+  return {
+    coverage: archive.diagnostics.coverage,
+    messageCount: archive.messages.length,
+    fileNames: [],
+    warnings,
+    library: {
+      created: !previous,
+      added: merged.added,
+      edited: merged.edited,
+      superseded: merged.superseded,
+      imagesSaved,
+      filesSaved,
+      filesFailed: failures.length,
+      summary
+    }
+  };
+}
+
+async function library<T = unknown>(message: unknown): Promise<T> {
+  const reply = await chrome.runtime.sendMessage(message);
+  if (!reply) throw new Error("Le service des archives ne répond pas.");
+  if (reply.error) throw new Error(reply.error);
+  return reply as T;
 }
 
 function excerpt(message?: ArchivedMessage): string {

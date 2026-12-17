@@ -29,6 +29,20 @@ Pendant un export complet, le compteur suit la collecte. « Arrêter et exporter
 
 Les fichiers sont enregistres par l'onglet lui-meme, dans le dossier de telechargement de Chrome : le popup peut etre ferme pendant l'export. Au premier export de plusieurs formats, Chrome demande d'autoriser le site a "telecharger plusieurs fichiers" ; si cette autorisation a ete refusee, seul le premier fichier arrive (reglage dans `chrome://settings/content/automaticDownloads`).
 
+## Archives et base centrale
+
+« Enregistrer dans les archives » garde la conversation dans l’extension et la met à jour aux visites suivantes ; la page « Archives » permet de les consulter, exporter et supprimer.
+
+Pour partager ces archives entre Chrome, Edge, Brave et Vivaldi, installez la base centrale (Windows, Node.js requis). Elle place un sous-dossier par conversation dans `Documents\Conversation Archivist`, que chaque navigateur lit et met à jour :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File host\install.ps1 -ExtensionId <identifiant>
+```
+
+L’identifiant et la commande complète s’affichent dans la page « Archives ». Une extension non empaquetée peut avoir un identifiant par navigateur : relancez la commande avec chacun (les précédents restent autorisés). `-Root <dossier>` choisit un autre emplacement. Relancez aussi le script après une mise à jour de `host/`. `host\uninstall.ps1` retire l’inscription sans toucher aux archives.
+
+Synchronisation : à l’ouverture de la page « Archives » et avant chaque mise à jour d’archive. Une archive modifiée dans deux navigateurs entre deux synchronisations garde la version la plus récente ; l’autre est conservée dans `conflicts/` de son sous-dossier. Une suppression se propage aux autres navigateurs. Sans base centrale, la copie va dans le dossier choisi ou, sous Brave, dans `Téléchargements/Conversation Archivist`.
+
 ## Formats
 
 - JSON canonique versionne.

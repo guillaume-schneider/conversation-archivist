@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mes archives · Conversation Archivist</title>
+    <script type="module" src="./library.ts"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <span class="archive-mark" aria-hidden="true"></span>
+      <h1>Mes archives</h1>
+      <p id="total" aria-live="polite"></p>
+    </header>
+
+    <main id="list-view">
+      <section id="backup" class="backup" aria-labelledby="backup-title" hidden>
+        <div class="backup-text">
+          <h2 id="backup-title">Dossier de sauvegarde <span id="backup-state" class="state"></span></h2>
+          <p id="backup-status"></p>
+        </div>
+        <div class="backup-actions">
+          <button id="backup-sync" type="button" hidden>Synchroniser</button>
+          <button id="backup-choose" type="button">Choisir un dossier</button>
+          <button id="backup-import" type="button" hidden>Importer depuis le dossier</button>
+          <button id="backup-forget" type="button" hidden>Oublier le dossier</button>
+          <button id="backup-hide" type="button" hidden>Masquer</button>
+        </div>
+      </section>
+      <details id="central-setup" class="central-setup" hidden>
+        <summary>Partager les archives entre tous vos navigateurs</summary>
+        <p>La base centrale est un dossier unique, <em>Documents\Conversation Archivist</em>, que Chrome, Edge et Brave lisent et mettent à jour ensemble. Elle demande Node.js et une installation unique : dans le dossier du projet, ouvrez PowerShell et lancez la commande ci-dessous, dans chaque navigateur où l’identifiant diffère.</p>
+        <pre><code id="central-command"></code></pre>
+        <button id="central-copy" type="button">Copier la commande</button>
+        <p id="central-reason"></p>
+      </details>
+      <div class="toolbar">
+        <button id="import-folder" type="button">Importer un dossier</button>
+        <button id="import-archive" type="button">Importer une archive (ZIP)</button>
+        <input id="import-directory" type="file" webkitdirectory multiple hidden />
+        <button id="backup-show" type="button" hidden>Afficher le dossier de sauvegarde</button>
+        <input id="import-file" type="file" accept=".zip,application/zip" multiple hidden />
+      </div>
+      <p id="status" role="status"></p>
+      <ul id="archives"></ul>
+      <section id="empty" hidden>
+        <h2>Aucune conversation archivée</h2>
+        <p>Ouvrez une conversation ChatGPT, Claude ou Gemini, puis cliquez sur « Enregistrer dans les archives » dans l’extension. Revenez-y plus tard pour la mettre à jour.</p>
+      </section>
+    </main>
+
+    <section id="reader" hidden>
+      <nav class="reader-bar">
+        <button id="back" type="button">← Toutes les archives</button>
+        <span id="reader-title"></span>
+        <span class="reader-actions"></span>
+      </nav>
+      <div id="reader-content"></div>
+    </section>
+
+    <template id="row">
+      <li class="archive">
+        <div class="archive-main">
+          <span class="provider"></span>
+          <h2><button class="title" type="button"></button></h2>
+          <p class="figures"></p>
+          <p class="dates"></p>
+        </div>
+        <div class="actions">
+          <button class="open" type="button">Consulter</button>
+          <span class="export">
+            <select aria-label="Format d’export">
+              <option value="zip">ZIP complet (restaurable)</option>
+              <option value="markdown">Markdown</option>
+              <option value="html">HTML autonome</option>
+              <option value="json">JSON</option>
+            </select>
+            <button class="download" type="button">Exporter</button>
+          </span>
+          <a class="source" target="_blank" rel="noopener noreferrer">Conversation d’origine ↗</a>
+          <button class="delete" type="button">Supprimer</button>
+        </div>
+      </li>
+    </template>
+  </body>
+</html>

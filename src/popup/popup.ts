@@ -1,5 +1,8 @@
-﻿import "./popup.css";
-import type { AnalyzeResult, ExportFormat, ExportJob, ExportOptions } from "../shared/schema";
+import "./popup.css";
+import { syncBackup } from "../library/folder";
+import { getSummary } from "../library/store";
+import { formatBytes, formatDate, plural } from "../shared/format";
+import type { AnalyzeResult, ArchiveSummary, ExportFormat, ExportJob, ExportOptions, LibraryUpdate } from "../shared/schema";
 
 const providerEl = byId("provider");
 const titleEl = byId("title");
@@ -10,7 +13,10 @@ const analyze = byId("analyze") as HTMLButtonElement;
 const exportButton = byId("export") as HTMLButtonElement;
 const formatLabels = { zip: "ZIP", html: "HTML", json: "JSON", markdown: "Markdown" };
 let available = false;
-let operation: "analyze" | "export" | undefined;
+let operation: "analyze" | "export" | "archive" | undefined;
+let conversationKey: string | undefined;
+let archived: ArchiveSummary | undefined;
+const archiveButton = byId("archive") as HTMLButtonElement;
 let view = 0;
 let watchedId: string | undefined;
 const stopButton = byId("stop") as HTMLButtonElement;
@@ -25,7 +31,12 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
 });
 
 analyze.addEventListener("click", () => void runAnalyze());
-exportButton.addEventListener("click", () => void runExport());
+exportButton.addEventListener("click", () => void runExport("download"));
+archiveButton.addEventListener("click", () => void runExport("library"));
+byId("library").addEventListener("click", () => {
+  void chrome.tabs.create({ url: chrome.runtime.getURL("src/library/library.html") });
+  window.close();
+});
 stopButton.addEventListener("click", async () => {
   if (!watchedId || activeTabId === undefined) return;
   const token = view;
@@ -73,11 +84,17 @@ async function runAnalyze(): Promise<void> {
     titleEl.textContent = result.title || "Aucune conversation détectée";
     titleEl.title = titleEl.textContent;
     setCount(result.messageCount, "détecté");
+    conversationKey = result.conversationKey;
+    await showArchiveStatus(token);
+    if (token !== view) return;
     showFeedback(result.warnings.map(item => item.details).join("\n"), "warning");
     if (result.job) await watchExport(tab.id, result.job, token);
   } catch (error) {
     if (token !== view) return;
     available = false;
+    conversationKey = undefined;
+    archived = undefined;
+    byId("archive-status").hidden = true;
     providerEl.textContent = "Onglet actif";
     titleEl.textContent = "Conversation inaccessible";
     titleEl.removeAttribute("title");
@@ -89,15 +106,17 @@ async function runAnalyze(): Promise<void> {
   }
 }
 
-async function runExport(): Promise<void> {
+async function runExport(destination: "download" | "library"): Promise<void> {
   const token = ++view;
-  const options = readOptions();
-  operation = "export";
+  const options = { ...readOptions(), destination };
+  operation = destination === "library" ? "archive" : "export";
   byId("coverage").hidden = true;
   updateControls();
   showFeedback("Vous pouvez fermer cette fenêtre pendant l’export.");
   try {
     if (activeTabId === undefined) throw new Error("Aucun onglet actif.");
+    // Bring in what other browsers archived first: the update then starts from their version.
+    if (destination === "library") await syncBackup(false).catch(() => undefined);
     const tabId = activeTabId;
     const job = await sendToTab<ExportJob>(tabId, { type: "ARCHIVIST_START", options });
     await watchExport(tabId, job, token);
@@ -117,9 +136,24 @@ async function watchExport(tabId: number, initial: ExportJob, token: number): Pr
       return;
     }
     if (job.result) {
-      const { coverage, messageCount, fileNames, warnings } = job.result;
-      setCount(messageCount, "exporté");
-      showFeedback("Téléchargement lancé");
+      const { coverage, messageCount, fileNames, warnings, library } = job.result;
+      if (library) {
+        setCount(messageCount, "archivé");
+        showFeedback(libraryReport(library));
+        archived = library.summary;
+        await showArchiveStatus(token);
+        // Mirror the update into the backup folder while Chrome still grants access to it.
+        const copy = await syncBackup(false).catch(() => undefined);
+        if (token !== view) return;
+        if (copy?.folder) {
+          appendDetail(copy.done ? (copy.pulled === undefined ? "Copie à jour dans « " : "Base centrale à jour : « ") + copy.folder + " »."
+            : copy.failures.length ? "Copie incomplète dans « " + copy.folder + " » : voir Archives."
+            : "Dossier de sauvegarde à reconnecter depuis Archives.", copy.done ? "" : "warning");
+        }
+      } else {
+        setCount(messageCount, "exporté");
+        showFeedback("Téléchargement lancé");
+      }
       for (const name of fileNames) appendDetail(name);
       for (const item of warnings) appendDetail(item.details, "warning");
       byId("first-message").textContent = coverage.first;
@@ -128,12 +162,12 @@ async function watchExport(tabId: number, initial: ExportJob, token: number): Pr
       byId("coverage").hidden = false;
       return;
     }
-    operation = "export";
+    operation = job.destination === "library" ? "archive" : "export";
     updateControls();
     setCount(job.count, "collecté");
     stopButton.hidden = job.phase !== "collecting";
     stopButton.disabled = !job.count;
-    stopButton.textContent = `Arrêter et exporter les ${job.count} messages`;
+    stopButton.textContent = (operation === "archive" ? "Arrêter et archiver les " : "Arrêter et exporter les ") + job.count + " messages";
     showFeedback(job.phase === "saving" ? "Préparation des fichiers…" :
       job.phase === "stopping" ? "Arrêt de la collecte…" : "Recherche d’échanges plus anciens…");
     await new Promise(resolve => setTimeout(resolve, 300));
@@ -163,6 +197,7 @@ function selectedFormats(): ExportFormat[] {
 function readOptions(): ExportOptions {
   return {
     includeFilesOffline: (byId("offline") as HTMLInputElement).checked,
+    capturePreviews: !byId("preview-option").hidden && (byId("previews") as HTMLInputElement).checked,
     mode: document.querySelector<HTMLInputElement>("input[name=mode]:checked")!.value as ExportOptions["mode"],
     formats: selectedFormats(),
     includeImages: (byId("images") as HTMLInputElement).checked,
@@ -177,11 +212,17 @@ function updateControls(): void {
   const busy = Boolean(operation);
   const canCopy = formats.includes("zip") && document.querySelector("#images:checked, #attachments:checked");
   (byId("offline") as HTMLInputElement).disabled = !canCopy;
+  byId("preview-option").hidden = providerEl.textContent !== "Gemini" ||
+    !formats.includes("zip") || !document.querySelector("#offline:checked") || !document.querySelector("#images:checked");
   byId("offline-hint").textContent = canCopy
     ? "Télécharge les ressources sélectionnées depuis leurs sites d’origine."
     : "Sélectionnez ZIP et au moins un type de fichier ou d’image.";
   analyze.disabled = busy;
   exportButton.disabled = busy || !available || formats.length === 0;
+  archiveButton.disabled = busy || !available || !conversationKey;
+  archiveButton.title = available && !conversationKey ? "Envoyez un premier message pour pouvoir archiver la conversation." : "";
+  archiveButton.textContent = operation === "archive" ? "Archivage en cours…"
+    : archived ? "Mettre à jour l’archive" : "Enregistrer dans les archives";
   progress.hidden = !busy;
   for (const field of document.querySelectorAll("fieldset")) field.disabled = busy;
   const selection = formats.length === 1 ? formatLabels[formats[0]!] : formats.length + " formats";
@@ -189,6 +230,38 @@ function updateControls(): void {
   if (operation === "export") exportButton.textContent = "Export en cours…";
   else if (!formats.length) exportButton.textContent = "Choisissez un format";
   else exportButton.textContent = (formats.length === 1 ? "Exporter en " : "Exporter · ") + selection;
+}
+
+async function showArchiveStatus(token: number): Promise<void> {
+  const status = byId("archive-status");
+  if (conversationKey && archived?.key !== conversationKey) {
+    archived = await getSummary(conversationKey).catch(() => undefined);
+    if (token !== view) return;
+  }
+  if (!conversationKey) archived = undefined;
+  status.hidden = !archived;
+  if (archived) {
+    status.textContent = "Archivée · " + plural(archived.messageCount, "message") + " · " +
+      formatBytes(archived.sizeBytes) + " · " + formatDate(archived.updatedAt);
+  }
+  updateControls();
+}
+
+function libraryReport(update: LibraryUpdate): string {
+  if (update.created) {
+    const { messageCount, imageCount, fileCount } = update.summary;
+    const parts = [plural(messageCount, "message"), imageCount && plural(imageCount, "image"), fileCount && plural(fileCount, "fichier")];
+    return "Conversation enregistrée dans les archives (" + parts.filter(Boolean).join(", ") + ").";
+  }
+  const count = (n: number, one: string, many: string) => n ? n + " " + (n > 1 ? many : one) : "";
+  const changes = [
+    count(update.added, "nouveau message", "nouveaux messages"),
+    count(update.edited, "message modifié", "messages modifiés"),
+    count(update.superseded, "message remplacé", "messages remplacés"),
+    count(update.imagesSaved, "image ajoutée", "images ajoutées"),
+    count(update.filesSaved, "fichier ajouté", "fichiers ajoutés")
+  ].filter(Boolean);
+  return changes.length ? "Archive mise à jour : " + changes.join(", ") + "." : "Archive déjà à jour.";
 }
 
 function setCount(count: number, label: string): void {

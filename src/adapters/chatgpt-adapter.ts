@@ -1,5 +1,5 @@
 import { ThreadCapture } from "./thread-capture";
-import { buildMessage } from "../extraction/message-extractor";
+import { buildMessage, messageIdFor } from "../extraction/message-extractor";
 import type { ArchivedMessage, ExtractionMode } from "../shared/schema";
 import { BaseDomAdapter } from "./base-dom-adapter";
 import { findThreadMessages, findTimelineScroller, sweepTimeline, threadMessageContents } from "./chatgpt-thread";
@@ -55,6 +55,7 @@ export class ChatGptAdapter extends BaseDomAdapter {
     const result = await sweepTimeline(scroller, () => {
       capture.add(findThreadMessages());
       control.progress(capture.size);
+      return control.reached?.(capture.keys().map(key => messageIdFor(this.provider, key)));
     }, control.signal);
     return { ...result, messages: this.buildThread(capture) };
   }

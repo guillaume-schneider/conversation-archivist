@@ -106,8 +106,55 @@ export interface ConversationArchive {
   diagnostics: ExtractionDiagnostics;
 }
 
+/** A message replaced in the live conversation: kept in the stored archive's JSON only. */
+export interface MessageRevision {
+  messageId: string;
+  role: MessageRole;
+  text: string;
+  markdown: string;
+  replacedAt: string;
+  /** edited: same message, new content; superseded: dropped from the visible thread (branch). */
+  reason: "edited" | "superseded";
+}
+
+/** A conversation kept in the extension's library and updated as the conversation goes on. */
+export interface StoredArchive extends ConversationArchive {
+  key: string;
+  createdAt: string;
+  updatedAt: string;
+  revisions: MessageRevision[];
+}
+
+export interface ArchiveSummary {
+  key: string;
+  provider: Provider;
+  title: string;
+  url: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+  imageCount: number;
+  fileCount: number;
+  sizeBytes: number;
+}
+
+export interface LibraryUpdate {
+  created: boolean;
+  added: number;
+  edited: number;
+  superseded: number;
+  /** Images and other files stored by this run (failures count both). */
+  imagesSaved: number;
+  filesSaved: number;
+  filesFailed: number;
+  summary: ArchiveSummary;
+}
+
 export interface ExportOptions {
+  /** library: save into the extension's archives instead of downloading files. */
+  destination?: "download" | "library";
   includeFilesOffline?: boolean;
+  capturePreviews?: boolean;
   mode: ExtractionMode;
   formats: ExportFormat[];
   includeImages: boolean;
@@ -119,6 +166,8 @@ export interface ExportOptions {
 export interface AnalyzeResult {
   job?: ExportJob;
   provider?: Provider;
+  /** Identifies the conversation in the library; absent on pages without a conversation id. */
+  conversationKey?: string;
   title?: string;
   messageCount: number;
   warnings: DiagnosticWarning[];
@@ -132,6 +181,7 @@ export interface ExportResult {
   messageCount: number;
   fileNames: string[];
   warnings: DiagnosticWarning[];
+  library?: LibraryUpdate;
 }
 
 export interface ExportCoverage {
@@ -142,6 +192,7 @@ export interface ExportCoverage {
 
 export interface ExportJob {
   id: string;
+  destination?: "download" | "library";
   phase: "collecting" | "stopping" | "saving" | "done" | "failed";
   count: number;
   result?: ExportResult;

@@ -36,8 +36,69 @@ export function inferRole(element: Element, providerHints: string[] = []): Messa
   return "unknown";
 }
 
+export function bytesToBase64(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  // Multiples of three keep padding confined to the last base64 block.
+  for (let offset = 0; offset < bytes.length; offset += 24576) {
+    parts.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + 24576))));
+  }
+  return parts.join("");
+}
+
 export function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Resolves once `target` has stopped mutating for `quiet` ms, or after `max` ms at the latest. */
+export function settle(target: Node, max: number, quiet = 40): Promise<void> {
+  return new Promise((resolve) => {
+    const limit = setTimeout(done, max);
+    let timer = setTimeout(done, quiet);
+    const observer = new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(done, quiet);
+    });
+    observer.observe(target, { childList: true, subtree: true, characterData: true, attributes: true });
+    function done() {
+      observer.disconnect();
+      clearTimeout(timer);
+      clearTimeout(limit);
+      resolve();
+    }
+  });
+}
+
+/**
+ * Resolves true as soon as `check` passes, tested on every mutation or scroll of `target`
+ * and every 250 ms; false after `max` ms or on abort. A throwing check rejects.
+ */
+export function waitUntil(target: Element, check: () => boolean, max: number, signal?: AbortSignal): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const finish = (value: boolean | Error) => {
+      observer.disconnect();
+      target.removeEventListener("scroll", test);
+      signal?.removeEventListener("abort", test);
+      clearInterval(tick);
+      clearTimeout(limit);
+      if (value instanceof Error) reject(value);
+      else resolve(value);
+    };
+    function test() {
+      try {
+        if (check()) finish(true);
+        else if (signal?.aborted) finish(false);
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+    const observer = new MutationObserver(test);
+    observer.observe(target, { childList: true, subtree: true });
+    target.addEventListener("scroll", test, { passive: true });
+    signal?.addEventListener("abort", test);
+    const tick = setInterval(test, 250);
+    const limit = setTimeout(() => finish(false), max);
+    test();
+  });
 }
 
 /** Site icons drawn beside citations: decoration, not conversation content. */

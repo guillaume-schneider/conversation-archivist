@@ -7,8 +7,21 @@ import { build } from "vite";
 
 let scripts;
 before(async () => {
-  const result = await build({ logLevel: "silent", build: { write: false } });
-  scripts = new Map(result.output.map(entry => [entry.fileName, entry.code]));
+  // The extension's pages load shared chunks as modules; JSDOM runs classic scripts, so
+  // each entry is bundled on its own here, as the production build does for the content script.
+  const entries = {
+    "assets/popup.js": "src/popup/popup.ts",
+    "assets/library.js": "src/library/library.ts",
+    "assets/service-worker.js": "src/background/service-worker.ts",
+    "assets/content-script.js": "src/content/content-script.ts"
+  };
+  scripts = new Map(await Promise.all(Object.entries(entries).map(async ([name, input]) => {
+    const result = await build({
+      configFile: false, logLevel: "silent",
+      build: { write: false, minify: false, rollupOptions: { input, output: { format: "iife", inlineDynamicImports: true } } }
+    });
+    return [name, result.output.find(entry => entry.type === "chunk").code];
+  })));
 });
 
 test("popup exports distinct turns and the selected resources in a readable ZIP", async t => {
@@ -318,6 +331,16 @@ test("offline ZIP stores accessible files once and reports unavailable links", a
   assert.equal(read(pdf.localPath), "contents");
   assert.equal(missing.status, "failed");
   const html = read("conversation.html");
+  const viewer = new JSDOM(html, { runScripts: "dangerously" }).window;
+  t.after(() => viewer.close());
+  const search = viewer.document.querySelector("input[type=search]");
+  search.value = "documents";
+  search.dispatchEvent(new viewer.Event("input"));
+  assert.equal(viewer.document.querySelector("output").textContent, "1 / 1");
+  assert.ok(viewer.document.querySelector("article.selected"));
+  search.value = "absent du fil";
+  search.dispatchEvent(new viewer.Event("input"));
+  assert.equal(viewer.document.querySelector("output").textContent, "Aucun résultat");
   assert.ok(html.includes('src="' + image.localPath + '"'));
   assert.ok(html.includes('href="' + pdf.localPath + '"'));
   assert.match(html, /En ligne uniquement/);
@@ -372,16 +395,13 @@ test("Gemini offline ZIP embeds delayed Google images even outside message-conte
   worker.chrome = { runtime: { onMessage: { addListener(fn) { handler = fn; } } } };
   worker.AbortSignal = AbortSignal;
   worker.fetch = async (target, options) => {
-    assert.equal(target, url);
+    assert.equal(target, url + "=s0");
     assert.equal(options.credentials, "include");
-    return new Response(Buffer.from(png, "base64"), { headers: { "content-type": "image/png" } });
+    return new Response(Buffer.from(png, "base64"), { headers: { "content-type": "application/octet-stream" } });
   };
   worker.eval(scripts.get("assets/service-worker.js"));
   tab.chrome.runtime.sendMessage = message => new Promise(resolve => handler(message, { origin: tab.location.origin }, resolve));
-  tab.fetch = async target => {
-    if (target === url) throw new TypeError("CORS");
-    return fetch(target);
-  };
+  tab.fetch = async () => assert.fail("Google images must be read by the service worker");
   const panel = tab.document.querySelector("infinite-scroller");
   let scrolls = 0;
   panel.scrollTo = () => {
@@ -392,7 +412,43 @@ test("Gemini offline ZIP embeds delayed Google images even outside message-conte
   const read = await zip({ mode: "complete", includeImages: true, includeFilesOffline: true });
   const [image] = JSON.parse(read("attachments.json"));
   assert.equal(image.status, "downloaded");
+  assert.equal(image.mimeType, "image/png");
   assert.equal(image.sizeBytes, Buffer.from(png, "base64").length);
   assert.match(read(image.localPath), /PNG/);
   assert.ok(read("conversation.html").includes('<img src="' + image.localPath + '"'));
+  const requested = [];
+  worker.fetch = async target => {
+    requested.push(target);
+    return target === url ? new Response(Buffer.from(png, "base64"), { headers: { "content-type": "image/png" } })
+      : new Response(null, { status: 404 });
+  };
+  const preview = await zip({ mode: "fast", includeImages: true, includeFilesOffline: true });
+  assert.deepEqual(requested, [url + "=s0", url]);
+  assert.equal(JSON.parse(preview("attachments.json"))[0].status, "downloaded");
+  worker.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  const blocked = await zip({ mode: "fast", includeImages: true, includeFilesOffline: true });
+  assert.match(blocked("extraction-report.md"), /Réseau refusé/);
+  worker.fetch = async () => new Response(null, { status: 403 });
+  const denied = await zip({ mode: "fast", includeImages: true, includeFilesOffline: true });
+  assert.match(denied("extraction-report.md"), /Google HTTP 403/);
+  Object.defineProperty(tab.document, "hidden", { value: false });
+  const imageNode = panel.querySelector("img");
+  Object.defineProperties(imageNode, {
+    currentSrc: { value: url }, naturalWidth: { value: 120 }, naturalHeight: { value: 90 }
+  });
+  tab.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() {}, drawImage() {} });
+  tab.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  tab.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  const send = tab.chrome.runtime.sendMessage;
+  tab.chrome.runtime.sendMessage = async request => {
+    if (request.type !== "ARCHIVIST_PREVIEW") return send(request);
+    assert.equal(request.w, 120);
+    assert.equal(request.h, 90);
+    return { base64: png, mime: "image/png" };
+  };
+  const rescued = await zip({ mode: "fast", includeImages: true, includeFilesOffline: true, capturePreviews: true });
+  const [backup] = JSON.parse(rescued("attachments.json"));
+  assert.match(backup.localPath, /-preview.png$/);
+  assert.match(rescued(backup.localPath), /PNG/);
+  assert.equal(tab.document.querySelector("dialog"), null);
 });

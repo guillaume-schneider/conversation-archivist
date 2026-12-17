@@ -47,15 +47,19 @@ export abstract class BaseDomAdapter implements ConversationAdapter {
       }
       capture.add(thread);
       control.progress(capture.size);
+      return control.reached?.([...messages.values()].map(message => message.id)) ?? false;
     };
     let previousHeight = -1;
+    let joined = false;
     try {
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
       await wait(180);
-      await snapshot();
-      for (let i = 0; i < 18 && !control.signal.aborted; i += 1) {
+      joined = await snapshot();
+      for (let i = 0; i < 18 && !joined && !control.signal.aborted; i += 1) {
         window.scrollTo({ top: 0, behavior: "instant" });
         await wait(120);
+        // Jumping to the top skips the middle of the thread: only a join seen from the
+        // newest end proves the capture is contiguous with the archive.
         await snapshot();
         const height = document.documentElement.scrollHeight;
         if (height === previousHeight || control.signal.aborted) break;
@@ -74,7 +78,8 @@ export abstract class BaseDomAdapter implements ConversationAdapter {
       registerMessageWrapper(message, element);
       return message;
     });
-    const reason = warnings.length ? "Limite de 18 parcours atteinte." : "La hauteur du fil est restée stable.";
+    const reason = joined ? "Raccordé aux messages déjà archivés." : warnings.length
+      ? "Limite de 18 parcours atteinte." : "La hauteur du fil est restée stable.";
     return { completed: warnings.length === 0, warnings, messages: ordered, reason };
   }
 

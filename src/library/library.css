@@ -1,0 +1,186 @@
+:root {
+  font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
+  color: #233a32;
+  background: #faf9f5;
+  accent-color: #21634f;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, select { font: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid #a34a15; outline-offset: 3px; }
+
+.masthead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 22px 20px 18px;
+  border-bottom: 1px solid #dcded5;
+}
+.masthead h1 { margin: 0; font: 500 26px/1.1 Georgia, serif; letter-spacing: -.01em; }
+#total { margin: 0 0 0 auto; color: #53665b; font-size: 14px; }
+.archive-mark {
+  width: 24px;
+  height: 20px;
+  border: 2px solid #21634f;
+  border-top: 5px double #21634f;
+  border-radius: 2px;
+}
+.archive-mark::after {
+  content: "";
+  display: block;
+  width: 8px;
+  margin: 3px auto;
+  border-top: 2px solid #21634f;
+}
+
+main { max-width: 980px; margin: 0 auto; padding: 8px 20px 40px; }
+#status:empty { display: none; }
+#status { padding: 10px 14px; background: #e8f0e9; border-radius: 6px; }
+#archives { list-style: none; margin: 0; padding: 0; }
+
+.archive {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px 24px;
+  align-items: center;
+  padding: 18px 0;
+  border-bottom: 1px solid #e3e5dd;
+}
+.archive h2 { margin: 2px 0 4px; font: 500 20px/1.25 Georgia, serif; }
+.title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.title:hover { color: #21634f; text-decoration: underline; text-underline-offset: 3px; }
+.provider {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #193f34;
+  background: #e0ece3;
+}
+.provider[data-provider="chatgpt"] { background: #e6ebf2; color: #233a5a; }
+.provider[data-provider="claude"] { background: #f3e7de; color: #6b3a1f; }
+.figures { margin: 0; font-variant-numeric: tabular-nums; }
+.dates { margin: 2px 0 0; font-size: 13px; color: #53665b; }
+
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.actions button, .export select, .reader-bar button {
+  padding: 7px 12px;
+  color: #193f34;
+  background: white;
+  border: 1px solid #b9c7bd;
+  border-radius: 6px;
+}
+.actions button:hover:enabled, .reader-bar button:hover:enabled { background: #e8f0e9; }
+.actions .open { background: #21634f; border-color: #21634f; color: white; font-weight: 600; }
+.actions .open:hover { background: #194f3f; }
+.export { display: inline-flex; }
+.export select { border-radius: 6px 0 0 6px; border-right: 0; }
+.export button { border-radius: 0 6px 6px 0; }
+.actions .delete { color: #99372a; border-color: #dbb8b1; }
+.actions .delete:hover { background: #f8ebe8; }
+.source { font-size: 13px; color: #295442; }
+button:disabled { opacity: .6; cursor: default; }
+
+#empty { padding: 48px 0; text-align: center; color: #53665b; }
+#empty h2 { font: 500 22px Georgia, serif; color: #233a32; }
+#empty p { max-width: 520px; margin: 0 auto; }
+
+.reader-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 20px;
+  background: #faf9f5ee;
+  border-bottom: 1px solid #dcded5;
+}
+#reader-title { color: #53665b; font-size: 14px; }
+body:has(#reader:not([hidden])) > .masthead { max-width: none; }
+.reader-actions { margin-left: auto; }
+@media (max-width: 780px) {
+  .reader-bar { position: static; flex-wrap: wrap; gap: 8px; }
+  #reader-title { display: none; }
+}
+
+@media (max-width: 720px) {
+  .archive { grid-template-columns: 1fr; }
+  .actions { justify-content: flex-start; }
+}
+
+.backup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin: 18px 0 6px;
+  padding: 14px 16px;
+  background: white;
+  border: 1px solid #dcded5;
+  border-left: 4px solid #21634f;
+  border-radius: 6px;
+}
+.backup[data-state="none"] { border-left-color: #b7791f; }
+.backup[data-state="disconnected"] { border-left-color: #b7791f; background: #fdf8ef; }
+.backup h2 { margin: 0 0 2px; font-size: 15px; font-weight: 650; }
+.backup p { margin: 0; color: #3e5249; font-size: 14px; max-width: 560px; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.backup-actions button {
+  padding: 7px 12px;
+  color: #193f34;
+  background: white;
+  border: 1px solid #b9c7bd;
+  border-radius: 6px;
+}
+.backup-actions button:hover:enabled { background: #e8f0e9; }
+#backup-sync { background: #21634f; border-color: #21634f; color: white; font-weight: 600; }
+#backup-sync:hover:enabled { background: #194f3f; }
+#status { margin-top: 12px; white-space: pre-line; }
+.backup[data-state="unsupported"] { border-left-color: #b7791f; }
+.backup[data-state="pending"] { border-left-color: #2f6f9f; }
+.state {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 650;
+  vertical-align: 1px;
+  color: #193f34;
+  background: #e0ece3;
+}
+.backup[data-state="unsupported"] .state,
+.backup[data-state="none"] .state,
+.backup[data-state="disconnected"] .state { color: #6b4300; background: #f6e7c8; }
+.backup[data-state="pending"] .state { color: #1f4b6e; background: #e1ecf5; }
+.toolbar { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+.toolbar button {
+  padding: 7px 12px;
+  color: #193f34;
+  background: white;
+  border: 1px solid #b9c7bd;
+  border-radius: 6px;
+}
+.toolbar button:hover { background: #e8f0e9; }
+#backup-hide { border-color: transparent; color: #53665b; }
+.backup[data-state="central"] { border-left-color: #21634f; }
+.central-setup { margin-top: 10px; padding: 10px 14px; background: white; border: 1px solid #dcded5; border-radius: 6px; }
+.central-setup summary { cursor: pointer; font-weight: 600; color: #193f34; }
+.central-setup p { max-width: 720px; color: #3e5249; font-size: 14px; }
+.central-setup pre { overflow-x: auto; padding: 10px 12px; background: #f1f3ee; border-radius: 6px; font-size: 13px; }
+.central-setup button { padding: 6px 12px; color: #193f34; background: white; border: 1px solid #b9c7bd; border-radius: 6px; }

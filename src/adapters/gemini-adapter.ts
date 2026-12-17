@@ -1,6 +1,6 @@
-﻿import { buildMessage } from "../extraction/message-extractor";
+﻿import { buildMessage, messageIdFor } from "../extraction/message-extractor";
 import type { ArchivedMessage, ExtractionMode } from "../shared/schema";
-import { stableId, wait } from "../shared/utils";
+import { settle, stableId, waitUntil } from "../shared/utils";
 import { BaseDomAdapter } from "./base-dom-adapter";
 import { ThreadCapture, type ThreadMessage } from "./thread-capture";
 import type { AdapterSelectors, CaptureControl, PreparationResult } from "./types";
@@ -29,7 +29,7 @@ export class GeminiAdapter extends BaseDomAdapter {
     const capture = new ThreadCapture();
     capture.add(Array.from(root.querySelectorAll(turns), (element, index) => {
       const role = roleOf(element);
-      return { element, role, key: stableId(role, index), imageSources: imageSources(element) };
+      return { element, role, key: turnKey(element) ?? stableId(role, index), imageSources: imageSources(element) };
     }));
     return geminiMessages(capture.messages());
   }
@@ -47,19 +47,14 @@ export class GeminiAdapter extends BaseDomAdapter {
     const nodeKeys = new WeakMap<Element, string>();
     let sequence = 0;
     function keyOf(element: Element): string {
-      const role = roleOf(element);
-      const turnId = element.closest(".conversation-container")?.id;
-      if (turnId) return role + "-" + turnId;
-      const id = element.getAttribute("data-message-id") || element.id ||
-        element.querySelector("message-content[id]")?.id;
-      if (id) return role + "-" + id;
-      let key = nodeKeys.get(element);
+      let key = turnKey(element) ?? nodeKeys.get(element);
       if (!key) {
-        key = stableId(role, sequence++);
+        key = stableId(roleOf(element), sequence++);
         nodeKeys.set(element, key);
       }
       return key;
     }
+    const reached = () => control.reached?.(capture.keys().map(key => messageIdFor("gemini", key))) ?? false;
     function checkConversation(): void {
       if (location.href !== url || (history && !history.isConnected)) {
         throw new Error("La conversation a changé pendant l’export. Relancez-le sur le fil souhaité.");
@@ -77,9 +72,13 @@ export class GeminiAdapter extends BaseDomAdapter {
     let warning = "FULL_SCROLL_LIMIT_REACHED";
     try {
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" });
-      await wait(180);
+      await settle(scroller, 180);
       snapshot();
       while (Date.now() < deadline && !control.signal.aborted) {
+        if (reached()) {
+          warning = "";
+          break;
+        }
         const before = scroller.scrollTop;
         const height = scroller.scrollHeight;
         const first = root.querySelector(turns);
@@ -88,35 +87,35 @@ export class GeminiAdapter extends BaseDomAdapter {
         if (before <= 1 && height > scroller.clientHeight) {
           // A prepend can leave the viewport at zero. Cross the top again to trigger the next page.
           scroller.scrollTo({ top: Math.min(step, 48), behavior: "instant" });
-          await wait(60);
+          await settle(scroller, 60, 20);
         }
         scroller.scrollTo({ top: Math.max(0, before - step), behavior: "instant" });
-        await wait(180);
+        // Messages already loaded only need a render; stop waiting once the page is quiet.
+        await settle(scroller, 180);
         snapshot();
         if (scroller.scrollTop > 1 && scroller.scrollTop < before) continue;
 
         // Gemini may prepend a page asynchronously, even when the height stays constant.
-        let changed = false;
-        for (let poll = 0; poll < 32 && Date.now() < deadline && !control.signal.aborted; poll++) {
+        const changed = await waitUntil(scroller, () => {
           checkConversation();
           const head = root.querySelector(turns);
-          if ((head && keyOf(head)) !== firstKey || height !== scroller.scrollHeight || scroller.scrollTop > before + 1) {
-            snapshot();
-            changed = true;
-            break;
-          }
-          await wait(250);
-        }
-        if (!changed) {
+          return (head && keyOf(head)) !== firstKey || height !== scroller.scrollHeight || scroller.scrollTop > before + 1;
+        }, Math.min(8000, Math.max(0, deadline - Date.now())), control.signal);
+        if (changed) {
+          // Let the prepended page finish rendering before reading it.
+          await settle(scroller, 180);
+          snapshot();
+        } else {
           if (Date.now() < deadline) warning = "FULL_HISTORY_UNCONFIRMED";
           break;
         }
       }
       snapshot();
-      const reason = warning === "FULL_SCROLL_LIMIT_REACHED"
-        ? "Limite de quatre minutes atteinte."
+      const reason = !warning ? "Raccordé aux messages déjà archivés."
+        : warning === "FULL_SCROLL_LIMIT_REACHED" ? "Limite de quatre minutes atteinte."
         : "Aucun échange plus ancien chargé après huit secondes d’attente.";
-      return { completed: false, warnings: control.signal.aborted ? [] : [warning], reason, messages: geminiMessages(capture.messages()) };
+      const warnings = control.signal.aborted || !warning ? [] : [warning];
+      return { completed: !warning, warnings, reason, messages: geminiMessages(capture.messages()) };
     } finally {
       if (location.href === url && scroller.isConnected) {
         scroller.scrollTo({ top: scroller.scrollHeight - originalDistance, behavior: "instant" });
@@ -142,6 +141,15 @@ function findScroller(message: Element | null, history: Element | null): Element
   return document.scrollingElement ?? history;
 }
 
+/** Gemini gives each exchange a server id: stable across visits, unlike positions. */
+function turnKey(element: Element): string | undefined {
+  const role = roleOf(element);
+  const turnId = element.closest(".conversation-container")?.id;
+  if (turnId) return role + "-" + turnId;
+  const id = element.getAttribute("data-message-id") || element.id || element.querySelector("message-content[id]")?.id;
+  return id ? role + "-" + id : undefined;
+}
+
 function roleOf(element: Element): "user" | "assistant" {
   return element.matches("user-query") ? "user" : "assistant";
 }
@@ -149,6 +157,10 @@ function roleOf(element: Element): "user" | "assistant" {
 function geminiMessages(thread: ThreadMessage[]): ArchivedMessage[] {
   const messages: ArchivedMessage[] = [];
   for (const { element: wrapper, role, key } of thread) {
+    // ThreadCapture supplies detached copies, so the live page keeps its accessible labels.
+    if (role === "user") {
+      wrapper.querySelectorAll(".screen-reader-user-query-label").forEach(label => label.remove());
+    }
     const contents = Array.from(wrapper.querySelectorAll(role === "user" ? ".query-text" : "message-content"));
     if (!contents.length) {
       const fallback = wrapper.querySelector(role === "user" ? "user-query-content" : ".response-content");

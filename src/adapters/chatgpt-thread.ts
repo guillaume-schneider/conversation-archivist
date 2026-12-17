@@ -70,13 +70,14 @@ const STALL_LIMIT = 3;
  * Works whichever way the scroller is laid out: it is column-reverse (scrollTop 0 is the
  * newest end, older history at negative offsets), and scroll offsets clamp to their range.
  */
-export async function sweepTimeline(scroller: Element, capture: () => void, signal: AbortSignal): Promise<PreparationResult> {
+export async function sweepTimeline(scroller: Element, capture: () => boolean | void, signal: AbortSignal): Promise<PreparationResult> {
   const originalTop = scroller.scrollTop;
   const warnings: string[] = [];
   await scrollAndSettle(scroller, Number.MAX_SAFE_INTEGER, 100);
-  capture();
+  // capture() returns true once the sweep has reached turns that are already archived.
+  let joined = capture() === true;
   let stalled = 0;
-  for (let steps = 0; stalled < STALL_LIMIT && !signal.aborted; steps += 1) {
+  for (let steps = 0; !joined && stalled < STALL_LIMIT && !signal.aborted; steps += 1) {
     if (steps === 400) {
       warnings.push("FULL_SCROLL_LIMIT_REACHED");
       break;
@@ -84,11 +85,12 @@ export async function sweepTimeline(scroller: Element, capture: () => void, sign
     const before = scroller.scrollTop;
     // At the oldest end the offset stops moving: wait longer for lazily loaded history.
     await scrollAndSettle(scroller, before - stepTowardOldest(scroller), stalled > 0 ? 400 : 100);
-    capture();
+    joined = capture() === true;
     stalled = Math.abs(scroller.scrollTop - before) < 1 ? stalled + 1 : 0;
   }
   scroller.scrollTo({ top: originalTop, behavior: "instant" });
-  const reason = warnings.length ? "Limite de 400 étapes atteinte." : "Le panneau n’a plus avancé pendant trois étapes.";
+  const reason = joined ? "Raccordé aux messages déjà archivés." : warnings.length
+    ? "Limite de 400 étapes atteinte." : "Le panneau n’a plus avancé pendant trois étapes.";
   return { completed: warnings.length === 0, warnings, reason };
 }
 
