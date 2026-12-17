@@ -107,7 +107,7 @@ export async function syncCentral(host: HostConnection, keys?: string[]): Promis
     try {
       if (record?.deleted) {
         // Deleted here. Changed in another browser since: that version stays and comes back.
-        if (there && there.updatedAt !== record.updatedAt) await pull(key, there);
+        if (there && there.updatedAt !== record.updatedAt && there.updatedAt !== record.deletedVersion) await pull(key, there);
         else {
           if (there) {
             await root.removeEntry(there.folder, { recursive: true });

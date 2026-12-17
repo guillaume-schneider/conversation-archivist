@@ -184,9 +184,9 @@ export async function syncFolder(interactive: boolean): Promise<SyncReport> {
 
 /** Deletes an archive from the library, and from the backup folder at the next sync. */
 export async function removeArchive(key: string): Promise<void> {
-  const record = (await listSyncRecords()).find(item => item.key === key);
+  const [record, summary] = await Promise.all([(await listSyncRecords()).find(item => item.key === key), getSummary(key)]);
   await deleteArchive(key);
-  if (record) await putSyncRecord({ ...record, deleted: true });
+  if (record) await putSyncRecord({ ...record, deleted: true, ...(summary ? { deletedVersion: summary.updatedAt } : {}) });
 }
 
 /** A subfolder name for a new archive, never one holding another conversation's copy. */

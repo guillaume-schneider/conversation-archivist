@@ -1,6 +1,6 @@
 import "./library.css";
 import { archiveBaseName } from "../export/filename";
-import { activateReader } from "../export/reader";
+import { activateReader, activateWidths, widthControls } from "../export/reader";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
 import { offlineHtml, type Asset } from "../export/offline-assets";
@@ -10,7 +10,7 @@ import type { ArchiveSummary, StoredArchive } from "../shared/schema";
 import { bytesToBase64 } from "../shared/utils";
 import {
   chooseFolder, folderState, forgetFolder, importFiles, importFolder, importZip, removeArchive,
-  type ImportReport, type SyncReport
+  type FolderState, type ImportReport, type SyncReport
 } from "./folder";
 import { syncBackup } from "./backup";
 import { centralFailure } from "./central";
@@ -22,6 +22,10 @@ const providers = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
 const list = byId("archives");
 const status = byId("status");
 const reader = byId("reader");
+const widths = byId("reader-widths");
+widths.innerHTML = widthControls;
+activateWidths(widths);
+widths.closest("details")!.ontoggle = () => activateWidths(widths);
 let readerUrls: string[] = [];
 
 byId("back").addEventListener("click", () => {
@@ -156,50 +160,60 @@ const stateLabels = {
 };
 
 async function renderBackup(): Promise<void> {
-  const state = await folderState().catch(() => ({ state: "unsupported" as const }));
+  const state = await folderState().catch((): FolderState => ({ state: "unsupported" }));
   const central = state.state === "central";
   const connected = central || state.state === "ready" || state.state === "disconnected";
+  const downloads = "via" in state && state.via === "downloads";
+  const pendingCount = "pending" in state ? state.pending : 0;
   // The panel can be put away while there is no folder to show; a chosen folder always shows.
   const putAway = !connected && localStorage.getItem("archivist.backupHidden") === "1";
   const section = byId("backup");
   section.hidden = putAway;
   byId("backup-show").hidden = !putAway;
-  byId("backup-hide").hidden = connected;
-  const via = "via" in state ? state.via : undefined;
-  const downloads = via === "downloads";
+
+  // The Downloads copy has one place, and the central base is set up outside the browser.
   const choose = byId("backup-choose") as HTMLButtonElement;
   choose.disabled = state.state === "unsupported";
-  // The Downloads copy has one place, and the central base is set up outside the browser.
   choose.hidden = central || (downloads && connected);
   choose.textContent = downloads ? "Activer la copie dans Téléchargements" : connected ? "Changer de dossier" : "Choisir un dossier";
   byId("backup-import").hidden = !connected || downloads || central;
-  byId("backup-forget").textContent = downloads ? "Arrêter la copie" : "Oublier le dossier";
   byId("backup-forget").hidden = !connected || central;
-  const pendingCount = "pending" in state ? state.pending : 0;
+  byId("backup-forget").textContent = downloads ? "Arrêter la copie" : "Oublier le dossier";
+  byId("backup-hide").hidden = connected;
   const sync = byId("backup-sync");
   sync.hidden = !central && (!connected || (state.state === "ready" && !pendingCount));
   sync.textContent = state.state === "disconnected" ? "Redonner l’accès et synchroniser" : "Synchroniser";
+
   const shown = (state.state === "ready" || central) && pendingCount ? "pending" : state.state;
   section.dataset.state = shown;
   byId("backup-title").firstChild!.textContent = central ? "Base centrale " : "Dossier de sauvegarde ";
   byId("backup-state").textContent = stateLabels[shown];
-  const pending = connected && pendingCount ? " " + plural(pendingCount, "modification") + " en attente." : "";
-  const brave = "brave" in navigator;
-  const name = "name" in state ? state.name : "";
-  byId("backup-status").textContent =
-    central ? "« " + name + " » : partagée par tous vos navigateurs, un sous-dossier par conversation." + pending
-    : state.state === "none" && downloads ? (brave ? "Brave ne laisse pas l’extension choisir un dossier. " : "") +
-      "La copie peut aller dans Téléchargements/Conversation Archivist, un sous-dossier par conversation, mis à jour à chaque archivage. Les fichiers apparaîtront dans la liste des téléchargements."
-    : state.state === "ready" && downloads ? "« " + name + " » : " + (pendingCount ? "copie en cours de mise à jour." + pending : "chaque conversation y a son sous-dossier, à jour.") +
-      " Pour restaurer, « Importer un dossier »."
-    : state.state === "none" ? "Vos archives ne sont que dans l’extension : la supprimer de Chrome les efface. Choisissez un dossier pour en garder une copie à jour, un sous-dossier par conversation."
-    : state.state === "disconnected" ? "« " + name + " » : Chrome demande à nouveau l’accès après un redémarrage." + pending
-    : state.state === "ready" ? "« " + name + " » : " + (pendingCount ? "copie en cours de mise à jour." + pending : "chaque conversation y a son sous-dossier, à jour.")
-    : (brave
-      ? "Brave désactive l’écriture dans un dossier. Pour l’activer : ouvrez brave://flags/#file-system-access-api, choisissez « Enabled », puis redémarrez Brave."
-      : "Ce navigateur ne permet pas à l’extension d’écrire dans un dossier.") +
-      " En attendant, exportez chaque archive en « ZIP complet » : « Importer une archive » la restaure.";
+  byId("backup-status").textContent = backupStatus(state);
   renderCentralSetup(central);
+}
+
+function backupStatus(state: FolderState): string {
+  const brave = "brave" in navigator;
+  const pending = "pending" in state && state.pending ? " " + plural(state.pending, "modification") + " en attente." : "";
+  const upToDate = "pending" in state && state.pending ? "copie en cours de mise à jour." + pending : "chaque conversation y a son sous-dossier, à jour.";
+  switch (state.state) {
+    case "central":
+      return "« " + state.name + " » : partagée par tous vos navigateurs, un sous-dossier par conversation." + pending;
+    case "ready":
+      return "« " + state.name + " » : " + upToDate + (state.via === "downloads" ? " Pour restaurer, « Importer un dossier »." : "");
+    case "disconnected":
+      return "« " + state.name + " » : Chrome demande à nouveau l’accès après un redémarrage." + pending;
+    case "none":
+      return state.via === "downloads"
+        ? (brave ? "Brave ne laisse pas l’extension choisir un dossier. " : "") +
+          "La copie peut aller dans Téléchargements/Conversation Archivist, un sous-dossier par conversation, mis à jour à chaque archivage. Les fichiers apparaîtront dans la liste des téléchargements."
+        : "Vos archives ne sont que dans l’extension : la supprimer de Chrome les efface. Choisissez un dossier pour en garder une copie à jour, un sous-dossier par conversation.";
+    case "unsupported":
+      return (brave
+        ? "Brave désactive l’écriture dans un dossier. Pour l’activer : ouvrez brave://flags/#file-system-access-api, choisissez « Enabled », puis redémarrez Brave."
+        : "Ce navigateur ne permet pas à l’extension d’écrire dans un dossier.") +
+        " En attendant, exportez chaque archive en « ZIP complet » : « Importer une archive » la restaure.";
+  }
 }
 
 /** How to install the central base, while it is not answering in this browser. */
@@ -349,6 +363,7 @@ async function openReader(key: string): Promise<void> {
     // The archive's own page, isolated in a shadow root so its styles stay inside it.
     const parsed = new DOMParser().parseFromString(page, "text/html");
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
+    activateWidths(root, root.querySelector("main")!);
     activateReader(root);
     reader.scrollIntoView?.();
     const actions = reader.querySelector(".reader-actions")!;

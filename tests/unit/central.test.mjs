@@ -198,10 +198,10 @@ test("browsers share the central base: copies, updates, conflicts and deletions 
       count: () => doc.querySelectorAll(".archive").length,
       figures: () => doc.querySelector(".archive .figures")?.textContent ?? "",
       refresh: () => doc.dispatchEvent(new page.Event("visibilitychange")),
-      async save(updatedAt, replies, extra = {}) {
+      async save(updatedAt, replies, { tag = "t", ...extra } = {}) {
         const messages = replies.flatMap((reply, n) => [
-          { id: "gemini-user-t" + n, index: 0, role: "user", text: "Q" + n, markdown: "Q" + n, html: "<p>Q" + n + "</p>", sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] },
-          { id: "gemini-assistant-t" + n, index: 0, role: "assistant", text: reply, markdown: reply, html: "<p>" + reply + "</p>", sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] }
+          { id: "gemini-user-" + tag + n, index: 0, role: "user", text: "Q" + n, markdown: "Q" + n, html: "<p>Q" + n + "</p>", sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] },
+          { id: "gemini-assistant-" + tag + n, index: 0, role: "assistant", text: reply, markdown: reply, html: "<p>" + reply + "</p>", sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] }
         ]);
         const archive = {
           schemaVersion: "1.0.0", provider: "gemini", key: "gemini:shared", createdAt: "2026-12-01T00:00:00.000Z", updatedAt, revisions: [],
@@ -277,6 +277,15 @@ test("browsers share the central base: copies, updates, conflicts and deletions 
   await until(() => /^6 messages · 3 images/.test(brave.figures()), "Brave lists the merge");
   chrome.refresh();
   await until(() => /^6 messages · 3 images/.test(chrome.figures()), "Chrome takes the merge");
+
+  // Versions with no message in common cannot be aligned: the newer wins, the other is kept.
+  await chrome.save("2026-12-19T09:00:00.000Z", ["Autre fil"], { tag: "a" });
+  await until(() => version() === "2026-12-19T09:00:00.000Z", "Chrome's rewrite pushed");
+  await brave.save("2026-12-19T10:00:00.000Z", ["Encore un autre"], { tag: "b" });
+  await until(() => version() === "2026-12-19T10:00:00.000Z", "Brave's newer version kept");
+  assert.deepEqual(readdirSync(join(root, folder, "conflicts")), ["2026-12-19T09-00-00-000Z.json"]);
+  assert.match(readFileSync(join(root, folder, "conflicts", "2026-12-19T09-00-00-000Z.json"), "utf8"), /Autre fil/);
+  assert.match(readFileSync(join(root, folder, "conversation.md"), "utf8"), /Encore un autre/);
 
   // Deleted in Brave: gone from the base, then from Chrome.
   brave.doc.querySelector(".archive .delete").click();

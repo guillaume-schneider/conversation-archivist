@@ -27,6 +27,8 @@ export interface SyncRecord {
   updatedAt: string;
   /** The archive was deleted from the library: its subfolder is to be removed too. */
   deleted?: boolean;
+  /** The version deleted here, which a sync may not have recorded yet when it happened. */
+  deletedVersion?: string;
 }
 
 let database: Promise<IDBDatabase> | undefined;
