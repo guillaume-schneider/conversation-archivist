@@ -187,9 +187,3 @@ dialog .dialog-extra { margin: 10px 0 0 auto; }
   main { display: block; padding: 0; }
   pre { white-space: pre-wrap; }
 }
-
-.reader-settings { margin-block: 12px; }
-.reader-settings > label, .reader-settings > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 8px; }
-.reader-settings > label[hidden] { display: none; }
-.reader-settings input { width: auto; max-width: 100%; }
-
