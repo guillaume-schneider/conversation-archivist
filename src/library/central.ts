@@ -1,5 +1,6 @@
 import { bytesToBase64 } from "../shared/utils";
 import type { FolderHandle } from "./folder";
+import { getSetting, setSetting } from "./store";
 
 /**
  * The central base: a folder on disk shared by every browser running the extension,
@@ -10,6 +11,16 @@ export const HOST_NAME = "com.conversation_archivist.host";
 /** Pages reach the host through the service worker, which holds the only native ports. */
 export const BRIDGE_PORT = "archivist-native";
 const WRITE_CHUNK = 6 * 1024 * 1024;
+/** The host version that can move the base and absorb the copies sync apps make. */
+export const HOST_PLACES = 2;
+
+/** A folder the base can move to: Documents, or one a cloud service's desktop app keeps in step. */
+export interface CentralPlace {
+  /** folder: any other folder, such as the current one when it is none of the others. */
+  kind: "documents" | "gdrive" | "onedrive" | "dropbox" | "folder";
+  label: string;
+  path: string;
+}
 
 export interface CentralEntry {
   folder: string;
@@ -25,6 +36,7 @@ export class HostConnection {
   /** Why the bridge's native port closed, sent just before the bridge closes too. */
   private reason?: string;
   root = "";
+  version = 0;
 
   constructor(private readonly port: chrome.runtime.Port) {
     port.onMessage.addListener((reply: { id: number; error?: string; closed?: string }) => {
@@ -87,10 +99,11 @@ export async function openHost(): Promise<HostConnection> {
   const host = new HostConnection(port);
   try {
     const hello = await Promise.race([
-      host.request<{ root: string }>("hello"),
+      host.request<{ root: string; version: number }>("hello"),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error("pas de réponse")), 5000))
     ]);
     host.root = hello.root;
+    host.version = hello.version;
     return host;
   } catch (error) {
     host.close();
@@ -98,8 +111,25 @@ export async function openHost(): Promise<HostConnection> {
   }
 }
 
-/** The host, if it is installed and answers; one connection per page. */
-export function connectCentral(): Promise<HostConnection | undefined> {
+/**
+ * Set aside in this browser (« Changer de base » chose a folder of its own, or no copy):
+ * the host stays installed, the archives are no longer synced with it.
+ */
+export async function centralPaused(): Promise<boolean> {
+  return (await getSetting<boolean>("centralPaused").catch(() => false)) === true;
+}
+
+export function pauseCentral(paused: boolean): Promise<void> {
+  return setSetting("centralPaused", paused || undefined);
+}
+
+/** The base, if it is installed, answers, and is the one this browser uses. */
+export async function connectCentral(): Promise<HostConnection | undefined> {
+  return (await centralPaused()) ? undefined : connectHost();
+}
+
+/** The host, if it is installed and answers, used or not; one connection per page. */
+export function connectHost(): Promise<HostConnection | undefined> {
   connection ??= (async () => {
     try {
       const host = await openHost();
@@ -122,6 +152,21 @@ export function centralFailure(): string {
 
 export async function readIndex(host: HostConnection): Promise<Record<string, CentralEntry>> {
   return (await host.request<{ index: Record<string, CentralEntry> }>("index")).index;
+}
+
+export async function centralPlaces(host: HostConnection): Promise<CentralPlace[]> {
+  return (await host.request<{ places: CentralPlace[] }>("places")).places;
+}
+
+/** Windows' folder chooser, opened by the host; "" when closed without a choice. */
+export async function browseFolder(host: HostConnection): Promise<string> {
+  return (await host.request<{ path: string }>("browse")).path;
+}
+
+/** Moves the base for every browser of this computer; the old folder stays on disk. */
+export async function moveCentral(host: HostConnection, path: string): Promise<string> {
+  host.root = (await host.request<{ root: string }>("setRoot", { root: path })).root;
+  return host.root;
 }
 
 export class CentralFolder implements FolderHandle {

@@ -3,10 +3,14 @@ import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
 import { offlineHtml } from "../export/offline-assets";
 import { sanitizeHtml } from "../normalization/html-sanitizer";
+import { remoteBase } from "./base";
 import { connectCentral } from "./central";
+import { DRIVE_FOLDER, driveSignedIn } from "./gdrive";
 import { findFoldersFile, importFolders, syncFolderList } from "./folders";
 import { clearDownloadsIndex, downloadsAvailable, openDownloadsFolder } from "./downloads-folder";
 import { MemoryFolder } from "./memory-folder";
+import { noteSync } from "./sync-settings";
+import { reportProgress, startSync, syncCancelled } from "./sync-progress";
 import type { ArchiveSummary, StoredArchive } from "../shared/schema";
 import {
   deleteArchive,
@@ -59,7 +63,8 @@ type Picker = (options: { id?: string; mode?: "readwrite"; startIn?: string }) =
 export type BackupVia = "picker" | "downloads";
 
 export type FolderState =
-  | { state: "central"; name: string; pending: number }
+  /** service: a base in the cloud (none: the program's folder); signedIn false: sign-in to redo. */
+  | { state: "central"; name: string; pending: number; service?: "gdrive"; signedIn?: boolean }
   | { state: "unsupported" }
   | { state: "none"; via: BackupVia }
   | { state: "disconnected" | "ready"; via: BackupVia; name: string; pending: number };
@@ -75,6 +80,10 @@ export interface SyncReport {
   /** Central base only: archives received from other browsers, and deleted there. */
   pulled?: number;
   deletedHere?: number;
+  /** Central base only: archives missing from the base (deleted by hand there, or lost), sent again. */
+  restored?: number;
+  /** Stopped by « Annuler »: the rest waits for the next sync. */
+  cancelled?: boolean;
 }
 
 const ACCESS = { mode: "readwrite" } as const;
@@ -122,6 +131,9 @@ export async function forgetFolder(): Promise<void> {
 }
 
 export async function folderState(): Promise<FolderState> {
+  if (await remoteBase() === "gdrive") {
+    return { state: "central", service: "gdrive", name: "Google Drive › " + DRIVE_FOLDER, pending: (await pendingWork()).length, signedIn: await driveSignedIn() };
+  }
   const host = await connectCentral();
   if (host) return { state: "central", name: host.root, pending: (await pendingWork()).length };
   const via = backupVia();
@@ -163,7 +175,14 @@ export async function syncFolder(interactive: boolean): Promise<SyncReport> {
     report.failures.push("Dossiers — " + (error instanceof Error ? error.message : String(error)));
   });
   const used = new Set((await listSyncRecords()).map(record => record.folder));
-  for (const work of await pendingWork()) {
+  const works = await pendingWork();
+  startSync();
+  for (const [n, work] of works.entries()) {
+    if (syncCancelled()) {
+      report.cancelled = true;
+      break;
+    }
+    if (works.length > 1) reportProgress({ done: n, total: works.length, label: root.name });
     try {
       if ("deleted" in work) {
         await root.removeEntry(work.deleted.folder, { recursive: true }).catch(error => {
@@ -182,7 +201,9 @@ export async function syncFolder(interactive: boolean): Promise<SyncReport> {
       report.failures.push(title + " — " + (error instanceof Error ? error.message : String(error)));
     }
   }
-  report.done = report.failures.length === 0;
+  if (works.length > 1) reportProgress({ done: works.length, total: works.length, label: root.name, finished: true });
+  report.done = report.failures.length === 0 && !report.cancelled;
+  await noteSync(report);
   return report;
 }
 

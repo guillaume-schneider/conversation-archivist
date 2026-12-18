@@ -1,0 +1,50 @@
+# Règles de confidentialité — Conversation Archivist
+
+Dernière mise à jour : 18 décembre 2026
+
+Conversation Archivist est une extension de navigateur qui archive les conversations que vous avez avec ChatGPT, Claude et Gemini. Cette page explique quelles données elle traite, où elle les garde et ce qu’elle n’en fait pas.
+
+## En bref
+
+- L’extension n’a pas de serveur. Son auteur ne reçoit aucune de vos données.
+- Vos archives restent dans votre navigateur, et dans les copies que vous choisissez vous-même : un dossier de votre ordinateur, ou votre propre Google Drive.
+- Aucune statistique d’usage, aucune publicité, aucune revente, aucun partage avec des tiers.
+
+## Données traitées
+
+- **Les conversations que vous archivez** : leur texte, leurs images et pièces jointes, leurs sources et leur titre. L’extension les lit sur la page de ChatGPT, Claude ou Gemini quand vous cliquez « Enregistrer dans les archives », ou quand vous mettez à jour une archive.
+- **Vos réglages** : dossiers et tags de vos archives, choix de la base, préférences de synchronisation.
+- **Les messages que vous envoyez depuis l’extension** (« Répondre », « Nouvelle conversation ») : ils sont transmis au site que vous avez choisi (ChatGPT, Claude ou Gemini), dans une fenêtre de ce site, exactement comme si vous les tapiez sur sa page.
+
+## Où sont gardées les données
+
+- **Dans votre navigateur**, dans le stockage de l’extension (IndexedDB), sur votre ordinateur.
+- **Selon votre choix**, une copie va aussi :
+  - dans un dossier de votre ordinateur que vous avez choisi, ou dans `Téléchargements/Conversation Archivist` ;
+  - dans la base centrale, un programme installé sur votre ordinateur qui n’écrit que dans son dossier et ne communique avec aucun serveur ;
+  - dans votre Google Drive, si vous vous y connectez (voir ci-dessous).
+
+Supprimer l’extension efface les archives gardées dans le navigateur ; les copies que vous avez choisies restent là où elles sont.
+
+## Google Drive
+
+Si vous choisissez Google Drive comme base, l’extension vous demande, par la fenêtre de connexion de Google, l’accès `drive.file`. Avec cet accès, elle ne voit et ne modifie **que les fichiers qu’elle a créés elle-même**, dans le dossier « Conversation Archivist » de votre Drive. Elle n’a accès à aucun autre fichier de votre Drive.
+
+- Les archives sont envoyées directement de votre navigateur à votre Drive, par l’API de Google. Elles ne passent par aucun autre serveur.
+- Le jeton d’accès que Google remet à l’extension est gardé dans le stockage de l’extension, sur votre ordinateur, et n’est transmis qu’à Google.
+- L’utilisation et le transfert à toute autre application des informations reçues des API Google respectent les [règles relatives aux données utilisateur des services d’API Google](https://developers.google.com/terms/api-services-user-data-policy), y compris les exigences d’utilisation limitée (« Limited Use »). Ces informations ne servent qu’à copier et synchroniser vos archives dans votre Drive.
+
+Pour arrêter : choisissez une autre base dans « Paramètres › Changer de base ». Pour retirer l’accès donné à l’extension : https://myaccount.google.com/permissions. Les fichiers déjà écrits restent dans votre Drive, où vous pouvez les supprimer.
+
+## Permissions du navigateur
+
+- Accès à chatgpt.com, claude.ai et gemini.google.com : lire les conversations à archiver, et y envoyer les messages que vous écrivez depuis l’extension.
+- Accès aux hébergeurs d’images de Google (lh3.googleusercontent.com, lh3.google.com) : copier les images des conversations Gemini.
+- Téléchargements : écrire la copie dans `Téléchargements/Conversation Archivist`, si vous la choisissez.
+- Messagerie native : parler à la base centrale installée sur votre ordinateur, si vous l’installez.
+- Identité et www.googleapis.com : se connecter à Google Drive et y écrire, si vous le choisissez.
+- Alarmes et document hors écran : synchroniser en arrière-plan.
+
+## Contact
+
+Pour toute question sur ces règles : CONTACT_A_RENSEIGNER

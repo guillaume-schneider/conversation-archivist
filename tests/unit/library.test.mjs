@@ -488,11 +488,25 @@ test("without folder access, the panel states why and each archive's ZIP restore
   assert.equal(doc.getElementById("backup-state").textContent, "Indisponible");
   assert.equal(doc.getElementById("backup-choose").disabled, true);
   assert.match(doc.getElementById("backup-status").textContent, /brave:\/\/flags\/#file-system-access-api/);
-  doc.getElementById("backup-hide").click();
-  await until(() => doc.getElementById("backup").hidden, "panel put away");
-  assert.equal(doc.getElementById("backup-show").hidden, false);
-  doc.getElementById("backup-show").click();
-  await until(() => !doc.getElementById("backup").hidden, "panel shown again");
+  // The masthead says so, and opens the settings where the panel lives.
+  const indicator = doc.getElementById("sync-indicator");
+  await until(() => indicator.dataset.state === "unsupported", "indicator shown");
+  assert.equal(indicator.textContent, "Sauvegarde indisponible");
+  assert.equal(indicator.querySelector(".place-icon").dataset.kind, "none");
+  // (click() on links is taken over above, to catch downloads.)
+  indicator.dispatchEvent(new source.page.MouseEvent("click", { bubbles: true, cancelable: true }));
+  await until(() => !doc.getElementById("settings-view").hidden, "settings opened");
+  assert.equal(doc.getElementById("list-view").hidden, true);
+  assert.match(source.page.location.search, /settings/);
+  assert.equal(doc.getElementById("sync-now").disabled, true);
+  // The extension ships its Google client ID: people are only asked to sign in, never to set anything up.
+  doc.getElementById("change-base").click();
+  await until(() => /Se connecter avec votre compte Google/.test(doc.querySelector("#base-gdrive .place-path").textContent), "Drive offered");
+  assert.equal(doc.getElementById("base-gdrive").disabled, false);
+  assert.doesNotMatch(doc.getElementById("base-dialog").textContent, /Google Cloud|ID client/);
+  doc.getElementById("settings-back").dispatchEvent(new source.page.MouseEvent("click", { bubbles: true, cancelable: true }));
+  await until(() => !doc.getElementById("list-view").hidden, "back to the list");
+  assert.equal(doc.getElementById("settings-view").hidden, true);
 
   doc.querySelector(".archive .download").click();
   await until(() => downloads.length === 1, "archive ZIP saved");
@@ -589,16 +603,16 @@ test("where folders cannot be picked, the copy goes to Downloads and restores fr
   const text = id => doc.getElementById(id).textContent;
   await until(() => doc.getElementById("backup").dataset.state === "none", "offered");
   assert.match(text("backup-status"), /^Brave ne laisse pas l’extension choisir un dossier\. La copie peut aller dans Téléchargements\/Conversation Archivist/);
-  assert.equal(text("backup-choose"), "Activer la copie dans Téléchargements");
+  assert.equal(doc.querySelector("#backup-choose .place-name").textContent, "Téléchargements");
   doc.getElementById("backup-choose").click();
   await until(() => text("backup-state") === "À jour", "copied to Downloads");
   const folder = "Conversation Archivist/2026-12-01_gemini_test";
   assert.deepEqual(disk.get(folder + "/assets/image-0001.png"), png);
   assert.match(disk.get(folder + "/conversation.md").toString(), /Réponse/);
   assert.ok(disk.has(folder + "/conversation.html") && disk.has(folder + "/conversation.json"));
-  assert.equal(doc.getElementById("backup-choose").hidden, true);
+  assert.equal(doc.getElementById("backup-choose").getAttribute("aria-pressed"), "true", "the option in use");
+  assert.equal(doc.getElementById("backup-choose").disabled, true);
   assert.equal(doc.getElementById("backup-import").hidden, true);
-  assert.equal(text("backup-forget"), "Arrêter la copie");
 
   // An update overwrites the text, adds the new image and deletes the replaced one.
   await save("2026-12-18T10:00:00.000Z", "Réponse refaite", "image-0002", ["image-0001"]);

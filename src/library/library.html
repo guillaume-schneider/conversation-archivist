@@ -11,30 +11,13 @@
       <span class="archive-mark" aria-hidden="true"></span>
       <h1>Mes archives</h1>
       <p id="total" aria-live="polite"></p>
+      <a id="sync-indicator" class="sync-indicator" href="?settings" hidden><span class="sync-dot" aria-hidden="true"></span><span class="sync-label"></span></a>
+      <span id="sync-running" class="sync-running" hidden><span class="sync-spinner" aria-hidden="true"></span><span id="sync-running-text"></span><button id="sync-stop" type="button">Annuler</button></span>
+      <a id="open-settings" class="open-settings" href="?settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Paramètres</span></a>
       <button id="theme" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g><path class="moon" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/><g class="auto"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></g></svg><span class="theme-label">Automatique</span></button>
     </header>
 
     <main id="list-view">
-      <section id="backup" class="backup" aria-labelledby="backup-title" hidden>
-        <div class="backup-text">
-          <h2 id="backup-title">Sauvegarde <span id="backup-state" class="state"></span></h2>
-          <p id="backup-status"></p>
-        </div>
-        <div class="backup-actions">
-          <button id="backup-sync" type="button" hidden>Synchroniser</button>
-          <button id="backup-choose" type="button">Choisir un dossier</button>
-          <button id="backup-import" type="button" hidden>Importer depuis le dossier</button>
-          <button id="backup-forget" type="button" hidden>Oublier le dossier</button>
-          <button id="backup-hide" type="button" hidden>Masquer</button>
-        </div>
-      </section>
-      <details id="central-setup" class="central-setup" hidden>
-        <summary>Partager les archives entre tous vos navigateurs</summary>
-        <p>La base centrale est un dossier unique, <em>Documents\Conversation Archivist</em>, que Chrome, Edge et Brave lisent et mettent à jour ensemble. Elle demande Node.js et une installation unique : dans le dossier du projet, ouvrez PowerShell et lancez la commande ci-dessous, dans chaque navigateur où l’identifiant diffère.</p>
-        <pre><code id="central-command"></code></pre>
-        <button id="central-copy" type="button">Copier la commande</button>
-        <p id="central-reason"></p>
-      </details>
       <div class="toolbar">
         <button id="new-conversation" type="button" title="Pose une première question à ChatGPT, Claude ou Gemini, dans une fenêtre en arrière-plan, et l’archive au fil de l’échange">+ Nouvelle conversation</button>
         <button id="check-all" type="button" title="Ouvre chaque conversation dans une fenêtre à part et compte les messages pas encore archivés, sans rien enregistrer">Vérifier les nouveaux messages</button>
@@ -43,7 +26,6 @@
         <button id="import-folder" type="button">Importer un dossier</button>
         <button id="import-archive" type="button">Importer une archive (ZIP)</button>
         <input id="import-directory" type="file" webkitdirectory multiple hidden />
-        <button id="backup-show" type="button" hidden>Afficher la sauvegarde</button>
         <input id="import-file" type="file" accept=".zip,application/zip" multiple hidden />
       </div>
       <p id="status" role="status"></p>
@@ -77,6 +59,112 @@
         </div>
       </div>
     </main>
+
+    <main id="settings-view" class="settings" aria-labelledby="settings-title" hidden>
+      <div class="settings-head">
+        <a id="settings-back" class="settings-back" href="?">← Mes archives</a>
+        <h2 id="settings-title">Paramètres</h2>
+      </div>
+      <p id="settings-status" role="status"></p>
+
+      <section class="settings-group" aria-labelledby="settings-store-title">
+        <h3 id="settings-store-title" class="settings-group-title">Copie des archives</h3>
+        <section id="backup" class="backup" aria-labelledby="backup-title" hidden>
+          <div class="backup-text">
+            <h2 id="backup-title">Sauvegarde <span id="backup-state" class="state"></span></h2>
+            <p id="backup-status"></p>
+          </div>
+          <div class="backup-actions">
+            <button id="backup-sync" type="button" hidden>Synchroniser</button>
+            <button id="backup-import" type="button" hidden>Importer depuis le dossier</button>
+            <button id="change-base" type="button" aria-haspopup="dialog">Changer de base</button>
+          </div>
+        </section>
+        </section>
+
+      <section class="settings-group" aria-labelledby="settings-sync-title">
+        <h3 id="settings-sync-title" class="settings-group-title">Synchronisation</h3>
+        <div class="settings-card">
+          <label class="switch">
+            <input id="sync-auto" type="checkbox" role="switch" />
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="switch-text">Synchroniser automatiquement</span>
+          </label>
+          <p id="sync-auto-detail" class="settings-hint">Après chaque archivage, au démarrage du navigateur, à l’ouverture des archives, et toutes les
+            <select id="sync-every" aria-label="Intervalle de synchronisation">
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="60">heures</option>
+              <option value="240">4 heures</option>
+            </select>.</p>
+          <p id="sync-manual-detail" class="settings-hint" hidden>Désactivée : rien n’est copié tant que vous ne cliquez pas « Synchroniser maintenant ».</p>
+        </div>
+        <div class="settings-card sync-now-card">
+          <div>
+            <p class="sync-now-title">Synchronisation manuelle</p>
+            <p id="sync-last" class="settings-hint"></p>
+          </div>
+          <button id="sync-now" type="button">Synchroniser maintenant</button>
+          <div id="sync-progress" class="sync-progress" hidden>
+            <progress id="sync-bar" max="1" value="0"></progress>
+            <span id="sync-progress-text" role="status"></span>
+            <button id="sync-cancel" type="button">Annuler</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="base-dialog" class="base-dialog" aria-labelledby="base-dialog-title">
+      <div class="base-dialog-head">
+        <h2 id="base-dialog-title">Changer de base</h2>
+        <button id="base-close" class="base-close" type="button" aria-label="Fermer">×</button>
+      </div>
+      <p class="base-intro">Où garder la copie de vos archives ? Elles restent toujours aussi dans l’extension ; changer de base n’efface rien.</p>
+
+      <section class="base-group" aria-labelledby="base-central-title">
+        <h3 id="base-central-title">Base centrale <span>partagée par tous vos navigateurs de cet ordinateur</span></h3>
+        <ul id="central-place-list" class="base-options" aria-label="Emplacements de la base centrale"></ul>
+        <form id="central-other">
+          <span class="central-other-label">Ailleurs :</span>
+          <button id="central-browse" type="button">Choisir un dossier…</button>
+          <details class="central-type">
+            <summary>Taper un chemin</summary>
+            <div class="central-other-row">
+              <input id="central-path" type="text" spellcheck="false" autocomplete="off" aria-label="Chemin du dossier" placeholder="D:\Archives\Conversation Archivist" />
+              <button id="central-use" type="submit">Utiliser ce dossier</button>
+            </div>
+          </details>
+        </form>
+        <p class="base-hint">Dans Google Drive, OneDrive ou Dropbox, l’application de bureau du service copie la base dans le nuage et sur vos autres ordinateurs.</p>
+        <div id="central-upgrade" class="central-upgrade" hidden>
+          <p>Pour changer d’emplacement, la base centrale installée doit d’abord être mise à jour, une seule fois. Dans le dossier du projet, ouvrez PowerShell, collez cette commande, puis rechargez cette page :</p>
+          <pre><code id="central-upgrade-command"></code></pre>
+          <button id="central-upgrade-copy" type="button">Copier la commande</button>
+        </div>
+        <div id="central-setup" class="central-upgrade" hidden>
+          <p>La base centrale n’est pas encore installée sur cet ordinateur. Elle demande Node.js et une installation unique : dans le dossier du projet, ouvrez PowerShell et lancez cette commande, dans chaque navigateur où l’identifiant diffère, puis rechargez cette page.</p>
+          <pre><code id="central-command"></code></pre>
+          <button id="central-copy" type="button">Copier la commande</button>
+          <p id="central-reason" class="base-hint"></p>
+        </div>
+        <p id="central-places-note" class="base-hint"></p>
+      </section>
+
+      <section class="base-group" aria-labelledby="base-cloud-title">
+        <h3 id="base-cloud-title">Dans le nuage <span>sans rien installer, partagée par vos navigateurs et vos ordinateurs</span></h3>
+        <ul class="base-options">
+          <li><button id="base-gdrive" class="place" type="button" aria-pressed="false"><span class="place-name">Google Drive</span><span class="place-path"></span></button></li>
+        </ul>
+      </section>
+
+      <section class="base-group" aria-labelledby="base-local-title">
+        <h3 id="base-local-title">Ce navigateur seulement</h3>
+        <ul class="base-options">
+          <li><button id="backup-choose" class="place" type="button" aria-pressed="false"><span class="place-name">Dossier de sauvegarde</span><span class="place-path"></span></button></li>
+          <li><button id="backup-forget" class="place" type="button" aria-pressed="false"><span class="place-name">Aucune copie</span><span class="place-path">Les archives restent seulement dans l’extension : la supprimer les efface.</span></button></li>
+        </ul>
+      </section>
+    </dialog>
 
     <dialog id="folder-editor" aria-labelledby="folder-editor-title">
       <form id="folder-form">

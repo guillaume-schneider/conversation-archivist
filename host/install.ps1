@@ -22,9 +22,16 @@ foreach ($id in $ExtensionId) {
 
 $dir = Join-Path $env:LOCALAPPDATA "ConversationArchivist\host"
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-New-Item -ItemType Directory -Force -Path $Root | Out-Null
 Copy-Item (Join-Path $PSScriptRoot "archivist-host.mjs") $dir -Force
-[IO.File]::WriteAllText((Join-Path $dir "config.json"), (@{ root = $Root } | ConvertTo-Json), $utf8)
+# Le dossier choisi depuis l'extension est conservé, sauf -Root explicite.
+$configPath = Join-Path $dir "config.json"
+if (-not $PSBoundParameters.ContainsKey("Root") -and (Test-Path $configPath)) {
+  $previous = (Get-Content $configPath -Raw -Encoding UTF8 | ConvertFrom-Json).root
+  if ($previous) { $Root = $previous }
+}
+New-Item -ItemType Directory -Force -Path $Root | Out-Null
+$documents = [Environment]::GetFolderPath("MyDocuments")
+[IO.File]::WriteAllText($configPath, (@{ root = $Root; documents = $documents } | ConvertTo-Json), $utf8)
 $launcher = Join-Path $dir "archivist-host.bat"
 [IO.File]::WriteAllText($launcher, "@echo off`r`n`"$node`" `"%~dp0archivist-host.mjs`" %*`r`n", $utf8)
 

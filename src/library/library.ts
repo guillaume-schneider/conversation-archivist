@@ -16,7 +16,12 @@ import {
   type FolderState, type ImportReport, type SyncReport
 } from "./folder";
 import { syncBackup } from "./backup";
-import { centralFailure } from "./central";
+import { placeKindOf, setPlaceIcon } from "./place-icons";
+import { remoteBase, setRemoteBase } from "./base";
+import { driveSignedIn, driveToken, forgetDrive, GOOGLE_CLIENT_ID } from "./gdrive";
+import { lastSync, setSyncPrefs, syncPrefs, type SyncPrefs } from "./sync-settings";
+import { cancelSync, onSyncProgress, type SyncProgress } from "./sync-progress";
+import { browseFolder, centralFailure, centralPaused, centralPlaces, connectCentral, connectHost, HOST_PLACES, moveCentral, pauseCentral, type CentralPlace } from "./central";
 import {
   colorLabels, createFolder, deleteFolder, editFolder, folderColors, folderOf, listFolders, moveArchive, serializeFolders,
   type ArchiveFolder, type FolderColor
@@ -51,6 +56,10 @@ themeButton.addEventListener("click", () => {
   showTheme(next);
 });
 const status = byId("status");
+const settingsView = byId("settings-view");
+const settingsStatus = byId("settings-status");
+const syncAuto = byId("sync-auto") as HTMLInputElement;
+const syncEvery = byId("sync-every") as HTMLSelectElement;
 /** Shows a confirmation that goes away by itself, unless another message took its place. */
 function confirmation(text: string): void {
   status.textContent = text;
@@ -97,15 +106,60 @@ if (typeof chrome !== "undefined") {
   });
 }
 
+// « Changer de base »: every place the archives can be copied to, in one window.
+const baseDialog = byId("base-dialog") as HTMLDialogElement;
+byId("change-base").addEventListener("click", () => {
+  if (typeof baseDialog.showModal === "function") baseDialog.showModal();
+  else baseDialog.open = true;
+  void renderCentralPlaces();
+  void renderDriveOption();
+});
+function closeBaseDialog(): void {
+  if (typeof baseDialog.close === "function") baseDialog.close();
+  else baseDialog.open = false;
+}
+byId("base-close").addEventListener("click", () => closeBaseDialog());
+baseDialog.addEventListener("click", event => {
+  if (event.target === baseDialog) closeBaseDialog(); // The backdrop.
+});
+
+/** A folder of this browser's own: asked first, while the click still allows the picker. */
 byId("backup-choose").addEventListener("click", () => void folderAction(async () => {
+  const leaving = shownState?.state === "central";
   const report = await chooseFolder();
-  return syncMessage(report) + " Si ce dossier contient déjà des sauvegardes, « Importer depuis le dossier » les restaure.";
+  await leaveRemote();
+  await pauseCentral(true);
+  closeBaseDialog();
+  return syncMessage(report) + (leaving ? " La base centrale n’est plus utilisée par ce navigateur." : "") +
+    " Si ce dossier contient déjà des sauvegardes, « Importer depuis le dossier » les restaure.";
 }));
 byId("backup-sync").addEventListener("click", () => void folderAction(async () => syncMessage(await syncBackup(true))));
 byId("central-copy").addEventListener("click", () => {
   void navigator.clipboard.writeText(byId("central-command").textContent ?? "").then(() => { byId("central-copy").textContent = "Copiée"; });
 });
 byId("backup-import").addEventListener("click", () => void folderAction(async () => importMessage(await importFolder())));
+// Windows' folder chooser; the folder chosen is used at once.
+byId("central-browse").addEventListener("click", () => void (async () => {
+  const host = await connectHost();
+  let path = "";
+  const browse = byId("central-browse") as HTMLButtonElement;
+  browse.disabled = true;
+  try {
+    path = host ? await browseFolder(host) : "";
+  } catch (error) {
+    settingsStatus.textContent = error instanceof Error ? error.message : String(error);
+  } finally {
+    browse.disabled = false;
+  }
+  if (path) await moveCentralTo(path);
+})());
+byId("central-upgrade-copy").addEventListener("click", () => {
+  void navigator.clipboard.writeText(installCommand()).then(() => { byId("central-upgrade-copy").textContent = "Copiée"; });
+});
+byId("central-other").addEventListener("submit", event => {
+  event.preventDefault();
+  void moveCentralTo((byId("central-path") as HTMLInputElement).value.trim());
+});
 const zipInput = byId("import-file") as HTMLInputElement;
 byId("import-archive").addEventListener("click", () => zipInput.click());
 zipInput.addEventListener("change", () => {
@@ -142,14 +196,94 @@ directoryInput.addEventListener("change", () => {
     return importMessage(report);
   });
 });
-byId("backup-hide").addEventListener("click", () => {
-  localStorage.setItem("archivist.backupHidden", "1");
-  void renderBackup();
+for (const link of ["open-settings", "sync-indicator"]) {
+  byId(link).addEventListener("click", event => {
+    event.preventDefault();
+    history.pushState(null, "", "?settings");
+    void route();
+  });
+}
+byId("settings-back").addEventListener("click", event => {
+  event.preventDefault();
+  history.pushState(null, "", location.pathname + listAddress);
+  void route();
 });
-byId("backup-show").addEventListener("click", () => {
-  localStorage.removeItem("archivist.backupHidden");
-  void renderBackup();
-});
+syncAuto.addEventListener("change", () => void changeSyncPrefs({ auto: syncAuto.checked }));
+syncEvery.addEventListener("change", () => void changeSyncPrefs({ every: Number(syncEvery.value) }));
+// A sync under way, wherever it runs: its progress in the masthead and the settings, and « Annuler ».
+let syncRunning = false;
+let progressQuiet: ReturnType<typeof setTimeout> | undefined;
+onSyncProgress(progress => showSyncProgress(progress));
+for (const id of ["sync-cancel", "sync-stop"]) {
+  byId(id).addEventListener("click", () => {
+    cancelSync();
+    for (const other of ["sync-cancel", "sync-stop"]) {
+      const button = byId(other) as HTMLButtonElement;
+      button.disabled = true;
+      button.textContent = "Annulation…";
+    }
+  });
+}
+
+function showSyncProgress(progress: SyncProgress): void {
+  syncRunning = !progress.finished;
+  clearTimeout(progressQuiet);
+  // A pass that stopped without a word (its document closed) does not stay shown.
+  if (syncRunning) progressQuiet = setTimeout(() => showSyncProgress({ ...progress, finished: true }), 60_000);
+  const text = "Synchronisation · " + progress.done + " / " + plural(progress.total, "conversation");
+  byId("sync-running").hidden = !syncRunning;
+  byId("sync-running-text").textContent = text;
+  byId("sync-indicator").hidden = syncRunning;
+  byId("sync-progress").hidden = !syncRunning;
+  byId("sync-now").hidden = syncRunning;
+  byId("sync-progress-text").textContent = text + " avec « " + progress.label + " »";
+  const bar = byId("sync-bar") as HTMLProgressElement;
+  bar.max = Math.max(1, progress.total);
+  bar.value = progress.done;
+  if (!syncRunning) {
+    for (const id of ["sync-cancel", "sync-stop"]) {
+      const button = byId(id) as HTMLButtonElement;
+      button.disabled = false;
+      button.textContent = "Annuler";
+    }
+  }
+}
+
+byId("sync-now").addEventListener("click", () => void folderAction(async () => syncMessage(await syncBackup(true)) || "Rien à synchroniser : choisissez d’abord où copier les archives."));
+
+async function changeSyncPrefs(change: Partial<SyncPrefs>): Promise<void> {
+  const prefs = await setSyncPrefs(change);
+  // The service worker sets the periodic sync to match.
+  await chrome.runtime?.sendMessage?.({ type: "ARCHIVIST_SYNC_SCHEDULE" })?.catch(() => undefined);
+  settingsStatus.textContent = prefs.auto
+    ? "Synchronisation automatique, toutes les " + intervalLabel(prefs.every) + "."
+    : "Synchronisation automatique désactivée.";
+  await renderBackup();
+}
+
+function intervalLabel(minutes: number): string {
+  return minutes === 60 ? "heures" : minutes % 60 === 0 ? minutes / 60 + " heures" : minutes + " minutes";
+}
+
+/** « il y a 5 min », for the last sync. */
+function since(iso: string): string {
+  const minutes = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+  if (minutes < 1) return "à l’instant";
+  if (minutes < 60) return "il y a " + minutes + " min";
+  if (minutes < 24 * 60) return "il y a " + Math.round(minutes / 60) + " h";
+  return "le " + formatDate(iso);
+}
+
+/** The settings page: where the archives are copied, and how they are synced. */
+async function openSettings(): Promise<void> {
+  endRelay();
+  closeReader();
+  byId("list-view").hidden = true;
+  settingsView.hidden = false;
+  document.title = "Paramètres · Mes archives";
+  settingsStatus.textContent = "";
+  await renderBackup();
+}
 
 async function importMessage(report: ImportReport): Promise<string> {
   await renderList();
@@ -159,10 +293,65 @@ async function importMessage(report: ImportReport): Promise<string> {
     ...report.failures.map(item => "Échec : " + item)
   ].filter(Boolean).join(" ");
 }
+/** Out of Google Drive, if it was the base: signed out here, the files stay in Drive. */
+async function leaveRemote(): Promise<void> {
+  if (!(await remoteBase())) return;
+  await setRemoteBase(undefined);
+  await forgetDrive();
+}
+
+byId("base-gdrive").addEventListener("click", () => void folderAction(async () => {
+  if (!GOOGLE_CLIENT_ID) return "La connexion à Google Drive n’est pas encore disponible dans cette version de l’extension.";
+  const again = await remoteBase() === "gdrive";
+  if (again && await driveSignedIn()) return "Google Drive est déjà la base de ce navigateur.";
+  // Google's window first: nothing changes if it is closed.
+  await driveToken("interactive");
+  await setRemoteBase("gdrive");
+  closeBaseDialog();
+  settingsStatus.textContent = "Google Drive connecté : vos archives y sont copiées…";
+  const report = await syncBackup(true);
+  await renderList();
+  return (again ? "Reconnecté à Google Drive. " : "Base : Google Drive. ") + syncMessage(report);
+}));
+/** The Google Drive option: to sign in to, in use, or to sign in to again. */
+async function renderDriveOption(): Promise<void> {
+  const [remote, signedIn] = await Promise.all([remoteBase(), driveSignedIn()]);
+  const available = Boolean(GOOGLE_CLIENT_ID);
+  const button = byId("base-gdrive") as HTMLButtonElement;
+  const current = remote === "gdrive";
+  setPlaceIcon(button, "gdrive");
+  button.setAttribute("aria-pressed", String(current));
+  const name = button.querySelector(".place-name")!;
+  name.textContent = "Google Drive";
+  if (current) {
+    const mark = document.createElement("span");
+    mark.className = "place-current";
+    mark.textContent = "Actuelle";
+    name.append(mark);
+  }
+  button.disabled = !available;
+  button.querySelector(".place-path")!.textContent = !available ? "Pas encore disponible dans cette version de l’extension."
+    : current && !signedIn ? "Connexion à refaire : cliquez pour vous reconnecter."
+    : current ? "Connecté · Mon Drive › Conversation Archivist"
+    : "Se connecter avec votre compte Google : un dossier « Conversation Archivist » dans votre Drive.";
+}
+
 byId("backup-forget").addEventListener("click", () => void folderAction(async () => {
-  if (!confirm("Ne plus copier les archives dans ce dossier ?\n\nLes fichiers déjà écrits restent sur le disque.")) return "";
+  const state = await folderState().catch(() => undefined);
+  if (!state || state.state === "none" || state.state === "unsupported") {
+    closeBaseDialog();
+    return "Aucune copie n’est configurée.";
+  }
+  const central = state.state === "central";
+  const drive = central && state.service === "gdrive";
+  if (!confirm((drive ? "Ne plus utiliser Google Drive dans ce navigateur ?" : central ? "Ne plus utiliser la base centrale dans ce navigateur ?" : "Ne plus copier les archives dans ce dossier ?") +
+    "\n\nVos archives restent dans l’extension, et les fichiers déjà écrits restent " + (drive ? "dans Drive." : "sur le disque."))) return "";
+  await leaveRemote();
+  await pauseCentral(true);
   await forgetFolder();
-  return "Dossier oublié. Ses fichiers sont toujours sur le disque.";
+  closeBaseDialog();
+  return drive ? "Google Drive quitté : vos archives ne sont plus que dans l’extension. Elles restent dans Drive."
+    : central ? "Base centrale quittée : vos archives ne sont plus que dans l’extension. Elle reste sur le disque." : "Dossier oublié. Ses fichiers sont toujours sur le disque.";
 }));
 
 /** Keeps the folder up to date without a click, when Chrome still grants access to it. */
@@ -175,15 +364,15 @@ async function backgroundSync(): Promise<void> {
 }
 
 async function folderAction(action: () => Promise<string>): Promise<void> {
-  const buttons = document.querySelectorAll<HTMLButtonElement>("#backup button, .toolbar button");
+  const buttons = document.querySelectorAll<HTMLButtonElement>("#settings-view button:not(#sync-cancel), #base-dialog button, .toolbar button");
   buttons.forEach(button => { button.disabled = true; });
   try {
     const message = await action();
-    if (message) status.textContent = message;
+    if (message) (settingsView.hidden ? status : settingsStatus).textContent = message;
   } catch (error) {
     // Closing the folder picker is not an error.
     if (!(error instanceof DOMException && error.name === "AbortError")) {
-      status.textContent = error instanceof Error ? error.message : String(error);
+      (settingsView.hidden ? status : settingsStatus).textContent = error instanceof Error ? error.message : String(error);
     }
   } finally {
     buttons.forEach(button => { button.disabled = false; });
@@ -193,13 +382,18 @@ async function folderAction(action: () => Promise<string>): Promise<void> {
 
 function syncMessage(report: SyncReport): string {
   if (!report.folder) return "";
+  if (report.cancelled) {
+    const copied = (report.written ?? 0) + (report.pulled ?? 0);
+    return "Synchronisation annulée" + (copied ? " après " + plural(copied, "archive") : "") + " : le reste viendra à la prochaine synchronisation.";
+  }
   if (!report.done && !report.failures.length) return "Accès au dossier « " + report.folder + " » refusé.";
   const count = (n: number | undefined, one: string, many: string) => n ? n + " " + (n > 1 ? many : one) : "";
   const changes = [
     count(report.written, "archive copiée", "archives copiées"),
     count(report.pulled, "archive reçue d’un autre navigateur", "archives reçues d’autres navigateurs"),
     count(report.removed, "archive retirée", "archives retirées"),
-    count(report.deletedHere, "archive supprimée ailleurs", "archives supprimées ailleurs")
+    count(report.deletedHere, "archive supprimée ailleurs", "archives supprimées ailleurs"),
+    count(report.restored, "archive manquante remise dans la base", "archives manquantes remises dans la base")
   ].filter(Boolean);
   return [
     "Dossier « " + report.folder + " » " + (changes.length ? ": " + changes.join(", ") + "." : "déjà à jour."),
@@ -208,40 +402,91 @@ function syncMessage(report: SyncReport): string {
 }
 
 const stateLabels = {
-  central: "Base centrale", unsupported: "Indisponible", none: "Non configuré", disconnected: "Accès à redonner", ready: "À jour", pending: "En attente"
+  central: "Connectée", unsupported: "Indisponible", none: "Non configuré", disconnected: "Accès à redonner", ready: "À jour", pending: "En attente"
 };
+
+/** The state the settings show, for a click that cannot wait to ask again. */
+let shownState: FolderState | undefined;
 
 async function renderBackup(): Promise<void> {
   const state = await folderState().catch((): FolderState => ({ state: "unsupported" }));
+  shownState = state;
   const central = state.state === "central";
   const connected = central || state.state === "ready" || state.state === "disconnected";
   const downloads = "via" in state && state.via === "downloads";
   const pendingCount = "pending" in state ? state.pending : 0;
-  // The panel can be put away while there is no folder to show; a chosen folder always shows.
-  const putAway = !connected && localStorage.getItem("archivist.backupHidden") === "1";
   const section = byId("backup");
-  section.hidden = putAway;
-  byId("backup-show").hidden = !putAway;
+  section.hidden = false;
 
-  // The Downloads copy has one place, and the central base is set up outside the browser.
+  // The window's options: the one in use is pressed.
   const choose = byId("backup-choose") as HTMLButtonElement;
-  choose.disabled = state.state === "unsupported";
-  choose.hidden = central || (downloads && connected);
-  choose.textContent = downloads ? "Activer la copie dans Téléchargements" : connected ? "Changer de dossier" : "Choisir un dossier";
-  byId("backup-import").hidden = !connected || downloads || central;
-  byId("backup-forget").hidden = !connected || central;
-  byId("backup-forget").textContent = downloads ? "Arrêter la copie" : "Oublier le dossier";
-  byId("backup-hide").hidden = connected;
-  const sync = byId("backup-sync");
-  sync.hidden = !central && (!connected || (state.state === "ready" && !pendingCount));
-  sync.textContent = state.state === "disconnected" ? "Redonner l’accès et synchroniser" : "Synchroniser";
+  const own = !central && connected;
+  choose.disabled = state.state === "unsupported" || (downloads && own);
+  choose.setAttribute("aria-pressed", String(own));
+  choose.querySelector(".place-name")!.textContent = downloads ? "Téléchargements" : own ? "Dossier de sauvegarde · changer de dossier" : "Dossier de sauvegarde";
+  choose.querySelector(".place-path")!.textContent = state.state === "unsupported" ? backupStatus(state)
+    : downloads ? "Téléchargements/Conversation Archivist, un sous-dossier par conversation."
+    : own && "name" in state ? "« " + state.name + " »"
+    : "Un dossier de votre choix sur cet ordinateur, mis à jour à chaque archivage.";
+  setPlaceIcon(choose, downloads ? "downloads" : "folder");
+  const forget = byId("backup-forget") as HTMLButtonElement;
+  setPlaceIcon(forget, "none");
+  forget.setAttribute("aria-pressed", String(!connected));
+  byId("backup-import").hidden = !own || downloads;
+  if (baseDialog.open) {
+    void renderCentralPlaces();
+    void renderDriveOption();
+  }
+  // Otherwise « Synchroniser maintenant », below, syncs.
+  const drive = central && state.service === "gdrive";
+  const signedOut = drive && state.signedIn === false;
+  byId("backup-sync").hidden = state.state !== "disconnected" && !signedOut;
+  byId("backup-sync").textContent = signedOut ? "Se reconnecter à Google Drive" : "Redonner l’accès et synchroniser";
 
-  const shown = (state.state === "ready" || central) && pendingCount ? "pending" : state.state;
+  const shown = signedOut ? "disconnected" : (state.state === "ready" || central) && pendingCount ? "pending" : state.state;
   section.dataset.state = shown;
-  byId("backup-title").firstChild!.textContent = central ? "Base centrale " : "Sauvegarde ";
+  byId("backup-title").firstChild!.textContent = drive ? "Google Drive " : central ? "Base centrale " : "Sauvegarde ";
   byId("backup-state").textContent = stateLabels[shown];
   byId("backup-status").textContent = backupStatus(state);
-  renderCentralSetup(central);
+  renderCentralSetup((central && !drive) || Boolean(await connectHost()));
+  await renderSync(state, shown);
+}
+
+/** The switch, the interval and the last sync in the settings; the indicator in the masthead. */
+async function renderSync(state: FolderState, shown: keyof typeof stateLabels): Promise<void> {
+  const [prefs, last] = await Promise.all([syncPrefs(), lastSync()]);
+  const target = state.state === "central" || state.state === "ready" || state.state === "disconnected";
+  syncAuto.checked = prefs.auto;
+  syncEvery.value = String(prefs.every);
+  byId("sync-auto-detail").hidden = !prefs.auto;
+  byId("sync-manual-detail").hidden = prefs.auto;
+  (byId("sync-now") as HTMLButtonElement).disabled = !target;
+  const lastText = last ? "Dernière synchronisation " + since(last.at) +
+    (last.cancelled ? ", annulée." : last.done ? "." : ", " + plural(last.failures, "échec") + ".") : "";
+  byId("sync-last").textContent = !target
+    ? "Choisissez d’abord où copier les archives, ci-dessus."
+    : lastText || "Pas encore synchronisée.";
+
+  const indicator = byId("sync-indicator");
+  const pendingCount = "pending" in state ? state.pending : 0;
+  const drive = state.state === "central" && state.service === "gdrive";
+  const labels: Record<keyof typeof stateLabels, string> = {
+    central: drive ? "Google Drive connecté" : "Base centrale connectée",
+    ready: "Sauvegarde à jour",
+    pending: (drive ? "Google Drive" : state.state === "central" ? "Base centrale" : "Sauvegarde") + " · " + pendingCount + " en attente",
+    disconnected: drive ? "Google Drive : connexion à refaire" : "Sauvegarde : accès à redonner",
+    none: "Archives non sauvegardées",
+    unsupported: "Sauvegarde indisponible"
+  };
+  indicator.hidden = syncRunning;
+  indicator.dataset.state = shown;
+  setPlaceIcon(indicator, baseKind(state));
+  indicator.querySelector(".sync-label")!.textContent = labels[shown] + (target && !prefs.auto ? " · manuelle" : "");
+  indicator.title = [
+    state.state === "central" || "name" in state ? "« " + (state as { name: string }).name + " »" : "",
+    lastText,
+    "Ouvrir les paramètres"
+  ].filter(Boolean).join("\n");
 }
 
 function backupStatus(state: FolderState): string {
@@ -250,6 +495,11 @@ function backupStatus(state: FolderState): string {
   const upToDate = "pending" in state && state.pending ? "copie en cours de mise à jour." + pending : "chaque conversation y a son sous-dossier, à jour.";
   switch (state.state) {
     case "central":
+      if (state.service === "gdrive") {
+        return state.signedIn === false
+          ? "Google ne laisse plus l’extension écrire dans « " + state.name + " » sans une nouvelle connexion." + pending
+          : "« " + state.name + " » : partagée par tous vos navigateurs et ordinateurs connectés à ce compte Google, un sous-dossier par conversation." + pending;
+      }
       return "« " + state.name + " » : partagée par tous vos navigateurs, un sous-dossier par conversation." + pending;
     case "ready":
       return "« " + state.name + " » : " + upToDate + (state.via === "downloads" ? " Pour restaurer, « Importer un dossier »." : "");
@@ -268,13 +518,140 @@ function backupStatus(state: FolderState): string {
   }
 }
 
-/** How to install the central base, while it is not answering in this browser. */
-function renderCentralSetup(central: boolean): void {
-  const setup = byId("central-setup");
-  setup.hidden = central;
-  if (central) return;
+const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
+
+let renderingPlaces: Promise<void> | undefined;
+
+/** The folders the base can move to: Documents, and those of the cloud apps installed here. */
+function renderCentralPlaces(): Promise<void> {
+  renderingPlaces ??= drawCentralPlaces().finally(() => { renderingPlaces = undefined; });
+  return renderingPlaces;
+}
+
+async function drawCentralPlaces(): Promise<void> {
+  const list = byId("central-place-list");
+  const note = byId("central-places-note");
+  const other = byId("central-other");
+  const upgrade = byId("central-upgrade");
+  note.textContent = "";
+  const [host, hostPaused, remote] = await Promise.all([connectHost(), centralPaused(), remoteBase()]);
+  const paused = hostPaused || remote !== undefined;
+  renderCentralSetup(Boolean(host));
+  if (!host) {
+    // Not installed: the places it would offer, to come once it is.
+    list.replaceChildren();
+    other.hidden = true;
+    upgrade.hidden = true;
+    return;
+  }
+  // Installed before it could move: one more run of the installer.
+  upgrade.hidden = host.version >= HOST_PLACES;
+  other.hidden = !upgrade.hidden;
+  if (!upgrade.hidden) {
+    byId("central-upgrade-command").textContent = installCommand();
+    const item = document.createElement("li");
+    item.append(placeButton({ kind: "folder", label: "Dossier actuel", path: host.root }, !paused, paused));
+    list.replaceChildren(item);
+    return;
+  }
+  (byId("central-path") as HTMLInputElement).value = host.root;
+  let places: CentralPlace[];
+  try {
+    places = await centralPlaces(host);
+    knownPlaces = places;
+  } catch (error) {
+    note.textContent = "Emplacements illisibles : " + (error instanceof Error ? error.message : String(error));
+    return;
+  }
+  if (!places.some(place => samePath(place.path, host.root))) places.unshift({ kind: "folder", label: "Dossier actuel", path: host.root });
+  list.replaceChildren(...places.map(place => {
+    const item = document.createElement("li");
+    item.append(placeButton(place, !paused && samePath(place.path, host.root), true));
+    return item;
+  }));
+  if (!places.some(place => place.kind !== "documents" && place.kind !== "folder")) {
+    note.textContent = "Aucune application Google Drive, OneDrive ou Dropbox trouvée sur cet ordinateur. Installée, son dossier apparaîtra ici.";
+  }
+}
+
+/** The places the program found last, to name the base's service in the indicator. */
+let knownPlaces: CentralPlace[] = [];
+
+/** The icon of where the archives go: the service, the place on this computer, or none. */
+function baseKind(state: FolderState): string {
+  if (state.state === "central") {
+    if (state.service) return state.service;
+    return knownPlaces.find(place => samePath(place.path, state.name))?.kind ?? placeKindOf(state.name);
+  }
+  if (state.state === "none" || state.state === "unsupported") return "none";
+  return state.via === "downloads" ? "downloads" : "folder";
+}
+
+/** One place of the base: pressed while in use; otherwise a click moves the base there (or back to it). */
+function placeButton(place: CentralPlace, current: boolean, usable: boolean): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "place";
+  button.dataset.kind = place.kind;
+  button.setAttribute("aria-pressed", String(current));
+  const name = document.createElement("span");
+  name.className = "place-name";
+  name.textContent = place.label;
+  if (current) {
+    const mark = document.createElement("span");
+    mark.className = "place-current";
+    mark.textContent = "Actuelle";
+    name.append(mark);
+  }
+  const path = document.createElement("span");
+  path.className = "place-path";
+  path.textContent = place.path;
+  button.title = current ? place.path : "Utiliser la base centrale dans " + place.path;
+  button.append(name, path);
+  setPlaceIcon(button, place.kind);
+  if (!current && !usable) button.disabled = true;
+  else if (!current) button.addEventListener("click", () => void moveCentralTo(place.path));
+  return button;
+}
+
+/**
+ * Makes the base in `path` the one this browser uses: moved there for every browser of this
+ * computer if it was elsewhere, taken up again if this browser had set it aside. Then the new
+ * folder is filled: this browser's archives merged with those already there.
+ */
+function moveCentralTo(path: string): Promise<void> {
+  return folderAction(async () => {
+    if (!path) return "Indiquez un dossier.";
+    const [host, hostPaused, remote] = await Promise.all([connectHost(), centralPaused(), remoteBase()]);
+    const paused = hostPaused || remote !== undefined;
+    if (!host) return "La base centrale ne répond pas.";
+    const moving = !samePath(path, host.root);
+    if (!moving && !paused) return "La base centrale est déjà dans ce dossier.";
+    if (!confirm((moving ? "Utiliser la base centrale dans ce dossier ?\n\n" + path +
+      "\n\nVos archives y seront copiées et fusionnées avec celles qui s’y trouvent déjà. Tous les navigateurs de cet ordinateur suivront. L’ancien dossier reste sur le disque."
+      : "Reprendre la base centrale ?\n\n" + path + "\n\nVos archives y seront copiées et fusionnées avec celles qui s’y trouvent."))) return "";
+    closeBaseDialog();
+    settingsStatus.textContent = "Changement de base… vos archives sont copiées dans « " + path + " ».";
+    const root = moving ? await moveCentral(host, path) : host.root;
+    await leaveRemote();
+    await pauseCentral(false);
+    const report = await syncBackup(true);
+    await renderList();
+    return "Base centrale : « " + root + " ». " + syncMessage(report) + (moving ? " L’ancien dossier est resté sur le disque." : "");
+  });
+}
+
+function installCommand(): string {
   const id = typeof chrome !== "undefined" ? chrome.runtime?.id ?? "" : "";
-  byId("central-command").textContent = "powershell -ExecutionPolicy Bypass -File host\\install.ps1 -ExtensionId " + id;
+  return "powershell -ExecutionPolicy Bypass -File host\\install.ps1 -ExtensionId " + id;
+}
+
+/** How to install the central base, while it is not answering in this browser. */
+function renderCentralSetup(installed: boolean): void {
+  const setup = byId("central-setup");
+  setup.hidden = installed;
+  if (installed) return;
+  byId("central-command").textContent = installCommand();
   const reason = centralFailure();
   byId("central-reason").textContent = !reason || /not found|introuvable/i.test(reason)
     ? "Pas encore installée dans ce navigateur."
@@ -284,7 +661,8 @@ function renderCentralSetup(central: boolean): void {
 async function route(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const key = params.get("key");
-  if (key) await openReader(key, params.get("q") ?? "", params.get("m") ?? "");
+  if (params.has("settings")) await openSettings();
+  else if (key) await openReader(key, params.get("q") ?? "", params.get("m") ?? "");
   else if (params.has("new")) await openComposer(params.get("new") as ArchiveSummary["provider"], params.get("folder") ?? "", params.get("tag") ?? "");
   else {
     endRelay();
@@ -301,7 +679,8 @@ async function renderList(): Promise<void> {
     status.textContent = "Archives illisibles : " + (error instanceof Error ? error.message : String(error));
     return;
   }
-  listAddress = location.search;
+  // Refreshed behind the settings, the list keeps the address to come back to.
+  if (settingsView.hidden) listAddress = location.search;
   const total = all.reduce((sum, item) => sum + item.sizeBytes, 0);
   byId("total").textContent = all.length
     ? plural(all.length, "conversation") + " · " + formatBytes(total)
@@ -1922,6 +2301,7 @@ function closeReader(): void {
   readerUrls.forEach(url => URL.revokeObjectURL(url));
   readerUrls = [];
   reader.hidden = true;
+  settingsView.hidden = true;
   byId("list-view").hidden = false;
   document.title = "Mes archives · Conversation Archivist";
 }

@@ -35,6 +35,8 @@ function contentScript(): Plugin {
 
 export default defineConfig({
   plugins: [contentScript()],
+  // The extension's Google client ID, when given at build time (otherwise the one in gdrive.ts).
+  define: { __GOOGLE_CLIENT_ID__: JSON.stringify(process.env.GOOGLE_CLIENT_ID ?? "") },
   build: {
     outDir: "dist",
     emptyOutDir: true,

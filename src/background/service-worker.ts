@@ -1,7 +1,10 @@
-import { BRIDGE_PORT, HOST_NAME, openHost, runsInServiceWorker } from "../library/central";
+import { BRIDGE_PORT, centralPaused, HOST_NAME, openHost, runsInServiceWorker } from "../library/central";
 import type { SyncReport } from "../library/folder";
 import { archivedSet, unarchived, type Fingerprint } from "../library/fingerprint";
 import { getSummary, putFile, readArchive, saveArchive } from "../library/store";
+import { syncPrefs } from "../library/sync-settings";
+import { remoteBase } from "../library/base";
+import { DRIVE_TOKEN_REQUEST, driveToken } from "../library/gdrive";
 import type { StoredArchive } from "../shared/schema";
 
 const siteProviders: Record<string, string> = {
@@ -35,7 +38,7 @@ async function handleLibrary(request: LibraryRequest, tabId: number | undefined)
   if (request.type === "ARCHIVIST_LIBRARY_STATUS") return archiveStatus(request.key, request.page, tabId);
   if (request.type === "ARCHIVIST_LIBRARY_READ") {
     // An update starts here: bring in what other browsers archived of this conversation first.
-    await Promise.race([backgroundSync([request.key]).catch(() => undefined), new Promise(done => setTimeout(done, 20000))]);
+    await Promise.race([automaticSync([request.key]).catch(() => undefined), new Promise(done => setTimeout(done, 20000))]);
     return { archive: await readArchive(request.key) ?? null };
   }
   if (request.type === "ARCHIVIST_LIBRARY_FILE") {
@@ -48,7 +51,7 @@ async function handleLibrary(request: LibraryRequest, tabId: number | undefined)
   const summary = await saveArchive(request.archive, request.dropped);
   libraryChanged();
   if (tabId !== undefined) showUnarchived(tabId, 0);
-  void backgroundSync([summary.key]).catch(() => undefined);
+  void automaticSync([summary.key]).catch(() => undefined);
   return { summary };
 }
 
@@ -89,6 +92,16 @@ chrome.runtime.onConnect?.addListener(port => {
 });
 
 chrome.runtime.onMessage.addListener((request: { type?: string; keys?: unknown }, sender, respond) => {
+  if (request?.type === DRIVE_TOKEN_REQUEST && fromExtensionPage(sender)) {
+    // Silent: a window may only open on a click, in a page.
+    // fresh: the token it had was refused.
+    void driveToken((request as { fresh?: boolean }).fresh ? "fresh" : "cached").then(token => respond({ token }), (error: unknown) => respond({ error: error instanceof Error ? error.message : String(error) }));
+    return true;
+  }
+  if (request?.type === "ARCHIVIST_SYNC_SCHEDULE" && fromExtensionPage(sender)) {
+    void scheduleSync().then(() => respond({ ok: true }), () => respond({ ok: false }));
+    return true;
+  }
   if (request?.type !== "ARCHIVIST_SYNC" || !fromExtensionPage(sender)) return;
   const keys = Array.isArray(request.keys) ? request.keys.filter((key): key is string => typeof key === "string") : undefined;
   void backgroundSync(keys).then(
@@ -107,6 +120,9 @@ let hostCheck: { at: number; ok: boolean } | undefined;
 
 /** Whether the host is installed: asked again after 5 minutes, or 1 minute while it is missing. */
 async function hostAvailable(): Promise<boolean> {
+  // Google Drive: the offscreen document reaches it, signing in through this worker.
+  if (await remoteBase() === "gdrive") return true;
+  if (await centralPaused()) return false;
   if (hostCheck && Date.now() - hostCheck.at < (hostCheck.ok ? 300_000 : 60_000)) return hostCheck.ok;
   const ok = await openHost().then(host => {
     host.close();
@@ -118,6 +134,11 @@ async function hostAvailable(): Promise<boolean> {
 
 let queue: Promise<unknown> = Promise.resolve();
 let queued = 0;
+
+/** A sync nobody clicked for: only while automatic syncing is on. */
+async function automaticSync(keys?: string[]): Promise<SyncReport | undefined> {
+  return (await syncPrefs()).auto ? backgroundSync(keys) : undefined;
+}
 
 /** A sync with the central base, after those already asked for; undefined without the base. */
 function backgroundSync(keys?: string[]): Promise<SyncReport | undefined> {
@@ -152,12 +173,24 @@ async function openOffscreen(): Promise<void> {
 }
 
 // Archives changed in other browsers come in without a visit to the archives page.
-chrome.runtime.onStartup?.addListener(() => void backgroundSync().catch(() => undefined));
+chrome.runtime.onStartup?.addListener(() => void automaticSync().catch(() => undefined));
 chrome.alarms?.onAlarm.addListener(alarm => {
-  if (alarm.name === SYNC_ALARM) void backgroundSync().catch(() => undefined);
+  if (alarm.name === SYNC_ALARM) void automaticSync().catch(() => undefined);
 });
-// Created once: creating it on each wake of the service worker would push it back each time.
-void chrome.alarms?.get(SYNC_ALARM).then(alarm => alarm ?? chrome.alarms.create(SYNC_ALARM, { periodInMinutes: 30 }));
+
+/**
+ * The periodic sync, at the interval chosen in the settings, none while syncing is off.
+ * Kept when it already has that interval: recreating it on each wake of the service worker
+ * would push it back each time.
+ */
+async function scheduleSync(): Promise<void> {
+  if (!chrome.alarms) return;
+  const [prefs, alarm] = await Promise.all([syncPrefs(), chrome.alarms.get(SYNC_ALARM)]);
+  if (!prefs.auto) {
+    if (alarm) await chrome.alarms.clear(SYNC_ALARM);
+  } else if (alarm?.periodInMinutes !== prefs.every) await chrome.alarms.create(SYNC_ALARM, { periodInMinutes: prefs.every });
+}
+void scheduleSync().catch(() => undefined);
 
 /** Archived messages as fingerprints, per conversation, while the archive does not change. */
 const fingerprints = new Map<string, { updatedAt: string; archived: Set<string> }>();

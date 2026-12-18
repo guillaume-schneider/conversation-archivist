@@ -7,13 +7,14 @@ test("manifest keeps permissions minimal and CSP local", () => {
   // unlimitedStorage keeps the library's archives from being evicted when the disk fills up;
   // downloads writes their backup copy where pages may not write to disk (Brave);
   // nativeMessaging reaches the central base shared by every browser (host/), synced in an
-  // offscreen document (it needs the DOM) on startup and every half hour (alarms).
-  assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging", "offscreen", "alarms"]);
+  // offscreen document (it needs the DOM) on startup and every half hour (alarms);
+  // identity signs in to Google Drive, the base reached through www.googleapis.com.
+  assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging", "offscreen", "alarms", "identity"]);
   const sites = ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*"];
-  assert.deepEqual(manifest.host_permissions, [...sites, "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*"]);
+  assert.deepEqual(manifest.host_permissions, [...sites, "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*", "https://www.googleapis.com/*"]);
   assert.deepEqual(manifest.content_scripts[0].matches, sites);
   assert.match(manifest.content_security_policy.extension_pages, /script-src 'self'/);
-  assert.doesNotMatch(manifest.content_security_policy.extension_pages, /https:\/\/(?!chatgpt\.com|claude\.ai|lh3\.googleusercontent\.com|lh3\.google\.com)/);
+  assert.doesNotMatch(manifest.content_security_policy.extension_pages, /https:\/\/(?!chatgpt\.com|claude\.ai|lh3\.googleusercontent\.com|lh3\.google\.com|www\.googleapis\.com)/);
 });
 
 test("required source layout exists", () => {

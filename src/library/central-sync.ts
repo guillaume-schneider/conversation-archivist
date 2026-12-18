@@ -2,7 +2,8 @@ import { exportJson } from "../export/json-exporter";
 import { assetPath } from "../export/offline-assets";
 import { sanitizeHtml } from "../normalization/html-sanitizer";
 import type { ArchivedAttachment, ArchiveSummary, MessageRevision, StoredArchive } from "../shared/schema";
-import { CentralFolder, connectCentral, readIndex, type CentralEntry, type HostConnection } from "./central";
+import { connectBase, type SharedBase } from "./base";
+import type { CentralEntry } from "./central";
 import {
   checkArchive,
   freeFolderName,
@@ -16,6 +17,8 @@ import {
 } from "./folder";
 import { syncFolderList } from "./folders";
 import { mergeArchive } from "./merge";
+import { noteSync } from "./sync-settings";
+import { reportProgress, startSync, syncCancelled } from "./sync-progress";
 import {
   deleteArchive,
   deleteSyncRecords,
@@ -37,8 +40,19 @@ let syncing: Promise<unknown> = Promise.resolve();
  */
 export function runCentralSync(keys?: string[]): Promise<SyncReport | undefined> {
   const run = syncing.catch(() => undefined).then(async () => {
-    const host = await connectCentral();
-    return host ? syncCentral(host, keys) : undefined;
+    let base: SharedBase | undefined;
+    try {
+      base = await connectBase();
+    } catch (error) {
+      // Google Drive signed out: said in the report, for the pages to offer signing in again.
+      const report: SyncReport = { folder: "Google Drive", done: false, written: 0, removed: 0, pulled: 0, deletedHere: 0, failures: [error instanceof Error ? error.message : String(error)] };
+      await noteSync(report);
+      return report;
+    }
+    if (!base) return undefined;
+    const report = await syncCentral(base, keys);
+    await noteSync(report);
+    return report;
   });
   syncing = run;
   return run;
@@ -50,30 +64,42 @@ export function runCentralSync(keys?: string[]): Promise<SyncReport | undefined>
  * other; a deletion travels the same way. Changed on both sides (the base was unreachable
  * meanwhile, or both browsers had it before the base was installed), the two are merged.
  */
-export async function syncCentral(host: HostConnection, keys?: string[]): Promise<SyncReport> {
-  const report: SyncReport = { folder: host.root, done: false, written: 0, removed: 0, pulled: 0, deletedHere: 0, failures: [] };
-  await recordsFor("central:" + host.root);
-  const root = new CentralFolder(host, host.root);
+export async function syncCentral(base: SharedBase, keys?: string[]): Promise<SyncReport> {
+  const report: SyncReport = { folder: base.label, done: false, written: 0, removed: 0, pulled: 0, deletedHere: 0, failures: [] };
+  await recordsFor(base.id);
+  const root = base.root;
   // The folders of the archives page, on full passes: a pass for one conversation carries its own folder id.
   if (!keys) {
-    await syncFolderList(root, "central:" + host.root).catch(error => {
+    await syncFolderList(root, base.id).catch(error => {
       report.failures.push("Dossiers — " + (error instanceof Error ? error.message : String(error)));
     });
+    if (base.copies) await absorbCopies(base.copies, root, report).catch(error => {
+      report.failures.push("Copies — " + (error instanceof Error ? error.message : String(error)));
+    });
   }
-  const [index, summaries, records] = await Promise.all([readIndex(host), listArchives(), listSyncRecords()]);
+  const [index, summaries, records, graves, present] = await Promise.all([
+    base.index(), listArchives(), listSyncRecords(), readGraves(root), base.present?.()
+  ]);
   const local = new Map(summaries.map(summary => [summary.key, summary]));
   const synced = new Map(records.map(record => [record.key, record]));
   const used = new Set([...Object.values(index).map(entry => entry.folder), ...records.map(record => record.folder)]);
 
-  const push = async (summary: ArchiveSummary, folder: string | undefined, overwrite: boolean) => {
+  /** Whether the base's folder still holds the conversation: its folder or file may have been deleted by hand. */
+  const intact = async (folder: string) => present
+    ? present.has(folder)
+    : Boolean(await root.getDirectoryHandle(folder).then(dir => dir.getFileHandle("conversation.json")).catch(() => undefined));
+  const push = async (summary: ArchiveSummary, folder: string | undefined, overwrite: boolean, restoring = false) => {
     folder ??= await freeFolderName(root, summary, used);
     used.add(folder);
     const archive = await writeArchive(root, folder, summary.key, false, overwrite);
     if (!archive) return;
     const entry: CentralEntry = { folder, updatedAt: archive.updatedAt, title: archive.conversation.title, provider: archive.provider };
-    await host.request("indexSet", { key: summary.key, entry });
+    await base.indexSet(summary.key, entry);
     await putSyncRecord({ key: summary.key, folder, updatedAt: archive.updatedAt });
-    report.written++;
+    // Back in the base: a deletion noted there before no longer holds.
+    if (graves.names.has(graveName(summary.key))) await unbury(root, summary.key, graves);
+    if (restoring) report.restored = (report.restored ?? 0) + 1;
+    else report.written++;
   };
   const readThere = async (key: string, entry: CentralEntry) => {
     const dir = await root.getDirectoryHandle(entry.folder);
@@ -106,8 +132,26 @@ export async function syncCentral(host: HostConnection, keys?: string[]): Promis
   };
 
   const wanted = keys ? new Set(keys) : undefined;
-  for (const key of new Set([...Object.keys(index), ...local.keys(), ...synced.keys()])) {
-    if (wanted && !wanted.has(key)) continue;
+  const all = [...new Set([...Object.keys(index), ...local.keys(), ...synced.keys()])].filter(key => !wanted || wanted.has(key));
+  // A pass of more than one conversation shows its progress, and can be cancelled between two.
+  const shown = all.length > 1;
+  startSync();
+  try {
+    for (const [n, key] of all.entries()) {
+      if (syncCancelled()) {
+        report.cancelled = true;
+        break;
+      }
+      if (shown) reportProgress({ done: n, total: all.length, label: base.label });
+      await syncOne(key);
+    }
+  } finally {
+    if (shown) reportProgress({ done: all.length, total: all.length, label: base.label, finished: true });
+  }
+  report.done = report.failures.length === 0 && !report.cancelled;
+  return report;
+
+  async function syncOne(key: string): Promise<void> {
     const here = local.get(key);
     const there = index[key];
     const record = synced.get(key);
@@ -116,9 +160,11 @@ export async function syncCentral(host: HostConnection, keys?: string[]): Promis
         // Deleted here. Changed in another browser since: that version stays and comes back.
         if (there && there.updatedAt !== record.updatedAt && there.updatedAt !== record.deletedVersion) await pull(key, there);
         else {
+          // Noted in the base first: the other browsers then delete it too, rather than send it back.
+          await bury(root, key, graves);
           if (there) {
             await root.removeEntry(there.folder, { recursive: true });
-            await host.request("indexRemove", { key });
+            await base.indexRemove(key);
             report.removed++;
           }
           await deleteSyncRecords([key]);
@@ -127,17 +173,21 @@ export async function syncCentral(host: HostConnection, keys?: string[]): Promis
         const changedHere = here.updatedAt !== record?.updatedAt;
         const changedThere = there.updatedAt !== record?.updatedAt;
         if (here.updatedAt === there.updatedAt) {
-          if (changedHere || record?.folder !== there.folder) await putSyncRecord({ key, folder: there.folder, updatedAt: here.updatedAt });
+          // Same version, but its file deleted by hand in the base: written again from here.
+          if (!(await intact(there.folder))) await push(here, there.folder, true, true);
+          else if (changedHere || record?.folder !== there.folder) await putSyncRecord({ key, folder: there.folder, updatedAt: here.updatedAt });
         } else if (changedHere && changedThere) await reconcile(here, there);
         else if (changedHere) await push(here, there.folder, false);
         else await pull(key, there);
       } else if (here) {
-        // Synced before and gone from the base: deleted in another browser, unless changed here since.
-        if (record && here.updatedAt === record.updatedAt) {
+        // Synced before and gone from the base. Deleted in another browser, which noted it there:
+        // deleted here too, unless changed here since. Otherwise its folder was deleted by hand
+        // in the base, or lost: this browser's copy goes back.
+        if (record && here.updatedAt === record.updatedAt && graves.names.has(graveName(key))) {
           await deleteArchive(key);
           await deleteSyncRecords([key]);
           report.deletedHere!++;
-        } else await push(here, record?.folder, Boolean(record));
+        } else await push(here, record?.folder, Boolean(record), Boolean(record) && here.updatedAt === record!.updatedAt);
       } else if (there) await pull(key, there);
       else if (record) await deleteSyncRecords([key]);
     } catch (error) {
@@ -145,8 +195,42 @@ export async function syncCentral(host: HostConnection, keys?: string[]): Promis
       report.failures.push(title + " — " + (error instanceof Error ? error.message : String(error)));
     }
   }
-  report.done = report.failures.length === 0;
-  return report;
+}
+
+/**
+ * In a folder kept in step by Google Drive, OneDrive or Dropbox, two computers writing the
+ * same conversation at once leave a copy beside it (« conversation (1).json »). Each copy is
+ * merged into this browser's version, which the pass then writes back; the copy goes.
+ */
+async function absorbCopies(list: () => Promise<string[]>, root: FolderHandle, report: SyncReport): Promise<void> {
+  for (const path of await list()) {
+    const [folder = "", name = ""] = path.split("/");
+    try {
+      const dir = await root.getDirectoryHandle(folder);
+      const copy = JSON.parse(await (await (await dir.getFileHandle(name)).getFile()).text()) as StoredArchive;
+      checkArchive(copy);
+      let mine = await readArchive(copy.key);
+      if (!mine) {
+        // Not here yet: the folder's own version first, the copy merged into it.
+        const main = await readJson(dir).catch(() => undefined);
+        if (main?.key === copy.key) {
+          checkArchive(main);
+          await restoreArchive(dir, main);
+          mine = await readArchive(copy.key);
+        }
+      }
+      if (!mine) await restoreArchive(dir, copy);
+      else if (!(await mergeVersions(copy.key, mine, copy, dir))) {
+        // Nothing in common: kept aside, as the pass keeps two versions it cannot align.
+        const conflicts = await dir.getDirectoryHandle("conflicts", { create: true });
+        await writeFile(conflicts, copy.updatedAt.replace(/[:.]/g, "-") + ".json", exportJson(copy));
+      }
+      await dir.removeEntry(name);
+      report.pulled!++;
+    } catch (error) {
+      report.failures.push(path + " — " + (error instanceof Error ? error.message : String(error)));
+    }
+  }
 }
 
 /**
@@ -210,4 +294,45 @@ async function mergeVersions(key: string, mine: StoredArchive, theirs: StoredArc
 
 function revisionKey(revision: MessageRevision): string {
   return revision.messageId + "\n" + revision.replacedAt + "\n" + revision.text;
+}
+
+/**
+ * The conversations deleted from the base by a browser, one small file each in this folder:
+ * a folder missing from the base without one was deleted by hand, and is sent back. Lost, a
+ * note only lets a deleted conversation come back: never the other way round.
+ */
+export const GRAVES = "suppressions";
+
+interface Graves {
+  names: Set<string>;
+}
+
+async function readGraves(root: FolderHandle): Promise<Graves> {
+  const names = new Set<string>();
+  const dir = await root.getDirectoryHandle(GRAVES).catch(() => undefined);
+  if (dir) for await (const entry of dir.values()) if (entry.kind === "file") names.add(entry.name);
+  return { names };
+}
+
+/**
+ * A file name for a conversation's key: keys hold characters some systems refuse in names
+ * (« : »), and Windows ignores case, so the key's bytes in hexadecimal.
+ */
+function graveName(key: string): string {
+  return [...new TextEncoder().encode(key)].map(byte => byte.toString(16).padStart(2, "0")).join("") + ".json";
+}
+
+async function bury(root: FolderHandle, key: string, graves: Graves): Promise<void> {
+  const name = graveName(key);
+  if (graves.names.has(name)) return;
+  const dir = await root.getDirectoryHandle(GRAVES, { create: true });
+  await writeFile(dir, name, JSON.stringify({ key, deletedAt: new Date().toISOString() }));
+  graves.names.add(name);
+}
+
+async function unbury(root: FolderHandle, key: string, graves: Graves): Promise<void> {
+  const name = graveName(key);
+  const dir = await root.getDirectoryHandle(GRAVES).catch(() => undefined);
+  await dir?.removeEntry(name).catch(() => undefined);
+  graves.names.delete(name);
 }
