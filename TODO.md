@@ -21,8 +21,8 @@ Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, s
 
 ## Archives
 
-- [x] **Format IA d'un dossier ou d'un tag entier.** « Format IA » dans l’en-tête du dossier (ou sur la ligne du tag) : ses conversations en un seul texte, à copier, enregistrer ou donner à une nouvelle conversation.
-- [ ] **Reprendre une conversation archivée sur un autre site.** On ouvrirait une nouvelle conversation (par exemple sur Claude) avec l'archive (par exemple ChatGPT) en Format IA comme premier message, pour continuer ailleurs avec tout le contexte. Possible depuis un dossier : chercher la conversation, « Format IA », « Nouvelle conversation ». Reste un bouton direct dans le lecteur.
+- [x] **Format IA d'un dossier ou d'un tag entier.** « Format IA » dans l’en-tête du dossier, sur la ligne du tag, ou au-dessus de la liste pour toutes : ses conversations en un seul texte, à copier, enregistrer ou donner à une nouvelle conversation.
+- [ ] **Reprendre une conversation archivée sur un autre site.** On ouvrirait une nouvelle conversation (par exemple sur Claude) avec l'archive (par exemple ChatGPT) en Format IA comme premier message, pour continuer ailleurs avec tout le contexte. Possible depuis la liste : chercher la conversation, « Format IA », « Nouvelle conversation ». Reste un bouton direct dans le lecteur.
 
 ## Nouvelles sources
 

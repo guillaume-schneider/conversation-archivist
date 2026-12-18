@@ -121,6 +121,7 @@ test("« Format IA », with the folder's exports, gathers its conversations; « 
   await until(() => doc.querySelectorAll(".archive").length === 2 && !formatAi.hidden, "in the folder's heading");
   assert.equal(formatAi.textContent, "Format IA");
   assert.equal(doc.getElementById("tag-ai").hidden, true, "once only");
+  assert.equal(doc.getElementById("all-ai").hidden, true);
   assert.equal(gather.hidden, true, "no folio of conversations");
 
   // The conversations shown: both, then only what the search finds.
@@ -186,7 +187,12 @@ test("a folio of one label is named after it", async t => {
   assert.equal(dialog.querySelector(".gather-name input").value, "Contrainte");
   assert.equal(dialog.querySelectorAll(".gather-items input").length, 1);
   assert.equal(doc.getElementById("folder-head").hidden, true);
-  assert.equal(doc.getElementById("tag-ai").hidden, true, "all archives: no « Format IA »");
+  assert.equal(doc.getElementById("tag-ai").hidden, true);
+  assert.equal(doc.getElementById("all-ai").hidden, false, "all archives: over the list");
+  doc.getElementById("gather-dialog").querySelector(".gather-actions button").click();
+  doc.getElementById("all-ai").click();
+  await until(() => dialog.open && dialog.querySelector("h2").textContent === "Format IA · Toutes les archives", "all the conversations");
+  assert.match(dialog.querySelector(".gather-preview").textContent, /^---\narchives: "Toutes les archives"\nconversations: 1\n/);
 });
 
 test("on a tag's line, « Format IA » gathers the tagged conversations", async t => {

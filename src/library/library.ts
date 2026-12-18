@@ -735,7 +735,8 @@ async function renderList(): Promise<void> {
   list.hidden = view === "brins";
   byId("brin-list").hidden = view !== "brins";
   byId("label-filter").hidden = byId("brins-empty").hidden = true;
-  // « Format IA » sits with the exports: in the folder's heading, or on the tag's line without one.
+  // « Format IA » sits with the exports: in the folder's heading, on the tag's line without one,
+  // over the list for all the conversations.
   shownSummaries = archives;
   shownBrins = [];
   showGather();
@@ -767,12 +768,14 @@ let shownSummaries: ArchiveSummary[] = [];
 let shownBrins: BrinRow[] = [];
 const gather = byId("gather") as HTMLButtonElement;
 
-const aiButtons = [byId("folder-ai"), byId("tag-ai")] as HTMLButtonElement[];
+const aiButtons = [byId("folder-ai"), byId("tag-ai"), byId("all-ai")] as HTMLButtonElement[];
 
 function showGather(): void {
   gather.hidden = shownView() !== "brins" || shownBrins.length === 0;
   byId("folder-ai").hidden = shownSummaries.length === 0;
   byId("tag-ai").hidden = shownSummaries.length === 0 || !shownTag() || !!shownFolder();
+  // All the conversations: with the buttons over the list, which act on them all too.
+  byId("all-ai").hidden = shownSummaries.length === 0 || !!shownTag() || !!shownFolder();
 }
 
 /** What the list shows, in words: « Projet X », #tag, … */
