@@ -14,7 +14,7 @@ Les dossiers de copie gardent l’ancien nom, « Conversation Archivist », pour
 
 ![Logo sur fond clair](identite/logo-clair.png)
 
-Trois feuilles de couleurs différentes représentent des fragments venus de sources différentes. Un fil crème les traverse : c’est la continuité et le lien vers la source. Le symbole évoque les deux sens de « brin », la feuille et le fil. Il a été produit par un générateur d’images, à partir d’une description de la vision sans image suggérée.
+Trois feuilles de couleurs différentes représentent des brins venus de sources différentes. Un fil crème les traverse : c’est la continuité et le lien vers la source. Le symbole évoque les deux sens de « brin », la feuille et le fil. Il a été produit par un générateur d’images, à partir d’une description de la vision sans image suggérée.
 
 | Fichier | Usage |
 |---|---|
