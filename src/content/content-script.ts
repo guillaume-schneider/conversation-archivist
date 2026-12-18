@@ -10,6 +10,7 @@ import { conversationKey } from "../library/conversation-key";
 import { fingerprint } from "../library/fingerprint";
 import { isStableId, mergeArchive } from "../library/merge";
 import type { PreparationResult } from "../adapters/types";
+import { relayDiagnose } from "./diagnose";
 import { relayChooseModel, relayChoosePower, relayModels, relaySend, relayState } from "./relay";
 import {
   SCHEMA_VERSION,
@@ -42,7 +43,8 @@ type RequestMessage =
   | { type: "ARCHIVIST_RELAY_STATE" }
   | { type: "ARCHIVIST_RELAY_MODELS" }
   | { type: "ARCHIVIST_RELAY_MODEL"; label: string }
-  | { type: "ARCHIVIST_RELAY_POWER"; label: string; index: number };
+  | { type: "ARCHIVIST_RELAY_POWER"; label: string; index: number }
+  | { type: "ARCHIVIST_RELAY_DIAGNOSE" };
 
 const isolatedWindow = window as Window & { archivistListenerInstalled?: boolean };
 if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
@@ -58,6 +60,11 @@ if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
 
 async function handleMessage(message: RequestMessage) {
   if (message.type === "ARCHIVIST_ANALYZE") return analyze();
+  if (message.type === "ARCHIVIST_RELAY_DIAGNOSE") {
+    const adapter = getAdapter();
+    if (!adapter) throw new Error("Page non prise en charge.");
+    return { report: await relayDiagnose(adapter.provider) };
+  }
   if (message.type === "ARCHIVIST_RELAY_MODELS" || message.type === "ARCHIVIST_RELAY_MODEL" || message.type === "ARCHIVIST_RELAY_POWER") {
     const adapter = getAdapter();
     if (!adapter) throw new Error("Page non prise en charge.");

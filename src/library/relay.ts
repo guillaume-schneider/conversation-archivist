@@ -134,6 +134,30 @@ export class RelaySession extends RefreshSession {
     });
   }
 
+  /**
+   * « Diagnostiquer le site »: what the extension finds in the site's page, as text. Opens the
+   * window if need be, and goes on even if the page never gets ready: that is when it is wanted.
+   */
+  async diagnose(progress: (step: RelayProgress) => void = () => {}): Promise<string> {
+    return this.exclusive(async () => {
+      let tabId = this.tabId !== undefined && await chrome.tabs.get(this.tabId).catch(() => undefined) ? this.tabId : undefined;
+      if (tabId === undefined) {
+        progress({ phase: "opening" });
+        tabId = await this.open(this.archive.url);
+      }
+      // Its content script answers once the page has loaded; the composer is waited for a while.
+      const deadline = Date.now() + 20_000;
+      while (Date.now() < deadline && !this.stopped) {
+        const state = await this.send<RelayState>(tabId, { type: "ARCHIVIST_RELAY_STATE" }).catch(() => undefined);
+        if (state?.ready) break;
+        await pause(700);
+      }
+      if (this.stopped) throw new Error("arrêté");
+      const { report } = await this.send<{ report: string }>(tabId, { type: "ARCHIVIST_RELAY_DIAGNOSE" });
+      return report;
+    });
+  }
+
   /** One thing at a time in the site's page: a message, or its model menu. */
   private async exclusive<T>(task: () => Promise<T>): Promise<T> {
     if (this.busy) throw new Error("un message est en cours");

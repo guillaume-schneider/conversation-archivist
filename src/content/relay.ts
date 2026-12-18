@@ -215,7 +215,7 @@ export function currentModel(provider: Provider): string | undefined {
 }
 
 /** An element's words, spaced as they show: icon ligatures and screen-reader text left out. */
-function visibleText(element: Element): string {
+export function visibleText(element: Element): string {
   const words: string[] = [];
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -345,7 +345,7 @@ function describe(read: MenuRead, menu: HTMLElement): string {
 }
 
 /** The buttons that may open the model menu, in the order of the site's selectors. */
-function pickers(provider: Provider): HTMLElement[] | undefined {
+export function pickers(provider: Provider): HTMLElement[] | undefined {
   const found: HTMLElement[] = [];
   for (const selector of relayControls(provider).model) {
     try {
@@ -371,7 +371,7 @@ interface MenuRead {
   power?: PowerControl;
 }
 
-function readMenu(menu: Element): MenuRead {
+export function readMenu(menu: Element): MenuRead {
   const radios = Array.from(menu.querySelectorAll<HTMLElement>("[role='menuitemradio'], [role='option']"));
   const levels = radios.filter(item => POWER.test(groupName(item)));
   // Not a level, nor the entry holding a slider (ChatGPT's « Power »).
@@ -439,7 +439,7 @@ function sliderName(menu: Element, slider: Element): string | undefined {
 }
 
 /** Opens a submenu, or unfolds it in place: hovered, then by keyboard, then pressed. Its entries. */
-async function openSubmenu(menu: Element, trigger: HTMLElement): Promise<{ items: HTMLElement[] }> {
+export async function openSubmenu(menu: Element, trigger: HTMLElement): Promise<{ items: HTMLElement[] }> {
   const menus = new Set(document.querySelectorAll(MENU));
   const items = new Set(menu.querySelectorAll(MENU_ITEM));
   const found = () => {
@@ -459,11 +459,11 @@ async function openSubmenu(menu: Element, trigger: HTMLElement): Promise<{ items
   return { items: [] };
 }
 
-const MENU = "[role='menu'], [role='listbox']";
-const MENU_ITEM = "[role='menuitemradio'], [role='menuitem'], [role='option']";
+export const MENU = "[role='menu'], [role='listbox']";
+export const MENU_ITEM = "[role='menuitemradio'], [role='menuitem'], [role='option']";
 
 /** Opens the model menu as a pointer would (some menus ignore a bare click), or by keyboard. */
-async function openModelMenu(picker: HTMLElement): Promise<HTMLElement | undefined> {
+export async function openModelMenu(picker: HTMLElement): Promise<HTMLElement | undefined> {
   const before = new Set(document.querySelectorAll(MENU));
   const opened = () => Array.from(document.querySelectorAll<HTMLElement>(MENU)).reverse()
     .find(menu => !before.has(menu) || menu.getAttribute("data-state") === "open") ?? null;
@@ -498,7 +498,7 @@ function menuItems(menu: Element): HTMLElement[] {
 }
 
 /** An entry that opens another menu (« Older models ») or unfolds one (« Niveau de réflexion »). */
-function isSubmenu(item: Element): boolean {
+export function isSubmenu(item: Element): boolean {
   const popup = item.getAttribute("aria-haspopup");
   return Boolean(popup && popup !== "false") || item.hasAttribute("aria-expanded") || item.classList.contains("expandable");
 }
@@ -513,7 +513,7 @@ function model(item: HTMLElement): RelayModel {
 }
 
 /** An entry's name: its title, else its first line, without the description under it. */
-function itemLabel(item: HTMLElement): string {
+export function itemLabel(item: HTMLElement): string {
   // Its title, or the innermost of its truncated lines: Claude's « Medium » without its « Recommended » badge.
   const named = item.querySelector(NAME) ?? Array.from(item.querySelectorAll(".truncate")).find(each => !each.querySelector(".truncate"));
   if (named) return clean(visibleText(named));
@@ -521,7 +521,7 @@ function itemLabel(item: HTMLElement): string {
   return clean(lines[0] ?? visibleText(item));
 }
 
-function isChecked(item: Element): boolean {
+export function isChecked(item: Element): boolean {
   return item.getAttribute("aria-checked") === "true" || item.getAttribute("aria-selected") === "true" || item.getAttribute("data-state") === "checked";
 }
 
@@ -556,7 +556,7 @@ function isOpen(menu: Element): boolean {
 }
 
 /** Closes the menus still open, submenus first, one Escape at a time. */
-async function closeMenus(): Promise<void> {
+export async function closeMenus(): Promise<void> {
   for (let tries = 0; tries < 3; tries++) {
     const open = Array.from(document.querySelectorAll(MENU)).filter(isOpen);
     const last = open[open.length - 1];

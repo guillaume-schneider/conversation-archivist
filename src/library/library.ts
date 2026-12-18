@@ -1455,6 +1455,7 @@ function showRelayState(text: string, { busy = false, failed = false } = {}): vo
   relayForm.querySelector<HTMLButtonElement>("#relay-model")!.disabled = busy;
   relayForm.querySelector<HTMLElement>("#relay-stop")!.hidden = !busy;
   relayForm.querySelector<HTMLElement>("#relay-show")!.hidden = !failed;
+  relayForm.querySelector<HTMLElement>("#relay-diagnose")!.hidden = !failed;
   showRelayLabel();
 }
 
@@ -1627,7 +1628,7 @@ async function openModels(): Promise<void> {
       showRelayState(relayForm.dataset.hint ?? "");
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      menu.replaceChildren(modelNote("Modèles illisibles : " + reason + "."));
+      menu.replaceChildren(modelNote("Modèles illisibles : " + reason + "."), diagnoseEntry());
       showRelayState("Modèles illisibles : " + reason.replace(/\.$/, "") + ".", { failed: true });
       return;
     }
@@ -1636,7 +1637,7 @@ async function openModels(): Promise<void> {
   const { models, current, power } = modelCache!;
   const seen = modelCache!.seen?.length ? [modelNote("Aucun modèle dans les menus du site. Boutons essayés :\n" + modelCache!.seen.join("\n"), "note seen")] : [];
   if (!models.length && !power) {
-    menu.replaceChildren(modelNote("Aucun modèle trouvé dans le menu du site."), ...seen);
+    menu.replaceChildren(modelNote("Aucun modèle trouvé dans le menu du site."), ...seen, diagnoseEntry());
     return;
   }
   menu.replaceChildren(
@@ -1644,9 +1645,43 @@ async function openModels(): Promise<void> {
     ...models.map(model => choiceButton(model, model.label === current, () => void chooseModel(session, model.label))),
     ...(power ? [modelNote("Puissance", "group-title"),
       ...power.levels.map((level, index) => choiceButton(level, level.label === power.current, () => void choosePower(session, level.label, index), "power"))] : []),
-    ...seen
+    ...seen,
+    diagnoseEntry()
   );
   menu.querySelector<HTMLElement>('[aria-checked="true"], button')?.focus();
+}
+
+/** The model menu's last entry: what to do when the site no longer shows what it used to. */
+function diagnoseEntry(): HTMLElement {
+  const entry = document.createElement("button");
+  entry.type = "button";
+  entry.dataset.kind = "diagnose";
+  entry.className = "diagnose";
+  entry.textContent = "Diagnostiquer le site…";
+  entry.title = relayForm.querySelector<HTMLElement>("#relay-diagnose")!.title;
+  entry.addEventListener("click", () => void diagnoseSite());
+  return entry;
+}
+
+/** Notes what the extension finds on the site's page, into a file in the downloads (and the clipboard). */
+async function diagnoseSite(): Promise<void> {
+  const session = relay;
+  if (!session) return;
+  closeModels();
+  showRelayState("Diagnostic du site…", { busy: true });
+  try {
+    const report = await session.diagnose(step => {
+      if (step.phase === "opening") showRelayState("Ouverture de la conversation pour le diagnostic…", { busy: true });
+    });
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    save("diagnostic-" + session.archive.provider + "-" + stamp + ".txt", "text/plain;charset=utf-8", report);
+    const copied = await navigator.clipboard?.writeText(report).then(() => true, () => false) ?? false;
+    if (relay === session) showRelayState("Diagnostic enregistré dans vos téléchargements" + (copied ? ", et copié" : "") + ".");
+  } catch (error) {
+    if (relay === session) {
+      showRelayState("Diagnostic impossible : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
+    }
+  }
 }
 
 async function chooseModel(session: RelaySession, label: string): Promise<void> {
@@ -1726,6 +1761,7 @@ byId("new-conversation").addEventListener("click", () => {
 byId("relay-stop").addEventListener("click", () => relay?.stop());
 byId("relay-open").addEventListener("click", () => expandRelay(true, { focus: true }));
 byId("relay-close").addEventListener("click", () => expandRelay(false, { focus: true }));
+byId("relay-diagnose").addEventListener("click", () => void diagnoseSite());
 byId("relay-show").addEventListener("click", () => {
   void relay?.show().then(shown => {
     if (!shown) showRelayState("La fenêtre est fermée : le prochain envoi la rouvrira.");

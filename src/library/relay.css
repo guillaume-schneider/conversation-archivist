@@ -30,6 +30,7 @@
 #relay-models button:hover, #relay-models button:focus-visible { background: var(--hover); outline: none; }
 #relay-models .note { padding: 7px 10px; font-size: 13px; color: var(--text-muted); }
 #relay-models .seen { white-space: pre-wrap; font-size: 12px; user-select: text; }
+#relay-models .diagnose { margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0 0 8px 8px; font-size: 13px; color: var(--text-muted); }
 #relay-models .group-title { padding: 8px 10px 2px; font-size: 12px; font-weight: 650; letter-spacing: .02em; color: var(--text-muted); }
 #relay-models .group-title ~ .group-title { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 10px; }
 
@@ -39,8 +40,8 @@
 #relay-status.failed { color: var(--danger); }
 #relay.busy #relay-status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: 1px; animation: relay-pulse 1s ease-in-out infinite alternate; }
 @keyframes relay-pulse { from { opacity: .25; } to { opacity: 1; } }
-#relay-stop, #relay-show, #relay-close { padding: 3px 10px; font: inherit; font-size: 13px; color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
-#relay-stop:hover, #relay-show:hover, #relay-close:hover { color: var(--text); background: var(--hover); }
+#relay-stop, #relay-show, #relay-diagnose, #relay-close { padding: 3px 10px; font: inherit; font-size: 13px; color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+#relay-stop:hover, #relay-show:hover, #relay-diagnose:hover, #relay-close:hover { color: var(--text); background: var(--hover); }
 
 /* Folded: only a button at the end of the column, which says how a reply is going. */
 #relay.collapsed { width: max-content; max-width: 100%; margin-left: auto; }

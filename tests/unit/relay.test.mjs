@@ -95,7 +95,7 @@ function actLikeClaude(window, reply) {
       const box = message.querySelector(".reply-text");
       if (!box.firstElementChild) box.innerHTML = `<div class="_46504"><div class="prose _4650z"><div class="_blocks_sx7fr standard-markdown"><p></p></div></div></div>`;
       box.querySelector(".standard-markdown p").textContent = words.slice(0, shown).join(" ");
-      if (shown < words.length) window.setTimeout(step, 300);
+      if (shown < words.length) window.setTimeout(step, 500); // slow enough to be seen word by word on a busy machine
       else message.setAttribute("data-is-streaming", "false");
     };
     window.setTimeout(step, 300);
@@ -153,7 +153,7 @@ function actLike(window, { composer, send, feed, ask, write, sending, sent, star
     const step = () => {
       shown++;
       write(answer, words.slice(0, shown).join(" "));
-      if (shown < words.length) window.setTimeout(step, 300);
+      if (shown < words.length) window.setTimeout(step, 500); // slow enough to be seen word by word on a busy machine
       else sending(button, false);
     };
     window.setTimeout(step, 300);
@@ -457,6 +457,10 @@ function setUp(t, { turns, reply, address = "", title = "", site = "claude" }) {
     };
     const schedule = page.setTimeout.bind(page);
     page.setTimeout = (fn, delay) => schedule(fn, (delay ?? 0) / 20);
+    // Files saved to the downloads.
+    page.saved = [];
+    page.URL.createObjectURL = blob => { page.saved.push(blob); return "blob:archivist/" + page.saved.length; };
+    page.URL.revokeObjectURL = () => {};
     page.eval(bundles["library/library"]);
     return page;
   };
@@ -564,6 +568,22 @@ for (const site of Object.keys(sites)) test("« Répondre » sends a message int
   assert.equal(siteWindow.power(), levels.at(-1), "set on the site");
   assert.equal(siteWindow.document.querySelector("[role='menu']"), null, "and its menu closed");
   assert.equal(chip.textContent, models[1] + " · " + levels.at(-1) + " ▾");
+
+  // « Diagnostiquer le site… »: what the extension finds there, into a file, without the conversation's words.
+  chip.click();
+  await until(() => modelMenu.querySelector(".diagnose"), "diagnose offered");
+  modelMenu.querySelector(".diagnose").click();
+  await until(() => /^Diagnostic enregistré/.test(status()), () => "diagnosed: " + status());
+  const report = await page.saved.at(-1).text();
+  assert.match(report, new RegExp("Diagnostic Conversation Archivist — " + site));
+  assert.match(report, /== Commandes/);
+  assert.match(report, /ouverte par l’extension/);
+  for (const name of models) assert.ok(report.includes(name), "the menu's models: " + name);
+  assert.match(report, new RegExp("Lu par l’extension : modèles \\[[^\\]]*" + models[1].replace(/[.]/g, "\\.")));
+  for (const words of ["Bonjour", "Salut, que puis-je faire ?"]) assert.ok(!report.includes(words), "no words of the conversation: " + words);
+  assert.equal(siteWindow.document.querySelector("[role='menu']"), null, "the site's menus closed again");
+  assert.equal(siteWindow.model(), models[1], "nothing chosen");
+  assert.equal(siteWindow.power(), levels.at(-1));
 
   // Sent: the question joins the thread at once, and the reply grows under it as the site writes it.
   const replies = [];
