@@ -1,32 +1,52 @@
 /*
  * « Répondre », inside the reader's shadow root (its page's styles do not reach there): the
- * field at the end of the conversation's column, and the turn under way written into the
- * thread like the archived ones.
+ * composer at the end of the conversation's column, the turn under way written into the
+ * thread like the archived ones, and the page where a new conversation starts.
  */
-#relay { position: sticky; bottom: 14px; z-index: 5; display: grid; gap: 8px; margin: 32px 0 0; padding: 12px 14px 10px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 16px; box-shadow: 0 8px 28px color-mix(in oklch, var(--text) 14%, transparent); }
+#relay { position: sticky; bottom: 14px; z-index: 5; display: grid; gap: 6px; margin: 32px 0 0; }
 #relay[hidden] { display: none; }
 
-/* Folded: only a button at the end of the column, which says how a reply is going. */
-#relay.collapsed { width: max-content; max-width: 100%; margin-left: auto; padding: 0; background: none; border: 0; box-shadow: none; }
-#relay.collapsed .relay-row, #relay.collapsed .relay-foot { display: none; }
-#relay:not(.collapsed) #relay-open { display: none; }
-#relay-open { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; font: inherit; font-size: 14px; font-weight: 650; color: white; background: var(--accent-solid); border: 0; border-radius: 20px; box-shadow: 0 6px 20px color-mix(in oklch, var(--text) 16%, transparent); cursor: pointer; }
-#relay-open:hover { background: var(--accent-solid-hover); }
-#relay-open::before { content: ""; width: 16px; height: 16px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'/%3E%3C/svg%3E") center / contain no-repeat; }
-#relay.busy #relay-open::before { width: 8px; height: 8px; mask: none; border-radius: 50%; animation: relay-pulse 1s ease-in-out infinite alternate; }
-.relay-row { display: flex; gap: 10px; align-items: flex-end; }
-#relay-text { flex: 1; min-width: 0; min-height: 46px; max-height: 40dvh; resize: none; padding: 11px 12px; font: inherit; line-height: 1.5; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; field-sizing: content; }
-#relay-text:focus { outline: 2px solid var(--accent-line); outline-offset: 1px; }
-#relay-send { padding: 11px 18px; font: inherit; font-weight: 650; color: white; background: var(--accent-solid); border: 0; border-radius: 10px; cursor: pointer; }
+/* The composer: the text above, its tools below, in one card. */
+.relay-box { display: grid; gap: 6px; padding: 10px 10px 8px 14px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 18px; box-shadow: 0 8px 28px color-mix(in oklch, var(--text) 12%, transparent); }
+.relay-box:focus-within { border-color: var(--accent-line); }
+#relay-text { min-height: 28px; max-height: 40dvh; resize: none; padding: 6px 0 2px; font: inherit; line-height: 1.5; color: inherit; background: none; border: 0; outline: none; field-sizing: content; }
+.relay-tools { display: flex; align-items: center; gap: 8px; }
+#relay-send { margin-left: auto; padding: 8px 16px; font: inherit; font-size: 14px; font-weight: 650; color: white; background: var(--accent-solid); border: 0; border-radius: 12px; cursor: pointer; }
 #relay-send:hover:not(:disabled) { background: var(--accent-solid-hover); }
 #relay-send:disabled { opacity: .55; cursor: default; }
-.relay-foot { display: flex; align-items: center; gap: 10px; min-height: 22px; }
+
+/* The model: a chip that opens the site's list, read from its own menu. */
+.relay-model-wrap { position: relative; min-width: 0; }
+#relay-model { max-width: 100%; overflow: hidden; padding: 5px 10px; font: inherit; font-size: 13px; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; background: none; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+#relay-model:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+#relay-model:disabled { opacity: .55; cursor: default; }
+#relay-models { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 10; display: grid; min-width: 220px; max-width: min(360px, 80vw); max-height: 50dvh; overflow: auto; padding: 6px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 12px 32px color-mix(in oklch, var(--text) 18%, transparent); }
+#relay-models[hidden] { display: none; }
+#relay-models button { display: flex; align-items: center; gap: 8px; padding: 7px 10px; font: inherit; font-size: 14px; color: var(--text); text-align: left; background: none; border: 0; border-radius: 8px; cursor: pointer; }
+#relay-models button { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 8px; }
+#relay-models button::before { content: ""; grid-row: span 2; text-align: center; color: var(--accent); }
+#relay-models .model-detail { grid-column: 2; font-size: 12px; color: var(--text-muted); }
+#relay-models button[aria-checked="true"]::before { content: "✓"; }
+#relay-models button:hover, #relay-models button:focus-visible { background: var(--hover); outline: none; }
+#relay-models .note { padding: 7px 10px; font-size: 13px; color: var(--text-muted); }
+
+/* Under the card: how it goes, and what can be done about it. */
+.relay-foot { display: flex; align-items: center; gap: 10px; min-height: 22px; padding: 0 6px; }
 #relay-status { flex: 1; margin: 0; font-size: 13px; color: var(--text-muted); }
 #relay-status.failed { color: var(--danger); }
 #relay.busy #relay-status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: 1px; animation: relay-pulse 1s ease-in-out infinite alternate; }
 @keyframes relay-pulse { from { opacity: .25; } to { opacity: 1; } }
 #relay-stop, #relay-show, #relay-close { padding: 3px 10px; font: inherit; font-size: 13px; color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
 #relay-stop:hover, #relay-show:hover, #relay-close:hover { color: var(--text); background: var(--hover); }
+
+/* Folded: only a button at the end of the column, which says how a reply is going. */
+#relay.collapsed { width: max-content; max-width: 100%; margin-left: auto; }
+#relay.collapsed .relay-box, #relay.collapsed .relay-foot { display: none; }
+#relay:not(.collapsed) #relay-open { display: none; }
+#relay-open { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; font: inherit; font-size: 14px; font-weight: 650; color: white; background: var(--accent-solid); border: 0; border-radius: 20px; box-shadow: 0 6px 20px color-mix(in oklch, var(--text) 16%, transparent); cursor: pointer; }
+#relay-open:hover { background: var(--accent-solid-hover); }
+#relay-open::before { content: ""; width: 16px; height: 16px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'/%3E%3C/svg%3E") center / contain no-repeat; }
+#relay.busy #relay-open::before { width: 8px; height: 8px; mask: none; border-radius: 50%; animation: relay-pulse 1s ease-in-out infinite alternate; }
 
 /* The turn under way: the question as typed, the reply as the site writes it. */
 .message.live.user section { white-space: pre-wrap; }
@@ -35,6 +55,26 @@
 .live-state:not(:empty)::before { content: "· "; }
 .message.live.failed .live-state { color: var(--danger); }
 
-/* A new conversation: no summary yet, the column alone. */
+/*
+ * A new conversation: no summary yet; the site, the question and where it will be filed,
+ * in the middle of the page. The first message turns it into a thread like the others.
+ */
 main.composing { grid-template-columns: minmax(0, 1fr); }
-main.composing .heading p { margin: -14px 0 0; color: var(--text-muted); }
+main.composing .thread { display: flex; flex-direction: column; justify-content: center; min-height: calc(100dvh - 240px); max-width: 760px; }
+main.composing .heading { text-align: center; }
+main.composing .heading h1 { margin: 18px 0 6px; }
+main.composing .heading p { margin: 0 0 26px; color: var(--text-muted); }
+main.composing #relay { position: static; margin: 0; }
+main.composing .relay-box { padding: 14px 12px 10px 18px; border-radius: 22px; }
+main.composing #relay-text { min-height: 84px; font-size: 17px; }
+main.composing #relay-close { display: none; }
+main:not(.composing) .compose-only { display: none; }
+.sites { display: inline-flex; gap: 4px; margin: 0 auto; padding: 4px; background: var(--sunken); border: 1px solid var(--border); border-radius: 14px; }
+.sites button { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; font: inherit; font-size: 14px; color: var(--text-muted); background: none; border: 0; border-radius: 10px; cursor: pointer; }
+.sites button svg { width: 16px; height: 16px; }
+.sites button:hover { color: var(--text); }
+.sites button[aria-pressed="true"] { font-weight: 650; color: var(--text-strong); background: var(--surface); box-shadow: 0 1px 3px color-mix(in oklch, var(--text) 14%, transparent); }
+.compose-place { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 18px; margin: 16px 0 0; font-size: 14px; color: var(--text-muted); }
+.compose-place label { display: inline-flex; align-items: center; gap: 8px; }
+.compose-place select, .compose-place input { padding: 5px 9px; font: inherit; font-size: 14px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.compose-place input { width: 14ch; }

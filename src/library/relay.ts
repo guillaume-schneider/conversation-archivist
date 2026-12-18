@@ -1,4 +1,4 @@
-import type { RelaySent, RelayState } from "../content/relay";
+import type { RelayModel, RelaySent, RelayState } from "../content/relay";
 import type { ArchiveSummary } from "../shared/schema";
 import { pause, RefreshSession, type RefreshOutcome } from "./refresh";
 
@@ -20,7 +20,9 @@ export type RelayOutcome =
 
 /** Providers « Répondre » works with, and where each starts a new conversation. */
 export const newConversationUrls: Partial<Record<ArchiveSummary["provider"], string>> = {
-  claude: "https://claude.ai/new"
+  chatgpt: "https://chatgpt.com/",
+  claude: "https://claude.ai/new",
+  gemini: "https://gemini.google.com/app"
 };
 export const relayProviders = new Set(Object.keys(newConversationUrls) as ArchiveSummary["provider"][]);
 
@@ -98,6 +100,37 @@ export class RelaySession extends RefreshSession {
     } catch (error) {
       this.ready = false;
       return { status: "failed", reason: error instanceof Error ? error.message : String(error), ...(markdown ? { markdown } : {}) };
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** The models the site offers, its window opened if need be. */
+  async models(progress: (step: RelayProgress) => void = () => {}): Promise<{ current?: string; models: RelayModel[] }> {
+    return this.exclusive(async () => {
+      const tabId = await this.connect(progress);
+      if (tabId === undefined) throw new Error(this.stopped ? "arrêté" : "conversation introuvable ou connexion requise");
+      return this.send<{ current?: string; models: RelayModel[] }>(tabId, { type: "ARCHIVIST_RELAY_MODELS" });
+    });
+  }
+
+  /** Picks a model on the site; resolves to the one it then shows. */
+  async chooseModel(label: string): Promise<string | undefined> {
+    return this.exclusive(async () => {
+      const tabId = await this.connect(() => {});
+      if (tabId === undefined) throw new Error("conversation introuvable ou connexion requise");
+      const { current } = await this.send<{ current: string | null }>(tabId, { type: "ARCHIVIST_RELAY_MODEL", label });
+      return current ?? undefined;
+    });
+  }
+
+  /** One thing at a time in the site's page: a message, or its model menu. */
+  private async exclusive<T>(task: () => Promise<T>): Promise<T> {
+    if (this.busy) throw new Error("un message est en cours");
+    this.busy = true;
+    this.stopped = false;
+    try {
+      return await task();
     } finally {
       this.busy = false;
     }

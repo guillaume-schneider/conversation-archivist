@@ -22,7 +22,8 @@ import {
   type ArchiveFolder, type FolderColor
 } from "./folders";
 import { checkText, RefreshSession, refreshText } from "./refresh";
-import { RelaySession, relayProviders, type RelayProgress } from "./relay";
+import { newConversationUrls, RelaySession, relayProviders, type RelayProgress } from "./relay";
+import type { RelayModel } from "../content/relay";
 import readerStyles from "../export/reader.css?raw";
 import relayStyles from "./relay.css?raw";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
@@ -59,6 +60,10 @@ const reader = byId("reader");
 let readerUrls: string[] = [];
 /* « Répondre » in the reader: see sendRelay. */
 let relay: RelaySession | undefined;
+/** The models the site offered to the current session, read from its menu once. */
+let modelCache: { session: RelaySession; current?: string; models: RelayModel[] } | undefined;
+/** The new conversation's filing choices, on its page until the first message. */
+let composeControls: { folder: HTMLSelectElement; tag: HTMLInputElement } | undefined;
 /** « Répondre » is optional: folded to a button unless the person opened it last time. */
 const RELAY_OPEN = "archivist.relay.open";
 /** Unfolded or folded in the conversation shown (undefined: as by default). */
@@ -1266,10 +1271,14 @@ function readerRoot(): ShadowRoot {
   return content.shadowRoot ?? content.attachShadow({ mode: "open" });
 }
 
-/** The reader without an archive: a new conversation, started by its first message. */
+/**
+ * The reader without an archive: a new conversation. The site to ask, the question in the
+ * middle of the page, the model, and where to file it; the first message makes it a thread.
+ */
 async function openComposer(provider: ArchiveSummary["provider"], folder: string, tag: string): Promise<void> {
+  const draft = relayText.value;
   closeReader();
-  folders = await listFolders().catch(() => folders);
+  [folders, allArchives] = await Promise.all([listFolders().catch(() => folders), listArchives().catch(() => allArchives)]);
   byId("list-view").hidden = true;
   reader.hidden = false;
   document.title = "Nouvelle conversation · Mes archives";
@@ -1280,23 +1289,80 @@ async function openComposer(provider: ArchiveSummary["provider"], folder: string
   style.textContent = readerStyles;
   const main = document.createElement("main");
   main.className = "composing";
-  main.innerHTML = '<div class="thread"><div class="heading"><h1></h1><p></p></div></div>';
-  main.querySelector("h1")!.textContent = "Nouvelle conversation avec " + name;
-  const place = main.querySelector(".heading p")!;
+  main.innerHTML = '<div class="thread"><div class="heading"><div class="sites compose-only" role="group" aria-label="Site"></div><h1></h1><p class="compose-only"></p></div></div>';
+  const thread = main.querySelector(".thread")!;
+  const sites = main.querySelector(".sites")!;
+  for (const each of [...relayProviders].sort((x, y) => providers[x].localeCompare(providers[y]))) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.provider = each;
+    button.setAttribute("aria-pressed", String(each === provider));
+    button.innerHTML = providerIcon(each);
+    button.append(providers[each]);
+    button.addEventListener("click", () => {
+      if (each === provider || relay?.sending) return;
+      const chosen = { folder: composeControls?.folder.value ?? folder, tag: cleanTag(composeControls?.tag.value ?? tag) };
+      const params = new URLSearchParams({ new: each });
+      if (chosen.folder) params.set("folder", chosen.folder);
+      if (chosen.tag) params.set("tag", chosen.tag);
+      history.replaceState(null, "", "?" + params.toString());
+      void openComposer(each, chosen.folder, chosen.tag);
+    });
+    sites.append(button);
+  }
+  main.querySelector("h1")!.textContent = "Que voulez-vous demander à " + name + " ?";
   const root = readerRoot();
   root.replaceChildren(style, main);
   if (relay && (relay.archive.key || relay.archive.provider !== provider)) endRelay();
+  const intro = main.querySelector(".heading p")!;
   if (!relayProviders.has(provider)) {
-    place.textContent = "Ce site ne permet pas encore d’ouvrir une conversation d’ici.";
+    intro.textContent = "Ce site ne permet pas encore d’ouvrir une conversation d’ici.";
     return;
   }
-  const filed = folders.find(item => item.id === folder);
-  composePlace = { folder: filed?.id ?? "", tag: cleanTag(tag) };
-  place.textContent = "Elle s’ouvre sur le site dans une fenêtre en arrière-plan, et s’archive à chaque réponse" +
-    (filed ? ", rangée dans « " + filed.name + " »" : "") + (composePlace.tag ? ", avec le tag #" + composePlace.tag : "") + ".";
+  intro.textContent = "La conversation s’ouvre sur " + new URL(newConversationUrls[provider]!).host +
+    " dans une fenêtre en arrière-plan, et s’archive à chaque réponse.";
   relay ??= RelaySession.fresh(provider);
   mountRelay(root, "Écrire à " + name + "…", "", "Écrire à " + name, true);
+  thread.append(composePlaceRow(folder, tag));
+  relayText.value = draft;
   relayText.focus();
+}
+
+/** Where the new conversation will be filed: a folder and a tag, as the list showed them. */
+function composePlaceRow(folder: string, tag: string): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "compose-place compose-only";
+  const folderLabel = document.createElement("label");
+  folderLabel.textContent = "Ranger dans";
+  const select = document.createElement("select");
+  select.append(new Option("Sans dossier", ""), ...folders.map(item => new Option(item.name, item.id)));
+  select.value = folders.some(item => item.id === folder) ? folder : "";
+  folderLabel.append(select);
+  const tagLabel = document.createElement("label");
+  tagLabel.textContent = "Tag";
+  const input = document.createElement("input");
+  input.value = cleanTag(tag);
+  input.placeholder = "aucun";
+  input.maxLength = 40;
+  input.setAttribute("list", "compose-tags");
+  const known = document.createElement("datalist");
+  known.id = "compose-tags";
+  known.append(...knownTags().map(name => new Option(name)));
+  tagLabel.append(input, known);
+  row.append(folderLabel, tagLabel);
+  composeControls = { folder: select, tag: input };
+  return row;
+}
+
+/** The first message sent: the choices are kept, and the page becomes a thread. */
+function startThread(question: string): void {
+  composePlace = { folder: composeControls?.folder.value ?? "", tag: cleanTag(composeControls?.tag.value ?? "") };
+  composeControls = undefined;
+  const main = readerRoot().querySelector("main.composing");
+  if (!main) return;
+  main.classList.remove("composing");
+  const title = question.split("\n").find(line => line.trim())?.trim() ?? question;
+  main.querySelector(".heading h1")!.textContent = title.length > 90 ? title.slice(0, 89) + "…" : title;
 }
 
 /** Files a conversation just started from here where its list was. */
@@ -1336,6 +1402,9 @@ function mountRelay(root: ShadowRoot, placeholder: string, hint: string, label: 
   relayForm.hidden = false;
   relayText.placeholder = placeholder;
   relayForm.dataset.label = label;
+  relayForm.dataset.hint = hint;
+  showModelLabel(modelCache?.session === relay ? modelCache?.current : undefined);
+  closeModels();
   // Unfolded if asked, or as left in this conversation, or else as the person last chose.
   expandRelay(open ?? relayExpanded ?? relayOpenByDefault(), { remember: false });
   if (!relay?.sending) showRelayState(hint);
@@ -1372,6 +1441,7 @@ function endRelay(): void {
   void relay?.end();
   relay = undefined;
   relayExpanded = undefined;
+  modelCache = undefined;
   relayForm.hidden = true;
 }
 
@@ -1380,6 +1450,7 @@ function showRelayState(text: string, { busy = false, failed = false } = {}): vo
   relayStatus.classList.toggle("failed", failed);
   relayForm.classList.toggle("busy", busy);
   relayForm.querySelector<HTMLButtonElement>("#relay-send")!.disabled = busy;
+  relayForm.querySelector<HTMLButtonElement>("#relay-model")!.disabled = busy;
   relayForm.querySelector<HTMLElement>("#relay-stop")!.hidden = !busy;
   relayForm.querySelector<HTMLElement>("#relay-show")!.hidden = !failed;
   showRelayLabel();
@@ -1441,6 +1512,8 @@ async function sendRelay(): Promise<void> {
   relayExpanded ??= true; // Talking: it stays open for this conversation, whatever the default.
   const name = providers[session.archive.provider];
   const started = !session.archive.key;
+  if (started) startThread(text);
+  closeModels();
   const turn = liveTurn(readerRoot(), text, name);
   turn.answer.element.scrollIntoView?.({ block: "end" });
   relayText.value = "";
@@ -1498,6 +1571,109 @@ async function sendRelay(): Promise<void> {
   showRelayState("Échec : " + outcome.reason + ".", { failed: true });
 }
 
+/* The model: the site's own list, read from its menu, and chosen there. */
+function showModelLabel(label: string | undefined): void {
+  relayForm.querySelector(".relay-model-label")!.textContent = label ?? "Modèle du site";
+}
+
+function modelMenu(): HTMLElement {
+  return relayForm.querySelector<HTMLElement>("#relay-models")!;
+}
+
+function closeModels(): void {
+  modelMenu().hidden = true;
+  relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "false");
+}
+
+function modelNote(text: string): HTMLElement {
+  const note = document.createElement("span");
+  note.className = "note";
+  note.textContent = text;
+  return note;
+}
+
+async function openModels(): Promise<void> {
+  const session = relay;
+  const menu = modelMenu();
+  if (!session || !menu.hidden) return closeModels();
+  menu.hidden = false;
+  relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "true");
+  if (modelCache?.session !== session) {
+    menu.replaceChildren(modelNote("Lecture des modèles sur le site…"));
+    showRelayState("Lecture des modèles…", { busy: true });
+    try {
+      const { current, models } = await session.models(step => {
+        if (step.phase === "opening") showRelayState("Ouverture de la conversation…", { busy: true });
+      });
+      modelCache = { session, ...(current ? { current } : {}), models };
+      showModelLabel(current);
+      showRelayState(relayForm.dataset.hint ?? "");
+    } catch (error) {
+      menu.replaceChildren(modelNote("Modèles illisibles : " + (error instanceof Error ? error.message : String(error)) + "."));
+      showRelayState("Le site n’a pas montré ses modèles.", { failed: true });
+      return;
+    }
+  }
+  if (relay !== session || menu.hidden) return;
+  const { models, current } = modelCache!;
+  if (!models.length) {
+    menu.replaceChildren(modelNote("Aucun modèle trouvé dans le menu du site."));
+    return;
+  }
+  menu.replaceChildren(...models.map(model => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.setAttribute("role", "menuitemradio");
+    item.setAttribute("aria-checked", String(model.label === current));
+    const name = document.createElement("span");
+    name.className = "model-name";
+    name.textContent = model.label;
+    item.append(name);
+    if (model.detail) {
+      const detail = document.createElement("span");
+      detail.className = "model-detail";
+      detail.textContent = model.detail;
+      item.append(detail);
+    }
+    item.addEventListener("click", () => void chooseModel(session, model.label));
+    return item;
+  }));
+  menu.querySelector<HTMLElement>('[aria-checked="true"], button')?.focus();
+}
+
+async function chooseModel(session: RelaySession, label: string): Promise<void> {
+  closeModels();
+  if (modelCache?.session === session && modelCache.current === label) return;
+  showRelayState("Changement de modèle sur le site…", { busy: true });
+  try {
+    const current = await session.chooseModel(label) ?? label;
+    if (modelCache?.session === session) modelCache.current = current;
+    if (relay !== session) return;
+    showModelLabel(current);
+    showRelayState("Modèle : " + current + ".");
+  } catch (error) {
+    if (relay === session) showRelayState("Échec : " + (error instanceof Error ? error.message : String(error)) + ".", { failed: true });
+  }
+  relayText.focus();
+}
+
+byId("relay-model").addEventListener("click", () => void openModels());
+byId("relay-models").addEventListener("keydown", event => {
+  const items = [...modelMenu().querySelectorAll<HTMLElement>("button")];
+  const at = items.indexOf(readerRoot().activeElement as HTMLElement);
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeModels();
+    relayForm.querySelector<HTMLElement>("#relay-model")!.focus();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+  }
+});
+document.addEventListener("click", event => {
+  if (!modelMenu().hidden && !event.composedPath().includes(relayForm.querySelector(".relay-model-wrap")!)) closeModels();
+});
+
 relayForm.addEventListener("submit", event => {
   event.preventDefault();
   void sendRelay();
@@ -1512,12 +1688,47 @@ relayText.addEventListener("keydown", event => {
   event.preventDefault();
   void sendRelay();
 });
-byId("new-conversation").addEventListener("click", () => {
-  const params = new URLSearchParams({ new: "claude" });
-  if (shownFolder() && shownFolder() !== "none") params.set("folder", shownFolder());
-  if (shownTag()) params.set("tag", shownTag());
-  history.pushState(null, "", "?" + params.toString());
-  void route();
+/* « + Nouvelle conversation »: a menu of the sites, each starting one in the reader. */
+const newButton = byId("new-conversation");
+const newMenu = byId("new-menu");
+newMenu.replaceChildren(...[...relayProviders].sort((a, b) => providers[a].localeCompare(providers[b])).map(provider => {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.setAttribute("role", "menuitem");
+  item.dataset.provider = provider;
+  item.innerHTML = providerIcon(provider);
+  item.append(providers[provider]);
+  item.addEventListener("click", () => {
+    showNewMenu(false);
+    const params = new URLSearchParams({ new: provider });
+    if (shownFolder() && shownFolder() !== "none") params.set("folder", shownFolder());
+    if (shownTag()) params.set("tag", shownTag());
+    history.pushState(null, "", "?" + params.toString());
+    void route();
+  });
+  return item;
+}));
+
+function showNewMenu(open: boolean): void {
+  newMenu.hidden = !open;
+  newButton.setAttribute("aria-expanded", String(open));
+  if (open) newMenu.querySelector<HTMLElement>("button")?.focus();
+}
+
+newButton.addEventListener("click", () => showNewMenu(newMenu.hidden));
+newMenu.addEventListener("keydown", event => {
+  const items = [...newMenu.querySelectorAll<HTMLElement>("button")];
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  if (event.key === "Escape") {
+    showNewMenu(false);
+    newButton.focus();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+  }
+});
+document.addEventListener("click", event => {
+  if (!newMenu.hidden && !newMenu.contains(event.target as Node) && event.target !== newButton) showNewMenu(false);
 });
 byId("relay-stop").addEventListener("click", () => relay?.stop());
 byId("relay-open").addEventListener("click", () => expandRelay(true, { focus: true }));

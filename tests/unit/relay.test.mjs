@@ -98,10 +98,217 @@ function actLikeClaude(window, reply) {
   return pasted;
 }
 
+
+/**
+ * ChatGPT and Gemini as the extension reads their threads (see chatgpt-thread.ts and the Gemini
+ * adapter); their composers and buttons as relay.ts expects them, to be checked on the sites.
+ */
+const chatgptTurn = (key, question, reply, state = "complete") => `<div data-turn-key="${key}"><div data-talvt-turn-state="${state}" class="group flex flex-col">
+  <div><h4 class="sr-only">You said:</h4><div data-chatgpt-search-unit-key="${key}:0:user" data-chatgpt-search-message-ids="${key}-u">
+    <div data-user-message-bubble="true"><div class="text-size-chat whitespace-pre-wrap"></div><span class="contents"><button class="no-drag"></button></span></div></div></div>
+  <div><span data-chatgpt-agent-turn-start></span><div data-chatgpt-search-unit-key="${key}:2:assistant" data-chatgpt-search-message-ids="${key}-a">
+    <h4 class="sr-only">ChatGPT said:</h4><div><div data-markdown-text-style="assistant-message">${reply ? `<p>${reply}</p>` : ""}</div></div></div></div>
+</div></div>`;
+const chatgptPage = turns => `<!doctype html><title>Test</title><main><div data-app-action-timeline-scroll role="region"></div>
+  <form><button aria-label="Switch mode, current mode: ChatGPT" aria-haspopup="menu" data-state="closed"><span class="sr-only">ChatGPT</span></button>
+    <button aria-label="Select ChatGPT model" aria-haspopup="menu" data-state="closed"><span class="min-w-0 truncate"><span class="text-default"></span><span class="text-secondary">High</span></span></button>
+    <div id="prompt-textarea" class="ProseMirror" contenteditable="true"></div>
+    <button id="composer-submit-button" data-testid="send-button" aria-label="Send prompt" disabled>↑</button></form></main>`;
+const geminiTurn = (n, question, reply) => `<div class="conversation-container" id="c${n}"><user-query><p class="query-text"></p></user-query>
+  <model-response><message-content>${reply}</message-content></model-response></div>`;
+const geminiPage = () => `<!doctype html><title>Test</title><infinite-scroller class="chat-history"></infinite-scroller>
+  <div class="pill-ui-logo-container"><gem-button class="gds-mode-switch-button logo-pill-btn"><button aria-disabled="false"><span class="mdc-button__label">
+    <div data-test-id="logo-pill-label-container"><div class="logo-pill-text"><span class="picker-primary-text">Gemini</span><span class="picker-secondary-text"></span></div>
+    <gem-icon><mat-icon role="img">keyboard_arrow_down</mat-icon></gem-icon></div></span></button></gem-button></div>
+  <input-area-v2><rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" aria-label="Enter a prompt here"></div></rich-textarea>
+    <button class="send-button" aria-label="Send message" aria-disabled="true">↑</button></input-area-v2>`;
+
+/** A site that takes the pasted text, sends it, and writes a reply word by word. */
+function actLike(window, { composer, send, feed, ask, write, sending, sent, start, chat }, reply) {
+  const doc = window.document;
+  const field = doc.querySelector(composer);
+  const button = doc.querySelector(send);
+  const pasted = [];
+  field.addEventListener("paste", event => {
+    event.preventDefault();
+    const text = event.clipboardData.getData("text/plain");
+    pasted.push(text);
+    field.textContent = text;
+    button.disabled = false;
+    button.removeAttribute("aria-disabled");
+  });
+  button.addEventListener("click", () => {
+    if (button.disabled || sending(button, true) === "stop") return;
+    if (window.location.pathname === start) window.history.pushState(null, "", chat);
+    const answer = ask(doc.querySelector(feed), field.textContent);
+    field.textContent = "";
+    const words = reply.split(" ");
+    let shown = 0;
+    const step = () => {
+      shown++;
+      write(answer, words.slice(0, shown).join(" "));
+      if (shown < words.length) window.setTimeout(step, 300);
+      else sending(button, false);
+    };
+    window.setTimeout(step, 300);
+  });
+  return pasted;
+}
+
+/**
+ * A site's model picker: a button showing the model, and a menu of radio items (name, then a
+ * description). Claude's opens on pointerdown; ChatGPT's toggles on pointerdown and on click, so a
+ * full press would close it again; Gemini's (December 2026) is a gem-menu where every item says
+ * aria-haspopup="false", with an Ultra offer and a « Niveau de réflexion » submenu among them.
+ */
+function addModelPicker(window, { picker, models, details = [], style = "radix" }) {
+  const doc = window.document;
+  const button = doc.querySelector(picker);
+  let current = models[0];
+  const show = () => {
+    const at = models.indexOf(current);
+    if (style === "gemini") {
+      button.setAttribute("aria-label", "Ouvrir le sélecteur de mode, actuellement Gemini " + details[at]);
+      button.querySelector(".picker-secondary-text").textContent = details[at];
+    } else if (/^Model:/.test(button.getAttribute("aria-label") ?? "")) button.setAttribute("aria-label", "Model: " + current);
+    else button.querySelector(".text-default").textContent = current;
+  };
+  show();
+  const close = () => doc.querySelectorAll("[role='menu']").forEach(menu => (menu.closest(".cdk-overlay-pane") ?? menu).remove());
+  const toggle = () => {
+    if (doc.querySelector("[role='menu']")) return close();
+    const menu = doc.createElement(style === "gemini" ? "gem-menu" : "div");
+    menu.setAttribute("role", "menu");
+    menu.dataset.state = "open";
+    models.forEach((model, at) => {
+      const item = doc.createElement(style === "gemini" ? "gem-menu-item" : "div");
+      item.setAttribute("role", "menuitemradio");
+      item.setAttribute("aria-checked", String(model === current));
+      if (style === "gemini") {
+        item.setAttribute("aria-haspopup", "false");
+        item.setAttribute("data-test-id", "bard-mode-option-" + at);
+        item.innerHTML = '<gem-menu-item-content><div class="leading-container"><gem-icon><mat-icon>check</mat-icon></gem-icon></div><div class="label-container"><span class="label"></span><div class="sublabel"></div></div></gem-menu-item-content>';
+        item.querySelector(".label").textContent = model;
+        item.querySelector(".sublabel").textContent = details[at];
+      } else {
+        item.innerHTML = '<span class="title"></span><span class="description">Pour les tâches de tous les jours</span>';
+        item.querySelector(".title").textContent = model;
+      }
+      item.addEventListener("click", () => { current = model; show(); close(); });
+      menu.append(item);
+    });
+    if (style === "gemini") {
+      menu.insertAdjacentHTML("beforeend", `<gem-menu-item role="menuitemradio" data-test-id="bard-mode-option-upsell_MODE_CATEGORY_ULTRA" aria-haspopup="false" aria-checked="false">
+          <div class="label-container"><span class="label">Code et tâches complexes</span><div class="sublabel">4 Carbon</div></div></gem-menu-item>
+        <mat-divider role="separator"></mat-divider>
+        <gem-menu-item role="menuitem" aria-haspopup="false" aria-expanded="false" class="expandable"><div class="label-container"><span class="label">Niveau de réflexion</span></div></gem-menu-item>`);
+      const pane = doc.createElement("div");
+      pane.className = "cdk-overlay-pane";
+      pane.append(menu);
+      doc.body.append(pane);
+      return;
+    }
+    const upgrade = doc.createElement("a");
+    upgrade.href = "/upgrade";
+    upgrade.innerHTML = '<div role="menuitem">Passer à Pro</div>';
+    menu.append(upgrade);
+    doc.body.append(menu);
+  };
+  if (style === "gemini") button.addEventListener("click", toggle);
+  else button.addEventListener("pointerdown", toggle);
+  if (style === "chatgpt") button.addEventListener("click", toggle);
+  doc.addEventListener("keydown", event => { if (event.key === "Escape") close(); });
+  return () => current;
+}
+
+const sites = {
+  claude: {
+    name: "Claude", origin: "https://claude.ai", start: "/new", chat: "/chat/new-1", newUrl: "https://claude.ai/new",
+    url: id => "https://claude.ai/chat/" + id,
+    page: (turns, title) => claudePage(turns, title),
+    models: ["Opus 5.5 High", "Sonnet 5.5", "Haiku 5.5"],
+    act(window, reply) {
+      window.model = addModelPicker(window, { picker: "[data-testid='model-selector-dropdown']", models: this.models });
+      return actLikeClaude(window, reply);
+    }
+  },
+  chatgpt: {
+    name: "ChatGPT", origin: "https://chatgpt.com", start: "/", chat: "/c/new-1", newUrl: "https://chatgpt.com/",
+    url: id => "https://chatgpt.com/c/" + id,
+    page: turns => chatgptPage(turns),
+    models: ["GPT-5.5", "GPT-5.5 Thinking", "GPT-5.5 Pro"],
+    act(window, reply, turns) {
+      const doc = window.document;
+      window.model = addModelPicker(window, { picker: "button[aria-label='Select ChatGPT model']", models: this.models, style: "chatgpt" });
+      const panel = doc.querySelector("[data-app-action-timeline-scroll]");
+      for (let i = 0; i < turns.length; i += 2) {
+        panel.insertAdjacentHTML("beforeend", chatgptTurn("t" + i, "", turns[i + 1]?.[1] ?? ""));
+        panel.lastElementChild.querySelector(".whitespace-pre-wrap").textContent = turns[i][1];
+      }
+      Object.defineProperties(panel, { clientHeight: { value: 400 }, scrollHeight: { get: () => 400 } });
+      panel.scrollTo = () => { panel.scrollTop = 0; };
+      let n = turns.length;
+      return actLike(window, {
+        composer: "#prompt-textarea", send: "#composer-submit-button", feed: "[data-app-action-timeline-scroll]",
+        start: "/", chat: "/c/new-1",
+        ask(feed, question) {
+          feed.insertAdjacentHTML("beforeend", chatgptTurn("t" + (n += 2), "", "", "streaming"));
+          feed.lastElementChild.querySelector(".whitespace-pre-wrap").textContent = question;
+          return feed.lastElementChild;
+        },
+        write: (turn, text) => { turn.querySelector("[data-markdown-text-style]").innerHTML = "<p></p>"; turn.querySelector("[data-markdown-text-style] p").textContent = text; },
+        sending(button, on) {
+          if (on && button.dataset.testid === "stop-button") return "stop";
+          button.dataset.testid = on ? "stop-button" : "send-button";
+          button.setAttribute("aria-label", on ? "Stop streaming" : "Send prompt");
+          button.disabled = !on;
+          if (!on) doc.querySelectorAll("[data-talvt-turn-state='streaming']").forEach(turn => turn.dataset.talvtTurnState = "complete");
+        }
+      }, reply);
+    }
+  },
+  gemini: {
+    name: "Gemini", origin: "https://gemini.google.com", start: "/app", chat: "/app/new1", newUrl: "https://gemini.google.com/app",
+    url: id => "https://gemini.google.com/app/" + id,
+    page: () => geminiPage(),
+    models: ["Auto", "Aide au quotidien", "Analyse plus approfondie"],
+    details: ["S’adapte à vos besoins", "4 Hydrogen", "4 Neon"],
+    act(window, reply, turns) {
+      const doc = window.document;
+      window.model = addModelPicker(window, { picker: "gem-button.gds-mode-switch-button button", models: this.models, details: this.details, style: "gemini" });
+      const panel = doc.querySelector("infinite-scroller");
+      for (let i = 0; i < turns.length; i += 2) {
+        panel.insertAdjacentHTML("beforeend", geminiTurn(i, "", turns[i + 1]?.[1] ?? ""));
+        panel.lastElementChild.querySelector(".query-text").textContent = turns[i][1];
+      }
+      Object.defineProperties(panel, { clientHeight: { value: 100 }, scrollHeight: { value: 400 } });
+      panel.scrollTo = ({ top }) => { panel.scrollTop = Math.max(0, Math.min(top, 300)); };
+      let n = turns.length;
+      return actLike(window, {
+        composer: ".ql-editor", send: "button.send-button", feed: "infinite-scroller",
+        start: "/app", chat: "/app/new1",
+        ask(feed, question) {
+          feed.insertAdjacentHTML("beforeend", geminiTurn(n += 2, "", ""));
+          feed.lastElementChild.querySelector(".query-text").textContent = question;
+          return feed.lastElementChild;
+        },
+        write: (turn, text) => { turn.querySelector("message-content").innerHTML = "<p></p>"; turn.querySelector("message-content p").textContent = text; },
+        sending(button, on) {
+          if (on && button.classList.contains("stop")) return "stop";
+          button.classList.toggle("stop", on);
+          button.setAttribute("aria-label", on ? "Stop response" : "Send message");
+          if (!on) button.setAttribute("aria-disabled", "true");
+        }
+      }, reply);
+    }
+  }
+};
+
 const archiveOptions = { destination: "library", mode: "fast", formats: [], includeImages: false, includeAttachments: false, includeSources: true, includeArtifacts: true };
 
 /** The service worker, Claude's tabs, and the archives page with the windows it opens. */
-function setUp(t, { turns, reply, address = "", title = "" }) {
+function setUp(t, { turns, reply, address = "", title = "", site = "claude" }) {
+  const fake = sites[site];
   const factory = new IDBFactory();
   const worker = new JSDOM("", { runScripts: "outside-only" }).window;
   t.after(() => worker.close());
@@ -114,14 +321,15 @@ function setUp(t, { turns, reply, address = "", title = "" }) {
   let nextTab = 1;
   const openTab = (url, id = nextTab++) => {
     tabs.get(id)?.window.close();
-    const window = new JSDOM(new URL(url).pathname === "/new" ? claudePage([]) : claudePage(turns, title), { url, runScripts: "outside-only" }).window;
+    const fresh = new URL(url).pathname === fake.start;
+    const window = new JSDOM(fake.page(fresh ? [] : turns, title), { url, runScripts: "outside-only" }).window;
     const schedule = window.setTimeout.bind(window);
     window.setTimeout = (fn, delay) => schedule(fn, (delay ?? 0) / 100);
     window.DataTransfer = class { #data = {}; setData(type, value) { this.#data[type] = value; } getData(type) { return this.#data[type] ?? ""; } };
     window.ClipboardEvent = class extends window.Event { constructor(type, init = {}) { super(type, init); this.clipboardData = init.clipboardData; } };
     window.scrollTo = () => {};
     Object.assign(window, { Blob, TextEncoder, AbortSignal });
-    const entry = { window, listener: undefined, pasted: actLikeClaude(window, reply) };
+    const entry = { window, listener: undefined, pasted: fake.act(window, reply, fresh ? [] : turns) };
     const sender = { id: "archivist", origin: new URL(url).origin, tab: { id } };
     window.chrome = {
       runtime: {
@@ -143,7 +351,7 @@ function setUp(t, { turns, reply, address = "", title = "" }) {
     entry.listener(message, {}, resolve);
   });
   const toWorker = message => new Promise(resolve => {
-    for (const fn of listeners) if (fn(message, { id: "archivist", origin: "https://claude.ai" }, resolve) === true) return;
+    for (const fn of listeners) if (fn(message, { id: "archivist", origin: fake.origin }, resolve) === true) return;
   });
 
   const windows = [];
@@ -190,19 +398,21 @@ const byId = (doc, id) => doc.getElementById(id) ?? doc.getElementById("reader-c
 
 const press = (page, field) => field.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
-test("« Répondre » sends a message into the real Claude conversation, shows the reply as it comes, then archives it", async t => {
-  const url = "https://claude.ai/chat/relay-1";
-  const setup = setUp(t, { turns: [["user", "Bonjour"], ["assistant", "Salut, que puis-je faire ?"]], reply: "Voici trois idées de titres pour ton manifeste.", address: "?key=" + encodeURIComponent("claude:relay-1"), title: "Test" });
+for (const site of Object.keys(sites)) test("« Répondre » sends a message into the real " + sites[site].name + " conversation, shows the reply as it comes, then archives it", async t => {
+  const { name } = sites[site];
+  const key = site + ":relay-1";
+  const url = sites[site].url("relay-1");
+  const setup = setUp(t, { site, turns: [["user", "Bonjour"], ["assistant", "Salut, que puis-je faire ?"]], reply: "Voici trois idées de titres pour ton manifeste.", address: "?key=" + encodeURIComponent(key), title: "Test" });
   const { tabs, windows, openTab, toTab } = setup;
 
   // Archived once from the page, as the popup does.
   const first = openTab(url);
   const archived = await toTab(first, { type: "ARCHIVIST_EXPORT", options: archiveOptions });
   assert.equal(archived.error, undefined);
-  assert.equal(archived.library.summary.key, "claude:relay-1");
+  assert.equal(archived.library.summary.key, key);
   assert.equal(archived.library.summary.messageCount, 2);
-  assert.equal(archived.library.summary.title, "Test", "the header's title, not the page's « Claude »");
-  const stored = (await setup.toWorker({ type: "ARCHIVIST_LIBRARY_READ", key: "claude:relay-1" })).archive;
+  assert.equal(archived.library.summary.title, "Test", "the conversation's title, not the site's name");
+  const stored = (await setup.toWorker({ type: "ARCHIVIST_LIBRARY_READ", key })).archive;
   assert.deepEqual(stored.messages.map(message => [message.role, message.text, message.warnings.length]), [["user", "Bonjour", 0], ["assistant", "Salut, que puis-je faire ?", 0]],
     "each turn's text alone: no toolbar, icon, time or screen-reader heading");
   tabs.get(first).window.close();
@@ -213,20 +423,20 @@ test("« Répondre » sends a message into the real Claude conversation, shows t
   const status = () => byId(doc, "relay-status").textContent;
   const field = () => byId(doc, "relay-text");
 
-  // The reader of a Claude archive offers to answer, at the end of the conversation's column;
+  // The reader of an archive offers to answer, at the end of the conversation's column;
   // nothing opens before a message is sent.
   const form = byId(doc, "relay");
   await until(() => !form.hidden, "relay offered");
   const root = doc.getElementById("reader-content").shadowRoot;
   assert.equal(form.parentElement, root.querySelector(".thread"), "in the column, after its messages");
   assert.ok(root.querySelector("style.relay"), "with its styles inside the reader");
-  assert.equal(field().placeholder, "Répondre à Claude…");
+  assert.equal(field().placeholder, "Répondre à " + name + "…");
   assert.equal(windows.length, 0);
 
   // Optional: folded to a button by default; opened, it stays so next time; Escape folds it back.
   const open = byId(doc, "relay-open");
   assert.ok(form.classList.contains("collapsed"), "folded by default");
-  assert.equal(open.textContent, "Répondre à Claude");
+  assert.equal(open.textContent, "Répondre à " + name);
   assert.equal(open.getAttribute("aria-expanded"), "false");
   open.click();
   assert.ok(!form.classList.contains("collapsed"));
@@ -239,6 +449,27 @@ test("« Répondre » sends a message into the real Claude conversation, shows t
   byId(doc, "relay-close").click();
   assert.ok(form.classList.contains("collapsed"), "« Réduire » folds it");
   open.click();
+
+  // The model: read from the site's menu (its window opens for it), then chosen there.
+  const { models } = sites[site];
+  const chip = byId(doc, "relay-model");
+  assert.equal(chip.textContent, "Modèle du site ▾");
+  chip.click();
+  const modelMenu = byId(doc, "relay-models");
+  assert.equal(modelMenu.hidden, false);
+  await until(() => modelMenu.querySelectorAll("button").length === 3, () => "models listed: " + modelMenu.textContent);
+  assert.equal(windows.length, 1, "the window opened to read them");
+  const names = () => [...modelMenu.querySelectorAll(".model-name")].map(item => item.textContent);
+  assert.deepEqual(names(), models, "names only: no plan links, offers or submenus");
+  if (sites[site].details) assert.deepEqual([...modelMenu.querySelectorAll(".model-detail")].map(item => item.textContent), sites[site].details);
+  assert.equal(modelMenu.querySelector('[aria-checked="true"] .model-name').textContent, models[0]);
+  assert.equal(chip.textContent, models[0] + " ▾");
+  assert.equal(tabs.get(windows[0].tab).window.document.querySelector("[role='menu']"), null, "the site's menu closed again");
+  modelMenu.querySelectorAll("button")[1].click();
+  assert.equal(modelMenu.hidden, true);
+  await until(() => /^Modèle : /.test(status()), () => "model chosen: " + status());
+  assert.equal(tabs.get(windows[0].tab).window.model(), models[1], "chosen in the site's own menu");
+  assert.equal(chip.textContent, models[1] + " ▾");
 
   // Sent: the question joins the thread at once, and the reply grows under it as the site writes it.
   const replies = [];
@@ -253,14 +484,13 @@ test("« Répondre » sends a message into the real Claude conversation, shows t
   assert.equal(asked.querySelector("section").textContent, "Propose des titres\npour le manifeste");
   assert.equal(asked.querySelector("header span").textContent, "№ 3");
   assert.equal(asked.previousElementSibling, root.querySelectorAll("article.message:not(.live)")[1], "after the archived messages");
-  assert.equal(root.querySelector(".message.live.assistant header strong").textContent, "Claude");
-  await until(() => windows.length === 1, "window opened");
+  assert.equal(root.querySelector(".message.live.assistant header strong").textContent, name);
   // Folded while the reply comes: the button says how it is going.
   byId(doc, "relay-close").click();
   await until(() => /écrit/.test(open.textContent), () => "button says: " + open.textContent);
   open.click();
   await until(() => /Réponse ajoutée/.test(status()), () => "answered: " + status());
-  assert.equal(open.textContent, "Répondre à Claude");
+  assert.equal(open.textContent, "Répondre à " + name);
   assert.deepEqual(tabs.get(windows[0].tab).pasted, ["Propose des titres\npour le manifeste"]);
   const partial = replies.filter(html => /^<p>Voici trois.*<\/p>$/.test(html) && !html.includes("manifeste"));
   assert.ok(partial.length, "the reply was shown as it came, formatted: " + replies);
@@ -268,7 +498,7 @@ test("« Répondre » sends a message into the real Claude conversation, shows t
   // Archived: the saved messages take the place of the turn under way, and the field stays below them.
   await until(() => root.querySelectorAll("main article").length === 4, () => "reader: " + root.querySelectorAll("main article").length);
   assert.match(root.querySelectorAll("main article")[3].textContent, /trois idées de titres/);
-  const updated = (await setup.toWorker({ type: "ARCHIVIST_LIBRARY_READ", key: "claude:relay-1" })).archive;
+  const updated = (await setup.toWorker({ type: "ARCHIVIST_LIBRARY_READ", key })).archive;
   assert.deepEqual(updated.messages.map(message => message.text), ["Bonjour", "Salut, que puis-je faire ?", "Propose des titres\npour le manifeste", "Voici trois idées de titres pour ton manifeste."]);
   assert.ok(!replies.some(text => /Opus|Share/.test(text)), "never the model picker or the header: " + replies);
   assert.equal(root.querySelectorAll(".message.live").length, 0);
@@ -282,8 +512,10 @@ test("« Répondre » sends a message into the real Claude conversation, shows t
   assert.equal(form.hidden, true);
 });
 
-test("a new conversation starts from the archives page, is archived with its first reply, and goes on in the reader", async t => {
-  const setup = setUp(t, { turns: [], reply: "Bonne idée : commençons par le plan.", address: "?tag=" + encodeURIComponent("idées") });
+for (const site of Object.keys(sites)) test("a new " + sites[site].name + " conversation starts from the archives page, is archived with its first reply, and goes on in the reader", async t => {
+  const { name } = sites[site];
+  const key = site + ":" + sites[site].chat.split("/").pop();
+  const setup = setUp(t, { site, turns: [], reply: "Bonne idée : commençons par le plan.", address: "?tag=" + encodeURIComponent("idées") });
   const { tabs, windows, toWorker } = setup;
   const page = setup.open();
   const doc = page.document;
@@ -292,34 +524,46 @@ test("a new conversation starts from the archives page, is archived with its fir
   await until(() => !doc.getElementById("list-view").hidden, "list shown");
 
   // Started from a list filtered by a tag: the conversation will carry it.
+  // The sites in a menu.
   doc.getElementById("new-conversation").click();
-  assert.equal(page.location.search, "?new=claude&tag=id%C3%A9es");
+  const menu = doc.getElementById("new-menu");
+  assert.equal(menu.hidden, false);
+  assert.deepEqual([...menu.querySelectorAll("button")].map(item => item.textContent), ["ChatGPT", "Claude", "Gemini"]);
+  menu.querySelector(`[data-provider="${site}"]`).click();
+  assert.equal(menu.hidden, true);
+  assert.equal(page.location.search, "?new=" + site + "&tag=id%C3%A9es");
   await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector("main.composing"), "composer shown");
   const root = doc.getElementById("reader-content").shadowRoot;
   assert.equal(doc.getElementById("list-view").hidden, true);
-  assert.equal(root.querySelector(".heading h1").textContent, "Nouvelle conversation avec Claude");
-  assert.match(root.querySelector(".heading p").textContent, /avec le tag #idées\.$/);
+  assert.equal(root.querySelector(".heading h1").textContent, "Que voulez-vous demander à " + name + " ?");
+  assert.deepEqual([...root.querySelectorAll(".sites button")].map(button => [button.textContent, button.getAttribute("aria-pressed")]),
+    [["ChatGPT", String(site === "chatgpt")], ["Claude", String(site === "claude")], ["Gemini", String(site === "gemini")]]);
+  assert.equal(root.querySelector(".compose-place select").value, "", "no folder shown: none");
+  assert.equal(root.querySelector(".compose-place input").value, "idées", "the tag shown in the list");
   assert.equal(byId(doc, "relay").hidden, false);
   assert.equal(byId(doc, "relay").parentElement, root.querySelector(".thread"));
-  assert.equal(field().placeholder, "Écrire à Claude…");
+  assert.equal(field().placeholder, "Écrire à " + name + "…");
   assert.ok(!byId(doc, "relay").classList.contains("collapsed"), "a new conversation opens with its field");
   assert.equal(windows.length, 0);
 
   field().value = "Aide-moi à écrire un article";
   press(page, field());
   assert.equal(root.querySelector(".message.live.user header span").textContent, "№ 1", "the first message, under the heading");
+  assert.equal(root.querySelector("main.composing"), null, "a thread now");
+  assert.equal(root.querySelector(".heading h1").textContent, "Aide-moi à écrire un article");
   await until(() => windows.length === 1, "window opened");
-  assert.equal(windows[0].url, "https://claude.ai/new");
+  assert.equal(windows[0].url, sites[site].newUrl);
   await until(() => /Conversation archivée/.test(status()), () => "archived: " + status());
   assert.deepEqual(tabs.get(windows[0].tab).pasted, ["Aide-moi à écrire un article"]);
 
   // Now an archive like the others: its reader, its tag, and the same window for what follows.
-  assert.equal(page.location.search, "?key=claude%3Anew-1");
-  await until(() => !root.querySelector("main.composing") && root.querySelectorAll("main article").length === 2, "reader shows the first turn");
-  const stored = (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key: "claude:new-1" })).archive;
+  assert.equal(page.location.search, "?key=" + encodeURIComponent(key));
+  await until(() => !root.querySelector("main.composing") && root.querySelectorAll("main article").length === 2,
+    () => "reader shows the first turn: " + [...root.querySelectorAll("main article")].map(item => item.className + " " + item.textContent.replace(/\s+/g, " ").slice(0, 60)).join(" | "));
+  const stored = (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key })).archive;
   assert.deepEqual(stored.tags, ["idées"]);
-  assert.equal(stored.conversation.url, "https://claude.ai/chat/new-1");
-  assert.equal(field().placeholder, "Répondre à Claude…");
+  assert.equal(stored.conversation.url, sites[site].origin + sites[site].chat);
+  assert.equal(field().placeholder, "Répondre à " + name + "…");
   assert.ok(!byId(doc, "relay").classList.contains("collapsed"), "still open once archived: the talk goes on");
 
   field().value = "Continue";
@@ -327,6 +571,24 @@ test("a new conversation starts from the archives page, is archived with its fir
   await until(() => /Réponse ajoutée/.test(status()), () => "second answer: " + status());
   assert.equal(windows.length, 1, "the same window");
   await until(() => root.querySelectorAll("main article").length === 4, "four messages");
+});
+
+test("the first question's page switches site without losing what was typed or where it goes", async t => {
+  const setup = setUp(t, { site: "claude", turns: [], reply: "Bien sûr.", address: "?new=claude&tag=" + encodeURIComponent("idées") });
+  const page = setup.open();
+  const doc = page.document;
+  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector("main.composing .sites button"), "composer shown");
+  const root = doc.getElementById("reader-content").shadowRoot;
+  byId(doc, "relay-text").value = "Un brouillon";
+  root.querySelector(".compose-place input").value = "projets";
+  root.querySelector('.sites [data-provider="gemini"]').click();
+  await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Gemini ?", "switched");
+  assert.equal(page.location.search, "?new=gemini&tag=projets");
+  assert.equal(root.querySelector('.sites [aria-pressed="true"]').textContent, "Gemini");
+  assert.equal(byId(doc, "relay-text").value, "Un brouillon", "the draft stays");
+  assert.equal(byId(doc, "relay-text").placeholder, "Écrire à Gemini…");
+  assert.equal(root.querySelector(".compose-place input").value, "projets");
+  assert.match(root.querySelector(".heading p").textContent, /gemini\.google\.com/);
 });
 
 test("« Répondre » says why a message could not go, keeps it, and offers to show the conversation", async t => {

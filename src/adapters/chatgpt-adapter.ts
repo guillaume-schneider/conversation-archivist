@@ -50,7 +50,15 @@ export class ChatGptAdapter extends BaseDomAdapter {
 
   async preparePage(mode: ExtractionMode, control: CaptureControl): Promise<PreparationResult> {
     const scroller = findTimelineScroller();
-    if (mode === "fast" || !scroller || findThreadMessages().length === 0) return super.preparePage(mode, control);
+    if (mode === "fast" || findThreadMessages().length === 0) return super.preparePage(mode, control);
+    if (!scroller) {
+      // A thread short enough not to scroll is all in the page. The generic sweep would key its
+      // messages by node, and ThreadCapture's copies are new nodes at each look: read it once.
+      const messages = await this.extractMessages();
+      control.progress(messages.length);
+      control.reached?.(messages.map(message => message.id));
+      return { completed: true, warnings: [], messages, reason: "Le fil tient entièrement dans la page." };
+    }
     const capture = new ThreadCapture();
     const result = await sweepTimeline(scroller, () => {
       capture.add(findThreadMessages());
