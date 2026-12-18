@@ -12,7 +12,7 @@
 Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, synchronisation, retenir dans le lecteur, vue « Brins », insérer un brin dans le relais, folio et Format IA de plusieurs conversations, brins dans les exports.
 
 - [x] **Retenir dans le lecteur** : sélection, note, étiquettes, surlignage, repère en marge.
-- [ ] **Essayer dans Chrome** sur de vraies archives des trois sites : sélection dans le shadow root, passages avec formules ou code, position du bouton et de la fenêtre.
+- [x] **Essayer dans Chrome** sur de vraies archives : fait le 18 décembre 2026, tout fonctionne.
 - [x] **Vue « Brins »** d'un dossier, filtrable par étiquette.
 - [x] **Insérer un brin** dans « Répondre » et « Nouvelle conversation ».
 - [x] **Folio d'un dossier** : aperçu, Format IA, .md, nouvelle conversation avec le folio.
@@ -31,7 +31,7 @@ Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, s
 - [ ] **Agents dans le navigateur.** Un adaptateur de plus pour Codex sur chatgpt.com et les agents du même genre, sur le modèle de ChatGPT, Claude et Gemini.
 - [ ] **Plus tard : conversations entre humains, par les exports officiels.** Importer l'export de discussion WhatsApp ou les données téléchargées de TikTok et Discord, plutôt que lire leurs pages : ces sites combattent le scraping, et les messages des autres personnes posent une question de vie privée (à refléter dans PRIVACY.md).
 
-Priorité : essayer tout cela dans Chrome sur de vraies archives.
+Priorité : fusionner la branche `brins`.
 
 ## Identité
 
