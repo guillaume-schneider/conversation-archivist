@@ -1277,8 +1277,9 @@ function readerRoot(): ShadowRoot {
  */
 async function openComposer(provider: ArchiveSummary["provider"], folder: string, tag: string): Promise<void> {
   const draft = relayText.value;
-  closeReader();
+  // Read first, then switch in one go: closing the reader shows the list, which must not flash by.
   [folders, allArchives] = await Promise.all([listFolders().catch(() => folders), listArchives().catch(() => allArchives)]);
+  closeReader();
   byId("list-view").hidden = true;
   reader.hidden = false;
   document.title = "Nouvelle conversation · Mes archives";

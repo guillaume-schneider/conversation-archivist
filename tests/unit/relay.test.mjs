@@ -676,8 +676,13 @@ test("the first question's page switches site without losing what was typed or w
   const root = doc.getElementById("reader-content").shadowRoot;
   byId(doc, "relay-text").value = "Un brouillon";
   root.querySelector(".compose-place input").value = "projets";
+  // The list never shows in between, not even for a moment.
+  let flashed = false;
+  new page.MutationObserver(() => { if (!doc.getElementById("list-view").hidden) flashed = true; })
+    .observe(doc.getElementById("list-view"), { attributes: true, attributeFilter: ["hidden"] });
   root.querySelector('.sites [data-provider="gemini"]').click();
   await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Gemini ?", "switched");
+  assert.equal(flashed, false, "the archive list flashed by while switching");
   assert.equal(page.location.search, "?new=gemini&tag=projets");
   assert.equal(root.querySelector('.sites [aria-pressed="true"]').textContent, "Gemini");
   assert.equal(byId(doc, "relay-text").value, "Un brouillon", "the draft stays");
