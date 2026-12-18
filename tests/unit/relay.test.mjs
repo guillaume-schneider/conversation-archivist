@@ -7,13 +7,18 @@ import { build } from "vite";
 
 const bundles = {};
 before(async () => {
-  for (const name of ["content/content-script", "background/service-worker", "library/library"]) {
+  for (const name of ["content/content-script", "content/page-visible", "background/service-worker", "library/library"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
     });
     bundles[name] = result.output.find(entry => entry.type === "chunk").code;
   }
+  const clock = await build({
+    configFile: false, logLevel: "silent",
+    build: { write: false, minify: false, rollupOptions: { input: "src/shared/clock.ts", preserveEntrySignatures: "strict", output: { format: "iife", name: "clock" } } }
+  });
+  bundles["shared/clock"] = clock.output.find(entry => entry.type === "chunk").code;
 });
 
 /**
@@ -111,6 +116,7 @@ const chatgptTurn = (key, question, reply, state = "complete") => `<div data-tur
 </div></div>`;
 const chatgptPage = turns => `<!doctype html><title>Test</title><main><div data-app-action-timeline-scroll role="region"></div>
   <form><button aria-label="Switch mode, current mode: ChatGPT" aria-haspopup="menu" data-state="closed"><span class="sr-only">ChatGPT</span></button>
+    <button data-testid="model-switcher-dropdown-button" aria-label="Select effort" aria-haspopup="menu" data-state="closed"><span>Select effort</span></button>
     <button aria-label="Select ChatGPT model" aria-haspopup="menu" data-state="closed"><span class="min-w-0 truncate"><span class="text-default"></span><span class="text-secondary">High</span></span></button>
     <div id="prompt-textarea" class="ProseMirror" contenteditable="true"></div>
     <button id="composer-submit-button" data-testid="send-button" aria-label="Send prompt" disabled>↑</button></form></main>`;
@@ -156,13 +162,18 @@ function actLike(window, { composer, send, feed, ask, write, sending, sent, star
 }
 
 /**
- * A site's model picker: a button showing the model, and a menu of radio items (name, then a
- * description). Claude's opens on pointerdown; ChatGPT's toggles on pointerdown and on click, so a
- * full press would close it again, and its menu (December 2026) opens on a « Select model » header and
- * a « Power » slider before the models, with « Older models » as a submenu; Gemini's (December 2026) is a gem-menu where every item says
- * aria-haspopup="false", with an Ultra offer and a « Niveau de réflexion » submenu among them.
+ * A site's model picker, built after the real menus of December 2026: a button showing the model,
+ * and a menu of radio items with their power control.
+ * - Claude opens on pointerdown; its menu has the model, an « Effort » group of levels, and a
+ *   « More models » group.
+ * - ChatGPT toggles on pointerdown and on click, so a full press would close it again. Its menu opens
+ *   on a « Select model » header and a « Power » slider (named only by its announcement, « High, 3 of
+ *   5. »), then the models, folded under aria-hidden="true" in a narrow window, and an « Older
+ *   models » submenu.
+ * - Gemini's is a gem-menu where every item says aria-haspopup="false", with an Ultra offer and a
+ *   « Niveau de réflexion » entry that unfolds its levels in place.
  */
-function addModelPicker(window, { picker, models, details = [], style = "radix" }) {
+function addModelPicker(window, { picker, models, details = [], style = "radix", levels = [], level = 0 }) {
   const doc = window.document;
   const button = doc.querySelector(picker);
   let current = models[0];
@@ -171,41 +182,54 @@ function addModelPicker(window, { picker, models, details = [], style = "radix" 
     if (style === "gemini") {
       button.setAttribute("aria-label", "Ouvrir le sélecteur de mode, actuellement Gemini " + details[at]);
       button.querySelector(".picker-secondary-text").textContent = details[at];
-    } else if (/^Model:/.test(button.getAttribute("aria-label") ?? "")) button.setAttribute("aria-label", "Model: " + current);
+    } else if (/^Model:/.test(button.getAttribute("aria-label") ?? "")) button.setAttribute("aria-label", "Model: " + current + " " + levels[level]);
     else button.querySelector(".text-default").textContent = current;
   };
   show();
   const close = () => doc.querySelectorAll("[role='menu']").forEach(menu => (menu.closest(".cdk-overlay-pane") ?? menu).remove());
+  const radio = (tag, name, checked, choose) => {
+    const item = doc.createElement(tag);
+    item.setAttribute("role", "menuitemradio");
+    item.setAttribute("aria-checked", String(checked));
+    if (style === "gemini") {
+      item.setAttribute("aria-haspopup", "false");
+      item.innerHTML = '<div class="label-container"><span class="label"></span><div class="sublabel"></div></div>';
+      item.querySelector(".label").textContent = name;
+    } else if (style === "chatgpt") {
+      item.innerHTML = '<div class="flex"><span class="flex-1 min-w-0 truncate"></span></div>';
+      item.querySelector(".truncate").textContent = name;
+    } else {
+      item.innerHTML = '<span class="cds-menu-label-line"><span class="min-w-0 flex-1 truncate"><span class="flex"><span class="truncate"></span></span></span></span>';
+      item.querySelector(".truncate .truncate").textContent = name;
+    }
+    item.addEventListener("click", () => { choose(); show(); close(); });
+    return item;
+  };
+  const modelItems = tag => models.map((model, at) => {
+    const item = radio(tag, model, model === current, () => { current = model; });
+    if (style === "gemini") {
+      item.setAttribute("data-test-id", "bard-mode-option-" + at);
+      item.querySelector(".sublabel").textContent = details[at];
+    }
+    return item;
+  });
   const toggle = () => {
     if (doc.querySelector("[role='menu']")) return close();
     const menu = doc.createElement(style === "gemini" ? "gem-menu" : "div");
     menu.setAttribute("role", "menu");
     menu.dataset.state = "open";
-    models.forEach((model, at) => {
-      const item = doc.createElement(style === "gemini" ? "gem-menu-item" : "div");
-      item.setAttribute("role", "menuitemradio");
-      item.setAttribute("aria-checked", String(model === current));
-      if (style === "gemini") {
-        item.setAttribute("aria-haspopup", "false");
-        item.setAttribute("data-test-id", "bard-mode-option-" + at);
-        item.innerHTML = '<gem-menu-item-content><div class="leading-container"><gem-icon><mat-icon>check</mat-icon></gem-icon></div><div class="label-container"><span class="label"></span><div class="sublabel"></div></div></gem-menu-item-content>';
-        item.querySelector(".label").textContent = model;
-        item.querySelector(".sublabel").textContent = details[at];
-      } else if (style === "chatgpt") {
-        item.innerHTML = '<div class="flex"><span class="truncate"></span></div>';
-        item.querySelector(".truncate").textContent = model;
-      } else {
-        item.innerHTML = '<span class="title"></span><span class="description">Pour les tâches de tous les jours</span>';
-        item.querySelector(".title").textContent = model;
-      }
-      item.addEventListener("click", () => { current = model; show(); close(); });
-      menu.append(item);
-    });
     if (style === "gemini") {
+      menu.append(...modelItems("gem-menu-item"));
       menu.insertAdjacentHTML("beforeend", `<gem-menu-item role="menuitemradio" data-test-id="bard-mode-option-upsell_MODE_CATEGORY_ULTRA" aria-haspopup="false" aria-checked="false">
           <div class="label-container"><span class="label">Code et tâches complexes</span><div class="sublabel">4 Carbon</div></div></gem-menu-item>
         <mat-divider role="separator"></mat-divider>
         <gem-menu-item role="menuitem" aria-haspopup="false" aria-expanded="false" class="expandable"><div class="label-container"><span class="label">Niveau de réflexion</span></div></gem-menu-item>`);
+      const unfold = menu.lastElementChild;
+      unfold.addEventListener("click", () => {
+        if (unfold.getAttribute("aria-expanded") === "true") return;
+        unfold.setAttribute("aria-expanded", "true");
+        unfold.after(...levels.map((name, at) => radio("gem-menu-item", name, at === level, () => { level = at; })));
+      });
       const pane = doc.createElement("div");
       pane.className = "cdk-overlay-pane";
       pane.append(menu);
@@ -213,22 +237,61 @@ function addModelPicker(window, { picker, models, details = [], style = "radix" 
       return;
     }
     if (style === "chatgpt") {
-      menu.insertAdjacentHTML("afterbegin", `<div role="group"><div role="menuitem" aria-label="Select model"><span>6.2 Sol</span><span>High</span></div>
-        <span role="status">High, 3 of 5.</span><div role="menuitem" aria-label="Power"><span role="slider"></span></div></div>
-        <div class="eYGBwe0X">Select model</div><span class="sr-only">Usage limit reached</span>`);
-      menu.insertAdjacentHTML("beforeend", '<div role="menuitem" aria-haspopup="menu" aria-expanded="false" data-state="closed"><span class="truncate">Older models</span></div>');
+      menu.insertAdjacentHTML("beforeend", `<div role="group"><div><div role="menuitem" aria-label="Select model"><span>6.2 Sol</span><span>High</span></div>
+        <span role="status"></span><span>Use Left and Right arrow keys to adjust power</span>
+        <div role="menuitem" aria-label="Power"><span role="slider" aria-valuemin="0" aria-valuemax="${levels.length - 1}" aria-orientation="horizontal" tabindex="-1"></span></div></div>
+        <div aria-hidden="true"><div class="models"><div>Select model</div><span class="sr-only">Usage limit reached</span></div></div></div>`);
+      const slider = menu.querySelector("[role='slider']");
+      const announce = () => {
+        slider.setAttribute("aria-valuenow", String(level));
+        menu.querySelector("[role='status']").textContent = levels[level] + ", " + (level + 1) + " of " + levels.length + ".";
+      };
+      announce();
+      menu.querySelector("[aria-label='Power']").addEventListener("keydown", event => {
+        if (event.key === "ArrowRight") level = Math.min(levels.length - 1, level + 1);
+        else if (event.key === "ArrowLeft") level = Math.max(0, level - 1);
+        else return;
+        window.setTimeout(announce, 20);
+      });
+      const list = menu.querySelector(".models");
+      list.append(...modelItems("div"));
+      list.insertAdjacentHTML("beforeend", '<div role="menuitem" aria-haspopup="menu" aria-expanded="false" data-state="closed"><span class="truncate">Older models</span></div>');
+      doc.body.append(menu);
+      return;
     }
-    const upgrade = doc.createElement("a");
-    upgrade.href = "/upgrade";
-    upgrade.innerHTML = '<div role="menuitem">Passer à Pro</div>';
-    menu.append(upgrade);
+    // Claude: the model in use, its « Effort », then « More models ».
+    const [first, ...more] = modelItems("div");
+    const group = (heading, items) => {
+      const element = doc.createElement("div");
+      element.setAttribute("role", "group");
+      if (heading) element.insertAdjacentHTML("beforeend", `<div class="px-2.5">${heading}</div>`);
+      element.append(...items);
+      const separator = doc.createElement("div");
+      separator.setAttribute("role", "separator");
+      menu.append(element, separator);
+      return element;
+    };
+    first.querySelector(".cds-menu-label-line").insertAdjacentHTML("afterend", '<span class="text-footnote">Pour les tâches de tous les jours</span>');
+    group("", [first]);
+    const effort = group("Effort", levels.map((name, at) => radio("div", name, at === level, () => { level = at; })));
+    effort.children[2].querySelector(".flex").insertAdjacentHTML("beforeend", '<span class="cds-badge"><span>Recommended</span></span>');
+    group("More models", more);
+    menu.insertAdjacentHTML("beforeend", '<a role="menuitem" href="https://support.claude.com/fable">Fable is included in Max plans. Learn more</a><div role="menuitem" aria-label="Close">Close</div>');
     doc.body.append(menu);
   };
   if (style === "gemini") button.addEventListener("click", toggle);
   else button.addEventListener("pointerdown", toggle);
-  if (style === "chatgpt") button.addEventListener("click", toggle);
+  if (style === "chatgpt") {
+    button.addEventListener("click", toggle);
+    // The compact picker, before the real one: only the power, no models.
+    doc.querySelector("[data-testid='model-switcher-dropdown-button']").addEventListener("pointerdown", () => {
+      if (doc.querySelector("[role='menu']")) return close();
+      doc.body.insertAdjacentHTML("beforeend", `<div role="menu" data-state="open"><div role="menuitem" aria-label="Power">
+        <span role="slider" aria-valuemin="0" aria-valuemax="${levels.length - 1}" aria-valuenow="${level}"></span></div></div>`);
+    });
+  }
   doc.addEventListener("keydown", event => { if (event.key === "Escape") close(); });
-  return () => current;
+  return { model: () => current, power: () => levels[level] };
 }
 
 const sites = {
@@ -236,9 +299,11 @@ const sites = {
     name: "Claude", origin: "https://claude.ai", start: "/new", chat: "/chat/new-1", newUrl: "https://claude.ai/new",
     url: id => "https://claude.ai/chat/" + id,
     page: (turns, title) => claudePage(turns, title),
-    models: ["Opus 5.5 High", "Sonnet 5.5", "Haiku 5.5"],
+    models: ["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"],
+    details: ["Pour les tâches de tous les jours", "", ""],
+    levels: ["Low", "Medium", "High", "Extra", "Max"],
     act(window, reply) {
-      window.model = addModelPicker(window, { picker: "[data-testid='model-selector-dropdown']", models: this.models });
+      Object.assign(window, addModelPicker(window, { picker: "[data-testid='model-selector-dropdown']", models: this.models, levels: this.levels, level: 2 }));
       return actLikeClaude(window, reply);
     }
   },
@@ -247,9 +312,10 @@ const sites = {
     url: id => "https://chatgpt.com/c/" + id,
     page: turns => chatgptPage(turns),
     models: ["Default", "GPT-6.3 Astra", "GPT-6.2 Sol"],
+    levels: ["Light", "Standard", "High", "Extended", "Heavy"],
     act(window, reply, turns) {
       const doc = window.document;
-      window.model = addModelPicker(window, { picker: "button[aria-label='Select ChatGPT model']", models: this.models, style: "chatgpt" });
+      Object.assign(window, addModelPicker(window, { picker: "button[aria-label='Select ChatGPT model']", models: this.models, style: "chatgpt", levels: this.levels, level: 2 }));
       const panel = doc.querySelector("[data-app-action-timeline-scroll]");
       for (let i = 0; i < turns.length; i += 2) {
         panel.insertAdjacentHTML("beforeend", chatgptTurn("t" + i, "", turns[i + 1]?.[1] ?? ""));
@@ -283,9 +349,10 @@ const sites = {
     page: () => geminiPage(),
     models: ["Auto", "Aide au quotidien", "Analyse plus approfondie"],
     details: ["S’adapte à vos besoins", "4 Hydrogen", "4 Neon"],
+    levels: ["Standard", "Approfondi"],
     act(window, reply, turns) {
       const doc = window.document;
-      window.model = addModelPicker(window, { picker: "gem-button.gds-mode-switch-button button", models: this.models, details: this.details, style: "gemini" });
+      Object.assign(window, addModelPicker(window, { picker: "gem-button.gds-mode-switch-button button", models: this.models, details: this.details, style: "gemini", levels: this.levels }));
       const panel = doc.querySelector("infinite-scroller");
       for (let i = 0; i < turns.length; i += 2) {
         panel.insertAdjacentHTML("beforeend", geminiTurn(i, "", turns[i + 1]?.[1] ?? ""));
@@ -350,6 +417,7 @@ function setUp(t, { turns, reply, address = "", title = "", site = "claude" }) {
         })
       }
     };
+    window.eval(bundles["content/page-visible"]);
     window.eval(bundles["content/content-script"]);
     tabs.set(id, entry);
     return id;
@@ -460,26 +528,42 @@ for (const site of Object.keys(sites)) test("« Répondre » sends a message int
   assert.ok(form.classList.contains("collapsed"), "« Réduire » folds it");
   open.click();
 
-  // The model: read from the site's menu (its window opens for it), then chosen there.
-  const { models } = sites[site];
+  // The model and its power: read from the site's menu (its window opens for it), then chosen there.
+  const { models, levels } = sites[site];
+  const start = site === "gemini" ? 0 : 2;
   const chip = byId(doc, "relay-model");
   assert.equal(chip.textContent, "Modèle du site ▾");
   chip.click();
   const modelMenu = byId(doc, "relay-models");
   assert.equal(modelMenu.hidden, false);
-  await until(() => modelMenu.querySelectorAll("button").length === 3, () => "models listed: " + modelMenu.textContent);
+  const entries = kind => [...modelMenu.querySelectorAll(`button[data-kind="${kind}"]`)];
+  const names = kind => entries(kind).map(item => item.querySelector(".model-name").textContent);
+  await until(() => entries("model").length, () => "models listed: " + modelMenu.textContent);
   assert.equal(windows.length, 1, "the window opened to read them");
-  const names = () => [...modelMenu.querySelectorAll(".model-name")].map(item => item.textContent);
-  assert.deepEqual(names(), models, "names only: no plan links, offers or submenus");
-  if (sites[site].details) assert.deepEqual([...modelMenu.querySelectorAll(".model-detail")].map(item => item.textContent), sites[site].details);
-  assert.equal(modelMenu.querySelector('[aria-checked="true"] .model-name').textContent, models[0]);
-  assert.equal(chip.textContent, models[0] + " ▾");
-  assert.equal(tabs.get(windows[0].tab).window.document.querySelector("[role='menu']"), null, "the site's menu closed again");
-  modelMenu.querySelectorAll("button")[1].click();
+  assert.deepEqual(names("model"), models, "models only: no header, plan links, offers, submenus or power levels");
+  assert.deepEqual(names("power"), levels, "the power levels, each by its name");
+  assert.deepEqual([...modelMenu.querySelectorAll(".group-title")].map(title => title.textContent), ["Modèle", "Puissance"]);
+  if (sites[site].details) {
+    assert.deepEqual(entries("model").map(item => item.querySelector(".model-detail")?.textContent ?? ""), sites[site].details);
+  }
+  assert.deepEqual(modelMenu.querySelectorAll('[aria-checked="true"] .model-name').length, 2);
+  assert.equal(modelMenu.querySelector('[data-kind="model"][aria-checked="true"] .model-name').textContent, models[0]);
+  assert.equal(modelMenu.querySelector('[data-kind="power"][aria-checked="true"] .model-name').textContent, levels[start]);
+  assert.equal(chip.textContent, models[0] + " · " + levels[start] + " ▾");
+  const siteWindow = tabs.get(windows[0].tab).window;
+  assert.equal(siteWindow.document.querySelector("[role='menu']"), null, "the site's menu closed again");
+  assert.equal(siteWindow.power(), levels[start], "reading the levels left the site's power where it was");
+  entries("model")[1].click();
   assert.equal(modelMenu.hidden, true);
   await until(() => /^Modèle : /.test(status()), () => "model chosen: " + status());
-  assert.equal(tabs.get(windows[0].tab).window.model(), models[1], "chosen in the site's own menu");
-  assert.equal(chip.textContent, models[1] + " ▾");
+  assert.equal(siteWindow.model(), models[1], "chosen in the site's own menu");
+  assert.equal(chip.textContent, models[1] + " · " + levels[start] + " ▾");
+  chip.click();
+  entries("power").at(-1).click();
+  await until(() => /^Puissance : /.test(status()), () => "power chosen: " + status());
+  assert.equal(siteWindow.power(), levels.at(-1), "set on the site");
+  assert.equal(siteWindow.document.querySelector("[role='menu']"), null, "and its menu closed");
+  assert.equal(chip.textContent, models[1] + " · " + levels.at(-1) + " ▾");
 
   // Sent: the question joins the thread at once, and the reply grows under it as the site writes it.
   const replies = [];
@@ -534,16 +618,16 @@ for (const site of Object.keys(sites)) test("a new " + sites[site].name + " conv
   await until(() => !doc.getElementById("list-view").hidden, "list shown");
 
   // Started from a list filtered by a tag: the conversation will carry it.
-  // The sites in a menu.
+  // Straight to the page for the first question (on the first site, nothing used yet), where the site is chosen.
   doc.getElementById("new-conversation").click();
-  const menu = doc.getElementById("new-menu");
-  assert.equal(menu.hidden, false);
-  assert.deepEqual([...menu.querySelectorAll("button")].map(item => item.textContent), ["ChatGPT", "Claude", "Gemini"]);
-  menu.querySelector(`[data-provider="${site}"]`).click();
-  assert.equal(menu.hidden, true);
-  assert.equal(page.location.search, "?new=" + site + "&tag=id%C3%A9es");
+  assert.equal(page.location.search, "?new=chatgpt&tag=id%C3%A9es");
   await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector("main.composing"), "composer shown");
   const root = doc.getElementById("reader-content").shadowRoot;
+  if (site !== "chatgpt") {
+    root.querySelector(`.sites [data-provider="${site}"]`).click();
+    await until(() => root.querySelector(".heading h1").textContent.includes(name), "site switched");
+  }
+  assert.equal(page.location.search, "?new=" + site + "&tag=id%C3%A9es");
   assert.equal(doc.getElementById("list-view").hidden, true);
   assert.equal(root.querySelector(".heading h1").textContent, "Que voulez-vous demander à " + name + " ?");
   assert.deepEqual([...root.querySelectorAll(".sites button")].map(button => [button.textContent, button.getAttribute("aria-pressed")]),
@@ -562,7 +646,8 @@ for (const site of Object.keys(sites)) test("a new " + sites[site].name + " conv
   assert.equal(root.querySelector("main.composing"), null, "a thread now");
   assert.equal(root.querySelector(".heading h1").textContent, "Aide-moi à écrire un article");
   await until(() => windows.length === 1, "window opened");
-  assert.equal(windows[0].url, sites[site].newUrl);
+  assert.equal(windows[0].url, sites[site].newUrl + "#archivist-relay", "marked, to be drawn behind the others");
+  assert.equal(tabs.get(windows[0].tab).window.location.hash, "", "the mark taken off before the site reads its address");
   await until(() => /Conversation archivée/.test(status()), () => "archived: " + status());
   assert.deepEqual(tabs.get(windows[0].tab).pasted, ["Aide-moi à écrire un article"]);
 
@@ -599,6 +684,12 @@ test("the first question's page switches site without losing what was typed or w
   assert.equal(byId(doc, "relay-text").placeholder, "Écrire à Gemini…");
   assert.equal(root.querySelector(".compose-place input").value, "projets");
   assert.match(root.querySelector(".heading p").textContent, /gemini\.google\.com/);
+
+  // « + Nouvelle conversation » comes back to the site used last.
+  doc.getElementById("back").click();
+  await until(() => !doc.getElementById("list-view").hidden, "list shown");
+  doc.getElementById("new-conversation").click();
+  await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Gemini ?", "last site");
 });
 
 test("« Répondre » says why a message could not go, keeps it, and offers to show the conversation", async t => {
@@ -667,4 +758,81 @@ test("« Répondre » says why a message could not go, keeps it, and offers to s
   byId(doc, "relay-show").click();
   await until(() => shown.length === 1, "window shown");
   assert.equal(JSON.stringify(shown[0]), JSON.stringify([7, { focused: true, state: "normal" }]));
+});
+
+test("a page the extension opens behind acts as seen, and the person's own tabs are left alone", async () => {
+  const open = (url, hidden) => {
+    const window = new JSDOM("<!doctype html><title>Site</title>", { url, runScripts: "outside-only" }).window;
+    // A window wholly covered: hidden, and never drawn.
+    Object.defineProperty(window.Document.prototype, "visibilityState", { configurable: true, get: () => hidden ? "hidden" : "visible" });
+    Object.defineProperty(window.Document.prototype, "hidden", { configurable: true, get: () => hidden });
+    window.requestAnimationFrame = () => 1;
+    window.cancelAnimationFrame = () => {};
+    window.eval(bundles["content/page-visible"]);
+    return window;
+  };
+  const behind = open("https://chatgpt.com/c/abc#archivist-relay", true);
+  assert.equal(behind.location.href, "https://chatgpt.com/c/abc", "the mark is taken off at once");
+  assert.equal(behind.sessionStorage.getItem("archivist-relay"), "1", "and kept for the tab");
+  assert.equal(behind.document.visibilityState, "visible");
+  assert.equal(behind.document.hidden, false);
+  assert.equal(behind.document.hasFocus(), true);
+  let heard = false;
+  behind.document.addEventListener("visibilitychange", () => { heard = true; });
+  behind.document.dispatchEvent(new behind.Event("visibilitychange"));
+  assert.equal(heard, false, "the site never hears it was hidden");
+  const frame = await new Promise(resolve => { behind.requestAnimationFrame(resolve); setTimeout(() => resolve("never"), 1000); });
+  assert.equal(typeof frame, "number", "animation frames still come, on a timer");
+  let cancelled = true;
+  behind.cancelAnimationFrame(behind.requestAnimationFrame(() => { cancelled = false; }));
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(cancelled, true);
+  behind.close();
+
+  const own = open("https://chatgpt.com/c/abc", true);
+  assert.equal(own.document.visibilityState, "hidden", "the person's own tab is left as it is");
+  assert.equal(own.sessionStorage.getItem("archivist-relay"), null);
+  own.close();
+});
+
+test("the extension's waits keep their pace in the hidden window it opened, as ordinary timers elsewhere", async () => {
+  const open = (url, hidden) => {
+    const window = new JSDOM("<!doctype html><title>Site</title>", { url, runScripts: "outside-only" }).window;
+    Object.defineProperty(window.Document.prototype, "visibilityState", { configurable: true, get: () => hidden ? "hidden" : "visible" });
+    const timers = [];
+    // The browser's timers, held back as in a hidden page.
+    window.setTimeout = (fn, ms) => { timers.push(ms); return timers.length; };
+    window.clearTimeout = () => {};
+    // As in the browser: the page script's world apart, its mark kept for the tab; posted messages as the browser's.
+    if (url.endsWith("#archivist-relay")) window.sessionStorage.setItem("archivist-relay", "1");
+    window.MessageChannel = class extends MessageChannel {
+      constructor() {
+        super();
+        // Node's ports would keep the test run alive, a page's do not: let go of them once listened to.
+        const port = this.port1;
+        Object.defineProperty(port, "onmessage", { set(listener) { port.on("message", listener); port.unref(); } });
+        this.port2.unref();
+      }
+    };
+    window.eval(bundles["shared/clock"]);
+    return { window, timers };
+  };
+  const behind = open("https://chatgpt.com/#archivist-relay", true);
+  const started = Date.now();
+  const slept = await Promise.race([behind.window.clock.sleep(80).then(() => "woke"), new Promise(resolve => setTimeout(() => resolve("held"), 1000))]);
+  assert.equal(slept, "woke", "on posted messages, not on the held-back timers");
+  assert.ok(Date.now() - started >= 75, "and not before its time");
+  assert.deepEqual(behind.timers, []);
+  let ran = false;
+  behind.window.clock.later(30, () => { ran = true; })();
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.equal(ran, false, "cancelled");
+  behind.window.close();
+
+  for (const [url, hidden] of [["https://chatgpt.com/", true], ["https://chatgpt.com/#archivist-relay", false]]) {
+    const page = open(url, hidden);
+    void page.window.clock.sleep(80);
+    assert.deepEqual(page.timers, [80], "an ordinary timer: " + url + (hidden ? ", hidden" : ", seen"));
+    page.window.close();
+  }
 });

@@ -23,7 +23,7 @@ import {
 } from "./folders";
 import { checkText, RefreshSession, refreshText } from "./refresh";
 import { newConversationUrls, RelaySession, relayProviders, type RelayProgress } from "./relay";
-import type { RelayModel } from "../content/relay";
+import type { RelayChoices, RelayModel } from "../content/relay";
 import readerStyles from "../export/reader.css?raw";
 import relayStyles from "./relay.css?raw";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
@@ -61,7 +61,7 @@ let readerUrls: string[] = [];
 /* « Répondre » in the reader: see sendRelay. */
 let relay: RelaySession | undefined;
 /** The models the site offered to the current session, read from its menu once. */
-let modelCache: { session: RelaySession; current?: string; models: RelayModel[] } | undefined;
+let modelCache: ({ session: RelaySession } & RelayChoices) | undefined;
 /** The new conversation's filing choices, on its page until the first message. */
 let composeControls: { folder: HTMLSelectElement; tag: HTMLInputElement } | undefined;
 /** « Répondre » is optional: folded to a button unless the person opened it last time. */
@@ -1321,6 +1321,7 @@ async function openComposer(provider: ArchiveSummary["provider"], folder: string
   }
   intro.textContent = "La conversation s’ouvre sur " + new URL(newConversationUrls[provider]!).host +
     " dans une fenêtre en arrière-plan, et s’archive à chaque réponse.";
+  localStorage.setItem(LAST_SITE, provider);
   relay ??= RelaySession.fresh(provider);
   mountRelay(root, "Écrire à " + name + "…", "", "Écrire à " + name, true);
   thread.append(composePlaceRow(folder, tag));
@@ -1403,7 +1404,7 @@ function mountRelay(root: ShadowRoot, placeholder: string, hint: string, label: 
   relayText.placeholder = placeholder;
   relayForm.dataset.label = label;
   relayForm.dataset.hint = hint;
-  showModelLabel(modelCache?.session === relay ? modelCache?.current : undefined);
+  showModelLabel();
   closeModels();
   // Unfolded if asked, or as left in this conversation, or else as the person last chose.
   expandRelay(open ?? relayExpanded ?? relayOpenByDefault(), { remember: false });
@@ -1572,8 +1573,11 @@ async function sendRelay(): Promise<void> {
 }
 
 /* The model: the site's own list, read from its menu, and chosen there. */
-function showModelLabel(label: string | undefined): void {
-  relayForm.querySelector(".relay-model-label")!.textContent = label ?? "Modèle du site";
+/** The chip: the model, and its power when the site has one (« Opus 5.5 · High »). */
+function showModelLabel(): void {
+  const choices = modelCache?.session === relay ? modelCache : undefined;
+  const label = [choices?.current, choices?.power?.current].filter(Boolean).join(" · ");
+  relayForm.querySelector(".relay-model-label")!.textContent = label || "Modèle du site";
 }
 
 function modelMenu(): HTMLElement {
@@ -1585,11 +1589,23 @@ function closeModels(): void {
   relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "false");
 }
 
-function modelNote(text: string): HTMLElement {
+function modelNote(text: string, className = "note"): HTMLElement {
   const note = document.createElement("span");
-  note.className = "note";
+  note.className = className;
   note.textContent = text;
   return note;
+}
+
+function choiceButton(model: RelayModel, checked: boolean, choose: () => void, kind = "model"): HTMLElement {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.dataset.kind = kind;
+  item.setAttribute("role", "menuitemradio");
+  item.setAttribute("aria-checked", String(checked));
+  item.append(modelNote(model.label, "model-name"));
+  if (model.detail) item.append(modelNote(model.detail, "model-detail"));
+  item.addEventListener("click", choose);
+  return item;
 }
 
 async function openModels(): Promise<void> {
@@ -1602,42 +1618,33 @@ async function openModels(): Promise<void> {
     menu.replaceChildren(modelNote("Lecture des modèles sur le site…"));
     showRelayState("Lecture des modèles…", { busy: true });
     try {
-      const { current, models } = await session.models(step => {
+      const choices = await session.models(step => {
         if (step.phase === "opening") showRelayState("Ouverture de la conversation…", { busy: true });
       });
-      modelCache = { session, ...(current ? { current } : {}), models };
-      showModelLabel(current);
+      modelCache = { session, ...choices };
+      showModelLabel();
       showRelayState(relayForm.dataset.hint ?? "");
     } catch (error) {
-      menu.replaceChildren(modelNote("Modèles illisibles : " + (error instanceof Error ? error.message : String(error)) + "."));
-      showRelayState("Le site n’a pas montré ses modèles.", { failed: true });
+      const reason = error instanceof Error ? error.message : String(error);
+      menu.replaceChildren(modelNote("Modèles illisibles : " + reason + "."));
+      showRelayState("Modèles illisibles : " + reason.replace(/\.$/, "") + ".", { failed: true });
       return;
     }
   }
   if (relay !== session || menu.hidden) return;
-  const { models, current } = modelCache!;
-  if (!models.length) {
-    menu.replaceChildren(modelNote("Aucun modèle trouvé dans le menu du site."));
+  const { models, current, power } = modelCache!;
+  const seen = modelCache!.seen?.length ? [modelNote("Aucun modèle dans les menus du site. Boutons essayés :\n" + modelCache!.seen.join("\n"), "note seen")] : [];
+  if (!models.length && !power) {
+    menu.replaceChildren(modelNote("Aucun modèle trouvé dans le menu du site."), ...seen);
     return;
   }
-  menu.replaceChildren(...models.map(model => {
-    const item = document.createElement("button");
-    item.type = "button";
-    item.setAttribute("role", "menuitemradio");
-    item.setAttribute("aria-checked", String(model.label === current));
-    const name = document.createElement("span");
-    name.className = "model-name";
-    name.textContent = model.label;
-    item.append(name);
-    if (model.detail) {
-      const detail = document.createElement("span");
-      detail.className = "model-detail";
-      detail.textContent = model.detail;
-      item.append(detail);
-    }
-    item.addEventListener("click", () => void chooseModel(session, model.label));
-    return item;
-  }));
+  menu.replaceChildren(
+    ...(power && models.length ? [modelNote("Modèle", "group-title")] : []),
+    ...models.map(model => choiceButton(model, model.label === current, () => void chooseModel(session, model.label))),
+    ...(power ? [modelNote("Puissance", "group-title"),
+      ...power.levels.map((level, index) => choiceButton(level, level.label === power.current, () => void choosePower(session, level.label, index), "power"))] : []),
+    ...seen
+  );
   menu.querySelector<HTMLElement>('[aria-checked="true"], button')?.focus();
 }
 
@@ -1649,10 +1656,26 @@ async function chooseModel(session: RelaySession, label: string): Promise<void> 
     const current = await session.chooseModel(label) ?? label;
     if (modelCache?.session === session) modelCache.current = current;
     if (relay !== session) return;
-    showModelLabel(current);
+    showModelLabel();
     showRelayState("Modèle : " + current + ".");
   } catch (error) {
-    if (relay === session) showRelayState("Échec : " + (error instanceof Error ? error.message : String(error)) + ".", { failed: true });
+    if (relay === session) showRelayState("Échec : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
+  }
+  relayText.focus();
+}
+
+async function choosePower(session: RelaySession, label: string, index: number): Promise<void> {
+  closeModels();
+  if (modelCache?.session === session && modelCache.power?.current === label) return;
+  showRelayState("Changement de puissance sur le site…", { busy: true });
+  try {
+    const current = await session.choosePower(label, index) ?? label;
+    if (modelCache?.session === session && modelCache.power) modelCache.power.current = current;
+    if (relay !== session) return;
+    showModelLabel();
+    showRelayState("Puissance : " + current + ".");
+  } catch (error) {
+    if (relay === session) showRelayState("Échec : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
   }
   relayText.focus();
 }
@@ -1688,47 +1711,16 @@ relayText.addEventListener("keydown", event => {
   event.preventDefault();
   void sendRelay();
 });
-/* « + Nouvelle conversation »: a menu of the sites, each starting one in the reader. */
-const newButton = byId("new-conversation");
-const newMenu = byId("new-menu");
-newMenu.replaceChildren(...[...relayProviders].sort((a, b) => providers[a].localeCompare(providers[b])).map(provider => {
-  const item = document.createElement("button");
-  item.type = "button";
-  item.setAttribute("role", "menuitem");
-  item.dataset.provider = provider;
-  item.innerHTML = providerIcon(provider);
-  item.append(providers[provider]);
-  item.addEventListener("click", () => {
-    showNewMenu(false);
-    const params = new URLSearchParams({ new: provider });
-    if (shownFolder() && shownFolder() !== "none") params.set("folder", shownFolder());
-    if (shownTag()) params.set("tag", shownTag());
-    history.pushState(null, "", "?" + params.toString());
-    void route();
-  });
-  return item;
-}));
-
-function showNewMenu(open: boolean): void {
-  newMenu.hidden = !open;
-  newButton.setAttribute("aria-expanded", String(open));
-  if (open) newMenu.querySelector<HTMLElement>("button")?.focus();
-}
-
-newButton.addEventListener("click", () => showNewMenu(newMenu.hidden));
-newMenu.addEventListener("keydown", event => {
-  const items = [...newMenu.querySelectorAll<HTMLElement>("button")];
-  const at = items.indexOf(document.activeElement as HTMLElement);
-  if (event.key === "Escape") {
-    showNewMenu(false);
-    newButton.focus();
-  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-  }
-});
-document.addEventListener("click", event => {
-  if (!newMenu.hidden && !newMenu.contains(event.target as Node) && event.target !== newButton) showNewMenu(false);
+/* « + Nouvelle conversation »: straight to the page for the first question, on the site used last. */
+const LAST_SITE = "archivist.relay.site";
+byId("new-conversation").addEventListener("click", () => {
+  const sorted = [...relayProviders].sort((a, b) => providers[a].localeCompare(providers[b]));
+  const last = localStorage.getItem(LAST_SITE) as ArchiveSummary["provider"] | null;
+  const params = new URLSearchParams({ new: last && relayProviders.has(last) ? last : sorted[0]! });
+  if (shownFolder() && shownFolder() !== "none") params.set("folder", shownFolder());
+  if (shownTag()) params.set("tag", shownTag());
+  history.pushState(null, "", "?" + params.toString());
+  void route();
 });
 byId("relay-stop").addEventListener("click", () => relay?.stop());
 byId("relay-open").addEventListener("click", () => expandRelay(true, { focus: true }));

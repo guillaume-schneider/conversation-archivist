@@ -10,7 +10,7 @@ import { conversationKey } from "../library/conversation-key";
 import { fingerprint } from "../library/fingerprint";
 import { isStableId, mergeArchive } from "../library/merge";
 import type { PreparationResult } from "../adapters/types";
-import { relayChooseModel, relayModels, relaySend, relayState } from "./relay";
+import { relayChooseModel, relayChoosePower, relayModels, relaySend, relayState } from "./relay";
 import {
   SCHEMA_VERSION,
   type AnalyzeResult,
@@ -41,7 +41,8 @@ type RequestMessage =
   | { type: "ARCHIVIST_RELAY_SEND"; text: string }
   | { type: "ARCHIVIST_RELAY_STATE" }
   | { type: "ARCHIVIST_RELAY_MODELS" }
-  | { type: "ARCHIVIST_RELAY_MODEL"; label: string };
+  | { type: "ARCHIVIST_RELAY_MODEL"; label: string }
+  | { type: "ARCHIVIST_RELAY_POWER"; label: string; index: number };
 
 const isolatedWindow = window as Window & { archivistListenerInstalled?: boolean };
 if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
@@ -57,10 +58,11 @@ if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
 
 async function handleMessage(message: RequestMessage) {
   if (message.type === "ARCHIVIST_ANALYZE") return analyze();
-  if (message.type === "ARCHIVIST_RELAY_MODELS" || message.type === "ARCHIVIST_RELAY_MODEL") {
+  if (message.type === "ARCHIVIST_RELAY_MODELS" || message.type === "ARCHIVIST_RELAY_MODEL" || message.type === "ARCHIVIST_RELAY_POWER") {
     const adapter = getAdapter();
     if (!adapter) throw new Error("Page non prise en charge.");
     if (message.type === "ARCHIVIST_RELAY_MODELS") return relayModels(adapter.provider);
+    if (message.type === "ARCHIVIST_RELAY_POWER") return { current: await relayChoosePower(adapter.provider, message.label, message.index) ?? null };
     return { current: await relayChooseModel(adapter.provider, message.label) ?? null };
   }
   if (message.type === "ARCHIVIST_RELAY_SEND" || message.type === "ARCHIVIST_RELAY_STATE") {

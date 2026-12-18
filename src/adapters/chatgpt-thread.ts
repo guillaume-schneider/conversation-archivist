@@ -20,6 +20,7 @@
  * export snapshots messages while sweeping the scroller (see ThreadCapture).
  */
 import type { MessageRole } from "../shared/schema";
+import { later } from "../shared/clock";
 import { textOf } from "../shared/utils";
 import type { ThreadMessage } from "./thread-capture";
 import type { PreparationResult } from "./types";
@@ -119,16 +120,16 @@ function settle(root: Element, quietMs: number, maxMs: number): Promise<void> {
   return new Promise((resolve) => {
     const done = (): void => {
       observer.disconnect();
-      clearTimeout(quiet);
-      clearTimeout(limit);
+      quiet();
+      limit();
       resolve();
     };
     const observer = new MutationObserver(() => {
-      clearTimeout(quiet);
-      quiet = setTimeout(done, quietMs);
+      quiet();
+      quiet = later(quietMs, done);
     });
-    let quiet = setTimeout(done, quietMs);
-    const limit = setTimeout(done, maxMs);
+    let quiet = later(quietMs, done);
+    const limit = later(maxMs, done);
     observer.observe(root, { childList: true, subtree: true });
   });
 }

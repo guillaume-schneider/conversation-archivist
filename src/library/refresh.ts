@@ -6,6 +6,9 @@ import type { AnalyzeResult, ArchiveSummary, ExportJob, ExportOptions, LibraryUp
  * « Mettre à jour l’archive » does, and the window closes once the last one is done.
  */
 
+/** Added to the address of the pages opened behind, so they behave as if seen (content/page-visible.ts). */
+export const RELAY_MARK = "archivist-relay";
+
 export type RefreshOutcome =
   | { status: "updated"; update: LibraryUpdate }
   | { status: "failed"; reason: string }
@@ -97,15 +100,18 @@ export class RefreshSession {
     if (windowId !== undefined) await chrome.windows.remove(windowId).catch(() => undefined);
   }
 
-  protected async open(url: string): Promise<number> {
+  protected async open(address: string): Promise<number> {
+    // The mark that lets the page know it is drawn behind: see content/page-visible.ts.
+    const url = address.includes("#") ? address : address + "#" + RELAY_MARK;
     if (this.tabId !== undefined) {
       const tab = await chrome.tabs.update(this.tabId, { url }).catch(() => undefined);
       if (tab?.id !== undefined) return tab.id;
       await this.close(); // Closed by hand meanwhile: open another.
     }
     // Not focused: it opens behind, and may stay there. Not minimized: a minimized window is
-    // not drawn, and the sites then stop loading the conversation.
-    const created = await chrome.windows.create({ url, focused: false, type: "normal", width: 1100, height: 900 });
+    // not drawn, and the sites then stop loading the conversation. Wide as a desktop's: narrower,
+    // ChatGPT trades its model picker for a compact one holding only the effort.
+    const created = await chrome.windows.create({ url, focused: false, type: "normal", width: 1440, height: 900 });
     const tab = created?.tabs?.[0];
     if (created?.id === undefined || tab?.id === undefined) throw new Error("fenêtre impossible à ouvrir");
     this.windowId = created.id;

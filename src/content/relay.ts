@@ -1,3 +1,4 @@
+import { sleep } from "../shared/clock";
 import type { ArchivedMessage, Provider } from "../shared/schema";
 
 /**
@@ -96,10 +97,10 @@ const controls: Partial<Record<Provider, SiteControls>> = {
       "[data-talvt-turn-state='in_progress']"
     ],
     model: [
-      "button[data-testid='model-switcher-dropdown-button']",
       "button[aria-label='Select ChatGPT model']",
       "button[aria-haspopup='menu'][aria-label*='model' i]",
-      "button[aria-haspopup='menu'][aria-label*='modèle' i]"
+      "button[aria-haspopup='menu'][aria-label*='modèle' i]",
+      "button[data-testid='model-switcher-dropdown-button']"
     ]
   },
   gemini: {
@@ -122,6 +123,9 @@ const controls: Partial<Record<Provider, SiteControls>> = {
     ],
     model: [
       "gem-button.gds-mode-switch-button button",
+      "button:has([data-test-id='logo-pill-label-container'])",
+      "button[aria-label*='sélecteur de mode' i]",
+      "button[aria-label*='mode selector' i]",
       "button[data-test-id='bard-mode-menu-button']",
       "bard-mode-switcher button",
       "button[aria-label*='sélecteur de mode' i]",
@@ -141,7 +145,12 @@ export function relayControls(provider: Provider): SiteControls {
 
 function first<T extends Element>(selectors: string[]): T | null {
   for (const selector of selectors) {
-    const found = document.querySelector<T>(selector);
+    let found: T | null = null;
+    try {
+      found = document.querySelector<T>(selector);
+    } catch {
+      continue; // a selector this browser does not know
+    }
     if (found) return found;
   }
   return null;
@@ -210,46 +219,251 @@ function visibleText(element: Element): string {
   const words: string[] = [];
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement?.closest("mat-icon, gem-icon, svg, .sr-only, [aria-hidden='true']")) continue;
+    // Icons and screen-reader text inside it; not a folded list around it (ChatGPT hides its models so).
+    const hidden = node.parentElement?.closest("mat-icon, gem-icon, svg, .sr-only, [aria-hidden='true']");
+    if (hidden && (hidden === element || element.contains(hidden))) continue;
     if (node.textContent?.trim()) words.push(node.textContent);
   }
   return words.join(" ");
 }
 
-/** The models the site offers: its menu opened, read, and closed again. */
-export async function relayModels(provider: Provider): Promise<{ current?: string; models: RelayModel[] }> {
-  const menu = await openModelMenu(provider);
-  const models = menuItems(menu).map(model).filter(each => each.label);
-  closeMenu(menu);
-  await settle();
-  // The menu's own name for the model first: the picker may word it otherwise (Gemini's « Gemini Neon »).
-  const current = models.find(each => each.selected)?.label ?? currentModel(provider);
-  return { ...(current ? { current } : {}), models };
+/** What the site's menu offers: its models, and how hard they think when the site lets you say. */
+export interface RelayChoices {
+  current?: string;
+  models: RelayModel[];
+  power?: { current?: string; levels: RelayModel[] };
+  /** When no menu listed models: each picker tried, and what its menu held. */
+  seen?: string[];
+}
+
+/** The models and power levels the site offers: its menu opened, read, and closed again. */
+export async function relayModels(provider: Provider): Promise<RelayChoices> {
+  // The menu with the models first; a picker with only the power (ChatGPT's compact one) otherwise.
+  const read = (needModels: boolean) => inModelMenus(provider, async (menu, found) => {
+    const models = found.models.map(model).filter(each => each.label);
+    if (needModels ? !models.length : !found.power) return undefined;
+    const levels = await powerLevels(menu, found.power);
+    // The menu's own name for the model first: the picker may word it otherwise (Gemini's « Gemini Neon »).
+    // Without models in the menu, the picker's words are no model's name (ChatGPT's « Select effort »).
+    const current = models.find(each => each.selected)?.label ?? (models.length ? currentModel(provider) : undefined);
+    const level = levels.find(each => each.selected)?.label;
+    return {
+      ...(current ? { current } : {}),
+      models,
+      ...(levels.length ? { power: { ...(level ? { current: level } : {}), levels } } : {})
+    };
+  });
+  const found = await read(true);
+  if (found) return found;
+  const seen: string[] = [];
+  await inModelMenus(provider, async (menu, read) => {
+    seen.push(describe(read, menu));
+    return undefined;
+  }, { onPicker: picker => seen.push("« " + clean(picker.getAttribute("aria-label") ?? visibleText(picker)) + " » (" + innerWidth + " px)") });
+  return { ...(await read(false) ?? { models: [] }), seen };
 }
 
 /** Picks a model in the site's menu; returns the one the site then shows. */
 export async function relayChooseModel(provider: Provider, label: string): Promise<string | undefined> {
   if (isStreaming(relayControls(provider))) throw new RelayError("Le site écrit encore sa réponse : le modèle se change après.");
-  const menu = await openModelMenu(provider);
-  const item = menuItems(menu).find(each => itemLabel(each) === label);
-  if (!item) {
-    closeMenu(menu);
-    throw new RelayError("Le modèle « " + label + " » n’est plus proposé par le site.");
+  const chosen = await inModelMenus(provider, async (_menu, found) => {
+    const item = found.models.find(each => itemLabel(each) === label);
+    if (!item) return undefined;
+    press(item);
+    await settle();
+    return label;
+  });
+  if (!chosen) throw new RelayError("Le modèle « " + label + " » n’est plus proposé par le site.");
+  return chosen;
+}
+
+/** Sets how hard the model thinks: Claude's « Effort », ChatGPT's « Power » slider, Gemini's « Niveau de réflexion ». */
+export async function relayChoosePower(provider: Provider, label: string, index: number): Promise<string | undefined> {
+  if (isStreaming(relayControls(provider))) throw new RelayError("Le site écrit encore sa réponse : la puissance se change après.");
+  const chosen = await inModelMenus(provider, async (menu, { power }) => {
+    if (!power) return undefined;
+    return setPower(menu, power, label, index);
+  }, { modelsFirst: true });
+  if (!chosen) throw new RelayError("Le site ne propose plus de réglage de puissance.");
+  return chosen;
+}
+
+async function setPower(menu: HTMLElement, power: PowerControl, label: string, index: number): Promise<string> {
+  if (power.kind === "slider") {
+    const min = Number(power.slider.getAttribute("aria-valuemin") ?? 0);
+    if (!await setSlider(power.slider, min + index)) throw new RelayError("Le curseur de puissance du site n’a pas bougé.");
+    await settle();
+    return sliderName(menu, power.slider) ?? label;
   }
+  const items = power.kind === "radios" ? power.items : (await openSubmenu(menu, power.trigger)).items;
+  const item = items.find(each => itemLabel(each) === label);
+  if (!item) throw new RelayError("Le niveau « " + label + " » n’est plus proposé par le site.");
   press(item);
-  await waitFor(() => !menu.isConnected || menu.hidden || menu.getAttribute("data-state") === "closed", 2000);
-  if (menu.isConnected && !menu.hidden && menu.getAttribute("data-state") !== "closed") closeMenu(menu);
   await settle();
   return label;
+}
+
+/**
+ * Opens each of the site's pickers in turn and hands its menu over, until one gives a result; every
+ * menu opened is closed again.
+ */
+async function inModelMenus<T>(
+  provider: Provider,
+  use: (menu: HTMLElement, found: MenuRead) => Promise<T | undefined>,
+  { modelsFirst = false, onPicker = (_picker: HTMLElement) => {} } = {}
+): Promise<T | undefined> {
+  // The menu that also lists the models first: the one read for the chip, not a compact copy of its power.
+  if (modelsFirst) {
+    const result = await inModelMenus(provider, (menu, found) => found.models.some(item => itemLabel(item)) ? use(menu, found) : Promise.resolve(undefined));
+    if (result !== undefined) return result;
+  }
+  // A new conversation's page may show its picker a moment after its composer.
+  const candidates = await waitFor(() => pickers(provider), 5000);
+  if (!candidates) throw new RelayError("Sélecteur de modèle introuvable sur la page.");
+  let opened = false;
+  for (const picker of candidates.slice(0, 4)) {
+    onPicker(picker);
+    const menu = await openModelMenu(picker);
+    if (!menu) continue;
+    opened = true;
+    try {
+      const result = await use(menu, readMenu(menu));
+      if (result !== undefined) return result;
+    } finally {
+      await closeMenus();
+    }
+  }
+  if (!opened) throw new RelayError("Le menu des modèles ne s’est pas ouvert.");
+  return undefined;
+}
+
+/** A menu, said in a few words: its entries by role and name. */
+function describe(read: MenuRead, menu: HTMLElement): string {
+  const entries = Array.from(menu.querySelectorAll<HTMLElement>(MENU_ITEM)).slice(0, 12)
+    .map(item => (item.getAttribute("role") ?? "").replace("menuitem", "") + ":" + (itemLabel(item) || item.getAttribute("aria-label") || "?"));
+  return "  → " + (entries.join(", ") || "vide") + (read.power ? " [puissance : " + read.power.kind + "]" : "");
+}
+
+/** The buttons that may open the model menu, in the order of the site's selectors. */
+function pickers(provider: Provider): HTMLElement[] | undefined {
+  const found: HTMLElement[] = [];
+  for (const selector of relayControls(provider).model) {
+    try {
+      for (const each of document.querySelectorAll<HTMLElement>(selector)) if (!found.includes(each)) found.push(each);
+    } catch {
+      // a selector this browser does not know
+    }
+  }
+  return found.length ? found : undefined;
+}
+
+type PowerControl =
+  | { kind: "radios"; items: HTMLElement[] }
+  | { kind: "slider"; slider: HTMLElement }
+  | { kind: "submenu"; trigger: HTMLElement };
+
+/** What sets the power, named so in the menu. */
+const POWER = /^(effort|power|puissance|niveau de réflexion|niveau d.effort|réflexion|thinking|reasoning)/i;
+
+/** The menu's models, and its power control: a group of levels, a slider, or a submenu. */
+interface MenuRead {
+  models: HTMLElement[];
+  power?: PowerControl;
+}
+
+function readMenu(menu: Element): MenuRead {
+  const radios = Array.from(menu.querySelectorAll<HTMLElement>("[role='menuitemradio'], [role='option']"));
+  const levels = radios.filter(item => POWER.test(groupName(item)));
+  // Not a level, nor the entry holding a slider (ChatGPT's « Power »).
+  const models = menuItems(menu).filter(item => !levels.includes(item) && !item.querySelector("[role='slider']"));
+  if (levels.length) return { models, power: { kind: "radios", items: levels } };
+  const slider = menu.querySelector<HTMLElement>("[role='slider']");
+  if (slider) return { models, power: { kind: "slider", slider } };
+  const trigger = Array.from(menu.querySelectorAll<HTMLElement>("[role='menuitem']")).find(item => isSubmenu(item) && POWER.test(itemLabel(item)));
+  return { models, ...(trigger ? { power: { kind: "submenu" as const, trigger } } : {}) };
+}
+
+/** The heading of the group an entry is in, like Claude's « Effort » above its levels. */
+function groupName(item: Element): string {
+  const group = item.closest("[role='group']");
+  if (!group) return "";
+  const heading = Array.from(group.children).find(child => !child.hasAttribute("role") && !child.querySelector("[role]") && child.textContent?.trim());
+  return clean(heading?.textContent ?? group.getAttribute("aria-label") ?? "");
+}
+
+async function powerLevels(menu: Element, power: PowerControl | undefined): Promise<RelayModel[]> {
+  if (!power) return [];
+  if (power.kind === "radios") return power.items.map(model).filter(each => each.label);
+  if (power.kind === "submenu") return (await openSubmenu(menu, power.trigger)).items.map(model).filter(each => each.label);
+  return sliderLevels(menu, power.slider);
+}
+
+/**
+ * A slider's levels by name: the site only names the one it is on (« High, 3 of 5. »), so each is
+ * visited in turn and the slider put back where it was.
+ */
+async function sliderLevels(menu: Element, slider: HTMLElement): Promise<RelayModel[]> {
+  const min = Number(slider.getAttribute("aria-valuemin") ?? 0);
+  const max = Number(slider.getAttribute("aria-valuemax"));
+  const start = sliderValue(slider);
+  if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(start) || max < min || max - min > 10) return [];
+  const names: string[] = [];
+  for (let value = min; value <= max; value++) {
+    const reached = await setSlider(slider, value);
+    names.push((reached ? sliderName(menu, slider) : undefined) ?? "Niveau " + (value - min + 1));
+  }
+  await setSlider(slider, start);
+  return names.map((label, at) => ({ label, selected: at + min === start }));
+}
+
+function sliderValue(slider: Element): number {
+  return Number(slider.getAttribute("aria-valuenow"));
+}
+
+/** Moves a slider by its arrow keys, one step at a time, until it shows the value. */
+async function setSlider(slider: HTMLElement, target: number): Promise<boolean> {
+  for (let step = 0; step < 12 && sliderValue(slider) !== target; step++) {
+    const from = sliderValue(slider);
+    key(slider, from < target ? "ArrowRight" : "ArrowLeft");
+    if (await waitFor(() => sliderValue(slider) !== from, 600) === undefined) return false;
+  }
+  await sleep(60);
+  return sliderValue(slider) === target;
+}
+
+/** The slider's level, as the site names it: its value text, or its announcement (« High, 3 of 5. »). */
+function sliderName(menu: Element, slider: Element): string | undefined {
+  const text = slider.getAttribute("aria-valuetext") ?? menu.querySelector("[role='status']")?.textContent ?? "";
+  const name = clean(text.split(",")[0] ?? "");
+  return name && !/^\d+$/.test(name) ? name : undefined;
+}
+
+/** Opens a submenu, or unfolds it in place: hovered, then by keyboard, then pressed. Its entries. */
+async function openSubmenu(menu: Element, trigger: HTMLElement): Promise<{ items: HTMLElement[] }> {
+  const menus = new Set(document.querySelectorAll(MENU));
+  const items = new Set(menu.querySelectorAll(MENU_ITEM));
+  const found = () => {
+    const sub = Array.from(document.querySelectorAll<HTMLElement>(MENU)).find(each => !menus.has(each));
+    if (sub) return menuItems(sub);
+    const added = Array.from(menu.querySelectorAll<HTMLElement>(MENU_ITEM)).filter(item => !items.has(item) && !isSubmenu(item));
+    return added.length ? added : undefined;
+  };
+  const attempts = [() => hover(trigger), () => { trigger.focus(); key(trigger, "ArrowRight"); }, () => press(trigger)];
+  for (const attempt of attempts) {
+    attempt();
+    if (await waitFor(found, 700)) {
+      await settle();
+      return { items: found() ?? [] };
+    }
+  }
+  return { items: [] };
 }
 
 const MENU = "[role='menu'], [role='listbox']";
 const MENU_ITEM = "[role='menuitemradio'], [role='menuitem'], [role='option']";
 
 /** Opens the model menu as a pointer would (some menus ignore a bare click), or by keyboard. */
-async function openModelMenu(provider: Provider): Promise<HTMLElement> {
-  const picker = first<HTMLElement>(relayControls(provider).model);
-  if (!picker) throw new RelayError("Sélecteur de modèle introuvable sur la page.");
+async function openModelMenu(picker: HTMLElement): Promise<HTMLElement | undefined> {
   const before = new Set(document.querySelectorAll(MENU));
   const opened = () => Array.from(document.querySelectorAll<HTMLElement>(MENU)).reverse()
     .find(menu => !before.has(menu) || menu.getAttribute("data-state") === "open") ?? null;
@@ -265,9 +479,8 @@ async function openModelMenu(provider: Provider): Promise<HTMLElement> {
     picker.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
     menu = await waitFor(opened, 1500);
   }
-  if (!menu) throw new RelayError("Le menu des modèles ne s’est pas ouvert.");
-  await settle();
-  return menu;
+  if (menu) await settle();
+  return menu ?? undefined;
 }
 
 /**
@@ -278,16 +491,20 @@ function menuItems(menu: Element): HTMLElement[] {
   // Where the menu has choices, only they are models: ChatGPT's also holds a header and a « Power » slider.
   const radios = menu.querySelectorAll<HTMLElement>("[role='menuitemradio'], [role='option']");
   return Array.from(radios.length ? radios : menu.querySelectorAll<HTMLElement>(MENU_ITEM)).filter(item => {
-    const popup = item.getAttribute("aria-haspopup");
-    if (popup && popup !== "false") return false;
-    if (item.hasAttribute("aria-expanded") || item.classList.contains("expandable")) return false;
+    if (isSubmenu(item)) return false;
     if (/upsell|upgrade/i.test((item.getAttribute("data-test-id") ?? "") + (item.getAttribute("data-testid") ?? ""))) return false;
     return !item.closest("a[href]") && item.getAttribute("aria-disabled") !== "true";
   });
 }
 
+/** An entry that opens another menu (« Older models ») or unfolds one (« Niveau de réflexion »). */
+function isSubmenu(item: Element): boolean {
+  const popup = item.getAttribute("aria-haspopup");
+  return Boolean(popup && popup !== "false") || item.hasAttribute("aria-expanded") || item.classList.contains("expandable");
+}
+
 const NAME = "[data-testid*='title'], .label, .title, [class*='title' i]:not([class*='container' i])";
-const DETAIL = ".sublabel, .description, [class*='description' i], [class*='sublabel' i], [class*='subtitle' i]";
+const DETAIL = ".sublabel, .description, [class*='description' i], [class*='sublabel' i], [class*='subtitle' i], .cds-badge, [class*='footnote' i], .text-tertiary";
 
 function model(item: HTMLElement): RelayModel {
   const label = itemLabel(item);
@@ -297,7 +514,8 @@ function model(item: HTMLElement): RelayModel {
 
 /** An entry's name: its title, else its first line, without the description under it. */
 function itemLabel(item: HTMLElement): string {
-  const named = item.querySelector(NAME);
+  // Its title, or the innermost of its truncated lines: Claude's « Medium » without its « Recommended » badge.
+  const named = item.querySelector(NAME) ?? Array.from(item.querySelectorAll(".truncate")).find(each => !each.querySelector(".truncate"));
   if (named) return clean(visibleText(named));
   const lines = typeof item.innerText === "string" ? item.innerText.split("\n").filter(line => line.trim()) : [];
   return clean(lines[0] ?? visibleText(item));
@@ -320,6 +538,32 @@ function pointer(element: HTMLElement): void {
 function press(element: HTMLElement): void {
   pointer(element);
   element.click();
+}
+
+function hover(element: HTMLElement): void {
+  const init = { bubbles: true, cancelable: true, pointerType: "mouse", isPrimary: true, pointerId: 1 };
+  const Pointer = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+  for (const type of ["pointerover", "pointerenter", "pointermove"]) element.dispatchEvent(new Pointer(type, init));
+  for (const type of ["mouseover", "mouseenter", "mousemove"]) element.dispatchEvent(new MouseEvent(type, init));
+}
+
+function key(element: HTMLElement, name: string): void {
+  element.dispatchEvent(new KeyboardEvent("keydown", { key: name, code: name, bubbles: true, cancelable: true }));
+}
+
+function isOpen(menu: Element): boolean {
+  return menu.isConnected && !(menu as HTMLElement).hidden && menu.getAttribute("data-state") !== "closed";
+}
+
+/** Closes the menus still open, submenus first, one Escape at a time. */
+async function closeMenus(): Promise<void> {
+  for (let tries = 0; tries < 3; tries++) {
+    const open = Array.from(document.querySelectorAll(MENU)).filter(isOpen);
+    const last = open[open.length - 1];
+    if (!last) return;
+    closeMenu(last);
+    await settle();
+  }
 }
 
 function closeMenu(menu: Element): void {
@@ -353,7 +597,7 @@ function selectAll(element: HTMLElement): void {
 }
 
 function settle(): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, 150));
+  return sleep(150);
 }
 
 async function waitFor<T>(check: () => T | Promise<T>, timeout: number): Promise<T | undefined> {
@@ -362,6 +606,6 @@ async function waitFor<T>(check: () => T | Promise<T>, timeout: number): Promise
     const value = await check();
     if (value) return value;
     if (Date.now() > deadline) return undefined;
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await sleep(100);
   }
 }

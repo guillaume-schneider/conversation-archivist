@@ -11,21 +11,24 @@ function contentScript(): Plugin {
     name: "archivist-content-script",
     apply: "build",
     async generateBundle() {
-      const result = await build({
-        configFile: false,
-        logLevel: "silent",
-        build: {
-          write: false,
-          rollupOptions: {
-            input: resolve(__dirname, "src/content/content-script.ts"),
-            output: { format: "iife", entryFileNames: "assets/content-script.js", inlineDynamicImports: true }
+      // The content script, and the one run in the page itself in the windows the extension opens.
+      for (const name of ["content-script", "page-visible"]) {
+        const result = await build({
+          configFile: false,
+          logLevel: "silent",
+          build: {
+            write: false,
+            rollupOptions: {
+              input: resolve(__dirname, "src/content/" + name + ".ts"),
+              output: { format: "iife", entryFileNames: "assets/" + name + ".js", inlineDynamicImports: true }
+            }
           }
-        }
-      });
-      const [output] = Array.isArray(result) ? result : [result];
-      const chunk = "output" in output ? output.output[0] : undefined;
-      if (!chunk || chunk.type !== "chunk") throw new Error("Content script build produced no chunk");
-      this.emitFile({ type: "asset", fileName: "assets/content-script.js", source: chunk.code });
+        });
+        const [output] = Array.isArray(result) ? result : [result];
+        const chunk = "output" in output ? output.output[0] : undefined;
+        if (!chunk || chunk.type !== "chunk") throw new Error(name + " build produced no chunk");
+        this.emitFile({ type: "asset", fileName: "assets/" + name + ".js", source: chunk.code });
+      }
     }
   };
 }

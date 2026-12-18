@@ -1,4 +1,5 @@
 import type { DiagnosticWarning, MessageRole } from "./schema";
+import { later, sleep } from "./clock";
 
 export function textOf(element: Element | null | undefined): string {
   return (element?.textContent ?? "").replace(/\u00a0/g, " ").trim();
@@ -46,23 +47,23 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 
 export function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  return sleep(ms);
 }
 
 /** Resolves once `target` has stopped mutating for `quiet` ms, or after `max` ms at the latest. */
 export function settle(target: Node, max: number, quiet = 40): Promise<void> {
   return new Promise((resolve) => {
-    const limit = setTimeout(done, max);
-    let timer = setTimeout(done, quiet);
+    const limit = later(max, done);
+    let timer = later(quiet, done);
     const observer = new MutationObserver(() => {
-      clearTimeout(timer);
-      timer = setTimeout(done, quiet);
+      timer();
+      timer = later(quiet, done);
     });
     observer.observe(target, { childList: true, subtree: true, characterData: true, attributes: true });
     function done() {
       observer.disconnect();
-      clearTimeout(timer);
-      clearTimeout(limit);
+      timer();
+      limit();
       resolve();
     }
   });
@@ -78,8 +79,8 @@ export function waitUntil(target: Element, check: () => boolean, max: number, si
       observer.disconnect();
       target.removeEventListener("scroll", test);
       signal?.removeEventListener("abort", test);
-      clearInterval(tick);
-      clearTimeout(limit);
+      stopTick();
+      limit();
       if (value instanceof Error) reject(value);
       else resolve(value);
     };
@@ -95,8 +96,8 @@ export function waitUntil(target: Element, check: () => boolean, max: number, si
     observer.observe(target, { childList: true, subtree: true });
     target.addEventListener("scroll", test, { passive: true });
     signal?.addEventListener("abort", test);
-    const tick = setInterval(test, 250);
-    const limit = setTimeout(() => finish(false), max);
+    let stopTick = later(250, function again() { test(); stopTick = later(250, again); });
+    const limit = later(max, () => finish(false));
     test();
   });
 }

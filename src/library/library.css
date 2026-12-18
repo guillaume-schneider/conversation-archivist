@@ -394,8 +394,3 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 #new-conversation { margin-right: auto; color: white; font-weight: 650; background: var(--accent-solid); border-color: var(--accent-solid); }
 #new-conversation:hover { background: var(--accent-solid-hover); }
 .toolbar { position: relative; }
-#new-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; display: grid; min-width: 200px; padding: 6px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 10px 30px color-mix(in oklch, var(--text) 16%, transparent); }
-#new-menu[hidden] { display: none; }
-#new-menu button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; color: var(--text); text-align: left; background: none; border: 0; border-radius: 6px; }
-#new-menu button:hover, #new-menu button:focus-visible { background: var(--hover); }
-#new-menu svg { width: 18px; height: 18px; flex: none; }

@@ -1,4 +1,4 @@
-import type { RelayModel, RelaySent, RelayState } from "../content/relay";
+import type { RelayChoices, RelaySent, RelayState } from "../content/relay";
 import type { ArchiveSummary } from "../shared/schema";
 import { pause, RefreshSession, type RefreshOutcome } from "./refresh";
 
@@ -106,11 +106,21 @@ export class RelaySession extends RefreshSession {
   }
 
   /** The models the site offers, its window opened if need be. */
-  async models(progress: (step: RelayProgress) => void = () => {}): Promise<{ current?: string; models: RelayModel[] }> {
+  async models(progress: (step: RelayProgress) => void = () => {}): Promise<RelayChoices> {
     return this.exclusive(async () => {
       const tabId = await this.connect(progress);
       if (tabId === undefined) throw new Error(this.stopped ? "arrêté" : "conversation introuvable ou connexion requise");
-      return this.send<{ current?: string; models: RelayModel[] }>(tabId, { type: "ARCHIVIST_RELAY_MODELS" });
+      return this.send<RelayChoices>(tabId, { type: "ARCHIVIST_RELAY_MODELS" });
+    });
+  }
+
+  /** Sets how hard the model thinks, as the site lets you; resolves to the level it then shows. */
+  async choosePower(label: string, index: number): Promise<string | undefined> {
+    return this.exclusive(async () => {
+      const tabId = await this.connect(() => {});
+      if (tabId === undefined) throw new Error("conversation introuvable ou connexion requise");
+      const { current } = await this.send<{ current: string | null }>(tabId, { type: "ARCHIVIST_RELAY_POWER", label, index });
+      return current ?? undefined;
     });
   }
 
