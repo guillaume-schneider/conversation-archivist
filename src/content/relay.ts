@@ -317,8 +317,8 @@ async function inModelMenus<T>(
     const result = await inModelMenus(provider, (menu, found) => found.models.some(item => itemLabel(item)) ? use(menu, found) : Promise.resolve(undefined));
     if (result !== undefined) return result;
   }
-  // A new conversation's page may show its picker a moment after its composer.
-  const candidates = await waitFor(() => pickers(provider), 5000);
+  // A new conversation's page may build its picker well after its composer (Gemini, in a window not drawn).
+  const candidates = await waitFor(() => pickers(provider), 20_000);
   if (!candidates) throw new RelayError("Sélecteur de modèle introuvable sur la page.");
   let opened = false;
   for (const picker of candidates.slice(0, 4)) {

@@ -806,6 +806,8 @@ test("a page the extension opens behind acts as seen, and the person's own tabs 
     Object.defineProperty(window.Document.prototype, "hidden", { configurable: true, get: () => hidden });
     window.requestAnimationFrame = () => 1;
     window.cancelAnimationFrame = () => {};
+    // The browser's observer, silent as in a page it does not draw.
+    window.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
     window.eval(bundles["content/page-visible"]);
     return window;
   };
@@ -825,10 +827,19 @@ test("a page the extension opens behind acts as seen, and the person's own tabs 
   behind.cancelAnimationFrame(behind.requestAnimationFrame(() => { cancelled = false; }));
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(cancelled, true);
+  // A part built once it shows (Gemini's model picker): its observer is told all the same.
+  const told = [];
+  const watcher = new behind.IntersectionObserver(entries => told.push(...entries.map(entry => entry.isIntersecting)));
+  const spot = behind.document.body.appendChild(behind.document.createElement("div"));
+  watcher.observe(spot);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.deepEqual(told, [true], "on screen, said once");
+  watcher.disconnect();
   behind.close();
 
   const own = open("https://chatgpt.com/c/abc", true);
   assert.equal(own.document.visibilityState, "hidden", "the person's own tab is left as it is");
+  assert.equal(own.IntersectionObserver.name, "", "its observer the browser's own");
   assert.equal(own.sessionStorage.getItem("archivist-relay"), null);
   own.close();
 });

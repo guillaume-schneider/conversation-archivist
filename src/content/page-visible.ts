@@ -26,6 +26,9 @@ function marked(): boolean {
 }
 
 function seeAlways(): void {
+  // The browser's own answer, kept to know when it really does not draw the page.
+  const nativeState = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState")?.get;
+  const reallyHidden = () => nativeState?.call(document) === "hidden";
   const visible = { configurable: true, get: () => "visible" };
   Object.defineProperty(Document.prototype, "visibilityState", visible);
   Object.defineProperty(Document.prototype, "webkitVisibilityState", visible);
@@ -35,7 +38,85 @@ function seeAlways(): void {
   for (const type of ["visibilitychange", "webkitvisibilitychange"]) {
     document.addEventListener(type, event => event.stopImmediatePropagation(), true);
   }
+  watchIntersections(reallyHidden);
+  runFrames();
+}
 
+/**
+ * What is on screen: the browser tells it while drawing, so not in a page it does not draw, and the
+ * sites that build a part once it shows (Gemini's model picker) never build it. There, the
+ * observers are told from where the elements lie, when they start watching and on each scroll.
+ */
+function watchIntersections(reallyHidden: () => boolean): void {
+  const Native = window.IntersectionObserver;
+  if (typeof Native !== "function") return;
+  const live = new Set<Watcher>();
+  class Watcher extends Native {
+    private readonly targets = new Set<Element>();
+    /** What each target was last told: on screen or not. */
+    private readonly told = new Map<Element, boolean>();
+    private readonly tell: IntersectionObserverCallback;
+    private readonly area: Element | Document | null | undefined;
+    private due: number | undefined;
+
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      super(callback, options);
+      this.tell = callback;
+      this.area = options?.root;
+    }
+
+    override observe(target: Element): void {
+      super.observe(target);
+      this.targets.add(target);
+      this.told.delete(target);
+      live.add(this);
+      this.check();
+    }
+
+    override unobserve(target: Element): void {
+      super.unobserve(target);
+      this.targets.delete(target);
+      this.told.delete(target);
+    }
+
+    override disconnect(): void {
+      super.disconnect();
+      this.targets.clear();
+      this.told.clear();
+      live.delete(this);
+    }
+
+    /** Soon, and once for many calls: tells what changed since last told, if the page is not drawn. */
+    check(): void {
+      if (this.due !== undefined) return;
+      this.due = window.setTimeout(() => {
+        this.due = undefined;
+        if (!reallyHidden() || !this.targets.size) return;
+        const view = this.area instanceof Element ? this.area.getBoundingClientRect() : new DOMRect(0, 0, innerWidth, innerHeight);
+        const entries: IntersectionObserverEntry[] = [];
+        for (const target of this.targets) {
+          const box = target.getBoundingClientRect();
+          const left = Math.max(box.left, view.left), right = Math.min(box.right, view.right);
+          const top = Math.max(box.top, view.top), bottom = Math.min(box.bottom, view.bottom);
+          const meets = target.isConnected && left <= right && top <= bottom;
+          if (this.told.get(target) === meets) continue;
+          this.told.set(target, meets);
+          const shared = meets ? new DOMRect(left, top, right - left, bottom - top) : new DOMRect();
+          const area = box.width * box.height;
+          entries.push({
+            target, time: performance.now(), rootBounds: view, boundingClientRect: box, intersectionRect: shared, isIntersecting: meets,
+            intersectionRatio: meets ? (area ? (shared.width * shared.height) / area : 1) : 0
+          } as IntersectionObserverEntry);
+        }
+        if (entries.length) this.tell(entries, this);
+      }, 100);
+    }
+  }
+  window.IntersectionObserver = Watcher;
+  addEventListener("scroll", () => { for (const watcher of live) watcher.check(); }, { capture: true, passive: true });
+}
+
+function runFrames(): void {
   // Animation frames: the browser's when it draws, a timer's when it does not, whichever comes first.
   if (typeof window.requestAnimationFrame !== "function" || typeof window.cancelAnimationFrame !== "function") return;
   const nativeRequest = window.requestAnimationFrame.bind(window);
