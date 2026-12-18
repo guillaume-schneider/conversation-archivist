@@ -8,7 +8,7 @@ Le vocabulaire et le modèle en couches sont décrits dans [connaissance.md](pro
 |---|---|---|
 | 0 | Vocabulaire dans la doc produit, ce plan, schéma | Fait |
 | 1 | Modèle, stockage et synchronisation | Fait |
-| 2 | Retenir dans le lecteur | À faire |
+| 2 | Retenir dans le lecteur | Fait |
 | 3 | Retrouver les brins d’un dossier | À faire |
 | 4 | Insérer un brin dans le relais | À faire |
 | 5 | Format IA d’un dossier, folio d’un dossier | À faire |
@@ -58,6 +58,16 @@ Dans les deux derniers cas, le brin reste lisible par sa copie.
 **Pierres tombales.** Elles ne sont jamais purgées pour l’instant. Elles sont petites ; une purge demandera de savoir que tous les navigateurs les ont vues.
 
 ## Étape 2 — Retenir dans le lecteur
+
+**Fait** dans [brin-reader.ts](../src/library/brin-reader.ts) et [brins.css](../src/library/brins.css), testé par [brins-reader.test.mjs](../tests/unit/brins-reader.test.mjs). Écarts au plan ci-dessous :
+
+- **Surlignage par `<mark>`**, pas par l’API CSS Custom Highlight. Son rendu dans un shadow root n’a pas pu être vérifié, alors que `<mark>` marche partout et se teste avec jsdom. Les marques ne changent pas le texte de la section : la recherche du lecteur et son sommaire, qui le lisent, ne sont pas dérangés. Un brin qui recouvre plusieurs éléments (gras, paragraphes) reçoit une marque par morceau ; les espaces entre blocs sont laissés hors des marques.
+- **Étiquettes dans un champ texte**, séparées par des virgules, avec les étiquettes en usage proposées (`datalist`). Des pastilles comme pour les tags viendront avec la vue « Brins ».
+- **Raccourci R** quand un passage est sélectionné et que le focus n’est pas dans un champ.
+- **Le résumé de l’archive** (`ArchiveSummary`) porte déjà `brinCount` et `brinLabels`, prévus pour l’étape 3 : les suggestions d’étiquettes viennent de là, sans lire les archives.
+- **Une réponse du relais** reconstruit le lecteur : une fenêtre de brin ouverte est remise dans la nouvelle page avec ce qui y était tapé.
+
+Le plan d’origine :
 
 Le lecteur est la page de l’archive, construite dans un shadow root ([library.ts](../src/library/library.ts), `openReader`). Chaque message y est un `<article id=…>`.
 

@@ -9,9 +9,10 @@
 
 ## Brins et folios
 
-Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, synchronisation.
+Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, synchronisation, retenir dans le lecteur.
 
-- [ ] **Retenir dans le lecteur** : sélection, note, étiquettes, surlignage, repère en marge.
+- [x] **Retenir dans le lecteur** : sélection, note, étiquettes, surlignage, repère en marge.
+- [ ] **Essayer dans Chrome** sur de vraies archives des trois sites : sélection dans le shadow root, passages avec formules ou code, position du bouton et de la fenêtre.
 - [ ] **Vue « Brins »** d'un dossier, filtrable par étiquette.
 - [ ] **Insérer un brin** dans « Répondre » et « Nouvelle conversation ».
 - [ ] **Folio d'un dossier** : aperçu, Format IA, .md, nouvelle conversation avec le folio.

@@ -177,6 +177,9 @@ export interface ArchiveSummary {
   sizeBytes: number;
   folderId?: string;
   tags?: string[];
+  /** Brins kept from it (deleted ones aside), and the labels they carry: lists without reading archives. */
+  brinCount?: number;
+  brinLabels?: string[];
 }
 
 export interface LibraryUpdate {

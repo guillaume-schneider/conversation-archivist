@@ -1,0 +1,197 @@
+import { answerQuestions } from "./dialogs.mjs";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { before, test } from "node:test";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { JSDOM } from "jsdom";
+import { build } from "vite";
+
+const bundles = {};
+before(async () => {
+  for (const name of ["background/service-worker", "library/library"]) {
+    const result = await build({
+      configFile: false, logLevel: "silent",
+      build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
+    });
+    bundles[name] = result.output.find(entry => entry.type === "chunk").code;
+  }
+});
+
+const message = (id, role, text, html = "<p>" + text + "</p>") => ({ id, index: 0, role, text, markdown: text, html, sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] });
+const reply = message("a1", "assistant",
+  "L’offre gratuite limite à 100 Go par mois.\nL’offre Pro limite à 1 To par mois.",
+  "<p>L’offre gratuite limite à <strong>100 Go</strong> par mois.</p>\n<p>L’offre Pro limite à 1 To par mois.</p>");
+const archiveOf = (key, extra = {}) => ({
+  schemaVersion: "1.0.0", provider: "claude", key, createdAt: "2026-12-18T10:00:00.000Z", updatedAt: "2026-12-18T10:00:00.000Z", revisions: [],
+  conversation: { title: "Hébergement", url: "https://claude.ai/chat/" + key.slice(7), exportedAt: "2026-12-18T10:00:00.000Z" },
+  messages: [message("u1", "user", "Quelle offre ?"), reply],
+  sources: [], attachments: [], artifacts: [],
+  diagnostics: { status: "complete", provider: "claude", messageCount: 2, sourceCount: 0, attachmentCount: 0, artifactCount: 0, warnings: [] },
+  ...extra
+});
+
+function library(t) {
+  const factory = new IDBFactory();
+  const worker = new JSDOM("", { runScripts: "outside-only" }).window;
+  t.after(() => worker.close());
+  const listeners = [];
+  Object.assign(worker, { indexedDB: factory, IDBKeyRange, structuredClone });
+  worker.chrome = { runtime: { id: "archivist", onMessage: { addListener(fn) { listeners.push(fn); } } } };
+  worker.eval(bundles["background/service-worker"]);
+  const toWorker = request => new Promise(resolve => {
+    for (const fn of listeners) if (fn(request, { id: "archivist", origin: "https://claude.ai" }, resolve) === true) return;
+  });
+  const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  t.after(() => page.close());
+  Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File, Response });
+  page.URL.createObjectURL = () => "blob:x";
+  page.URL.revokeObjectURL = () => {};
+  page.chrome = { runtime: { id: "archivist", getURL: path => "chrome-extension://archivist/" + path, sendMessage: async () => undefined, onMessage: { addListener() {} } } };
+  answerQuestions(page);
+  const dialogs = page.HTMLDialogElement.prototype;
+  dialogs.showModal = function () { this.open = true; };
+  dialogs.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new page.Event("close")); };
+  return { page, doc: page.document, toWorker, start: () => page.eval(bundles["library/library"]) };
+}
+
+const until = async (check, label) => {
+  const deadline = Date.now() + 5000;
+  while (!(await check())) {
+    assert.ok(Date.now() < deadline, typeof label === "function" ? label() : label);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+};
+
+/** Selects in the reader's shadow root as Chrome lets the page read it: ShadowRoot.getSelection(). */
+function select(page, root, startNode, startOffset, endNode, endOffset) {
+  const range = page.document.createRange();
+  range.setStart(startNode, startOffset);
+  range.setEnd(endNode, endOffset);
+  let ranges = [range];
+  root.getSelection = () => ({
+    get isCollapsed() { return !ranges.length || ranges[0].collapsed; },
+    get rangeCount() { return ranges.length; },
+    getRangeAt: n => ranges[n],
+    removeAllRanges: () => { ranges = []; }
+  });
+  page.document.dispatchEvent(new page.Event("selectionchange"));
+}
+
+const textNode = (element, text) => {
+  const walker = element.ownerDocument.createTreeWalker(element, 4);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.data.includes(text)) return node;
+  throw new Error("no text " + text);
+};
+
+test("a passage is kept from the reader, noted, labelled, marked and deleted", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  const key = "claude:read";
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf(key, { brins: [] }), dropped: [] })).error, undefined);
+  page.history.replaceState(null, "", "?key=" + encodeURIComponent(key));
+  start();
+  const host = doc.getElementById("reader-content");
+  await until(() => host.shadowRoot?.getElementById("a1"), "reader open");
+  const root = host.shadowRoot;
+  const article = root.getElementById("a1");
+  const stored = async () => (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key })).archive;
+
+  // « 100 Go par mois », across the bold words.
+  const bold = article.querySelector("section strong").firstChild;
+  const after = textNode(article, " par mois.");
+  select(page, root, bold, 0, after, " par mois".length);
+  const keep = () => article.querySelector(".brin-keep:not([hidden])");
+  await until(keep, "« Retenir » next to the selection");
+  keep().click();
+  await until(() => article.querySelector("mark.brin"), "passage marked");
+  assert.deepEqual([...article.querySelectorAll("mark.brin")].map(mark => mark.textContent), ["100 Go", " par mois"]);
+  let brins = (await stored()).brins.filter(brin => !brin.deleted);
+  assert.equal(brins.length, 1);
+  assert.equal(brins[0].quote.exact, "100 Go par mois");
+  assert.equal(brins[0].markdown, "**100 Go** par mois");
+  assert.equal(brins[0].messageId, "a1");
+  assert.equal(article.querySelector("section").textContent.includes("limite à 100 Go par mois"), true, "the text reads the same");
+
+  // The panel offers a note and labels; suggestions come from the library.
+  const panel = () => article.querySelector(".brin-panel");
+  assert.equal(panel().getAttribute("aria-label"), "Brin retenu");
+  panel().querySelector("textarea").value = "Assez pour nous : on est à 5 Go.";
+  const labels = panel().querySelector("input");
+  labels.value = "contrainte, À revoir, Contrainte";
+  [...panel().querySelectorAll("button")].find(button => button.textContent === "Enregistrer").click();
+  await until(async () => (await stored()).brins[0].note, "note saved");
+  brins = (await stored()).brins;
+  assert.equal(brins[0].note, "Assez pour nous : on est à 5 Go.");
+  assert.deepEqual(brins[0].labels, ["contrainte", "À revoir"]);
+  assert.equal(panel(), null);
+
+  // The marker in the message's header counts and lists them.
+  const marker = () => article.querySelector("header .brin-marker");
+  await until(marker, "marker");
+  assert.equal(marker().textContent, "1");
+  assert.equal(marker().getAttribute("aria-label"), "1 brin retenu dans ce message");
+  marker().click();
+  assert.match(panel().textContent, /Assez pour nous/);
+  assert.deepEqual([...panel().querySelectorAll(".brin-labels li")].map(item => item.textContent), ["contrainte", "À revoir"]);
+  panel().dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(panel(), null, "Escape closes it");
+
+  // Opened again, the reader marks it where it was.
+  doc.getElementById("reader-content").shadowRoot.replaceChildren();
+  page.history.replaceState(null, "", "?key=" + encodeURIComponent(key) + "&again=1");
+  page.dispatchEvent(new page.PopStateEvent("popstate"));
+  await until(() => host.shadowRoot.getElementById("a1")?.querySelector("mark.brin"), "marked again after reopening");
+  const again = host.shadowRoot.getElementById("a1");
+
+  // A click on the passage opens it; « Supprimer » deletes it.
+  again.querySelector("mark.brin").click();
+  const editor = again.querySelector(".brin-panel");
+  assert.equal(editor.querySelector("textarea").value, "Assez pour nous : on est à 5 Go.");
+  [...editor.querySelectorAll("button")].find(button => button.textContent === "Supprimer").click();
+  await until(() => !again.querySelector("mark.brin"), "unmarked");
+  assert.equal(again.querySelector(".brin-marker"), null);
+  assert.equal((await stored()).brins[0].deleted, true);
+});
+
+test("the R key keeps the selection, « Annuler » takes it back, and a changed passage shows its copy", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  const key = "claude:keys";
+  const gone = { id: "old", messageId: "a1", quote: { exact: "1 Po par jour", prefix: "", suffix: "" }, markdown: "1 Po par jour", createdAt: "2026-12-18T09:00:00.000Z", updatedAt: "2026-12-18T09:00:00.000Z" };
+  const lost = { ...gone, id: "lost", messageId: "a9", quote: { exact: "message disparu", prefix: "", suffix: "" }, markdown: "message disparu" };
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf(key, { brins: [gone, lost] }), dropped: [] })).error, undefined);
+  page.history.replaceState(null, "", "?key=" + encodeURIComponent(key));
+  start();
+  const host = doc.getElementById("reader-content");
+  await until(() => host.shadowRoot?.getElementById("a1")?.querySelector(".brin-marker"), "reader open with its brins");
+  const root = host.shadowRoot;
+  const article = root.getElementById("a1");
+
+  const marker = article.querySelector(".brin-marker");
+  assert.ok(marker.classList.contains("changed"));
+  marker.click();
+  assert.match(article.querySelector(".brin-panel").textContent, /Le passage a changé depuis.*1 Po par jour/s);
+  marker.click();
+  assert.equal(article.querySelector(".brin-panel"), null, "the marker closes its list");
+  assert.match(root.querySelector(".brins-elsewhere").textContent, /1 brin dont le message n’est plus dans le fil/);
+
+  const text = textNode(article, "L’offre Pro");
+  select(page, root, text, "L’offre Pro limite à ".length, text, "L’offre Pro limite à 1 To".length);
+  await until(() => article.querySelector(".brin-keep:not([hidden])"), "keep button");
+  doc.dispatchEvent(new page.KeyboardEvent("keydown", { key: "r", bubbles: true }));
+  await until(() => article.querySelector("mark.brin"), "kept with R");
+  assert.equal(article.querySelector("mark.brin").textContent, "1 To");
+  const stored = async () => (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key })).archive;
+  assert.equal((await stored()).brins.filter(brin => !brin.deleted).length, 3);
+
+  [...article.querySelectorAll(".brin-panel button")].find(button => button.textContent === "Annuler").click();
+  await until(() => !article.querySelector("mark.brin"), "taken back");
+  assert.equal((await stored()).brins.filter(brin => !brin.deleted).length, 2);
+
+  // Typing R in a field keeps nothing.
+  select(page, root, text, 0, text, 5);
+  await until(() => article.querySelector(".brin-keep:not([hidden])"), "keep button again");
+  const field = doc.createElement("input");
+  doc.body.append(field);
+  field.dispatchEvent(new page.KeyboardEvent("keydown", { key: "r", bubbles: true, composed: true }));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(article.querySelector("mark.brin"), null);
+});

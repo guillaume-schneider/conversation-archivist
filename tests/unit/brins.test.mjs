@@ -152,6 +152,7 @@ test("brins are kept, edited and deleted in the library, and no rewrite of the a
   assert.equal(await keepBrin("claude:none", { messageId: "a1", quote: { exact: "100 Go", prefix: "", suffix: "" }, markdown: "" }), undefined);
   const { brin, summary } = await keepBrin(key, { messageId: "a1", quote: { exact: "100 Go", prefix: "à ", suffix: " par" }, markdown: "100 Go", labels: ["contrainte"] });
   assert.ok(summary.updatedAt > before.updatedAt, "the archive changed: the sync will carry the brin");
+  assert.deepEqual([summary.brinCount, summary.brinLabels], [1, ["contrainte"]], "the list knows its brins without reading the archive");
 
   // A reply of the relay, built from the archive as it was before the brin: the brin stays.
   await saveArchive({ ...structuredClone(before), messages: [...before.messages, message("u2", "user", "Et la Pro ?")], updatedAt: "2026-12-18T14:00:00.000Z" });

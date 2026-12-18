@@ -113,14 +113,14 @@ function cleanLabel(value: string): string {
   return value.replace(/^#+/, "").replace(/\s+/g, " ").trim().slice(0, MAX_LABEL_LENGTH).trim();
 }
 
-/** Labels cleaned, each once (case and accents aside), at most MAX_LABELS. */
-export function normalizeLabels(labels: readonly string[]): string[] {
+/** Labels cleaned, each once (case and accents aside), at most `max`. */
+export function normalizeLabels(labels: readonly string[], max = MAX_LABELS): string[] {
   const out: string[] = [];
   for (const raw of labels) {
     const label = cleanLabel(raw);
     if (label && !out.some(each => each.localeCompare(label, "fr", { sensitivity: "base" }) === 0)) out.push(label);
   }
-  return out.slice(0, MAX_LABELS);
+  return out.slice(0, max);
 }
 
 function cleanNote(note: string | undefined): string | undefined {

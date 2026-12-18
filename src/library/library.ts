@@ -31,6 +31,7 @@ import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, t
 import type { RelayChoices, RelayModel } from "../content/relay";
 import readerStyles from "../export/reader.css?raw";
 import relayStyles from "./relay.css?raw";
+import { endBrins, showBrins } from "./brin-reader";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
 import { listArchives, readArchive, readFiles, renameArchive, type StoredFile } from "./store";
 import { cleanTag, deleteTag, hasTag, MAX_TAGS, renameTag, sameTag, setTags, tagCounts } from "./tags";
@@ -1754,6 +1755,7 @@ async function openComposer(provider: ArchiveSummary["provider"], folder: string
   }
   main.querySelector("h1")!.textContent = "Que voulez-vous demander à " + name + " ?";
   const root = readerRoot();
+  endBrins();
   root.replaceChildren(style, main);
   if (relay && (relay.archive.key || relay.archive.provider !== provider)) endRelay();
   const intro = main.querySelector(".heading p")!;
@@ -2344,6 +2346,7 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     const parsed = new DOMParser().parseFromString(page, "text/html");
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
     activateReader(root);
+    showBrins(root, archive);
     setUpRelay(archive); // At once: on a refresh in place, the field must not blink out.
     previousUrls.forEach(url => URL.revokeObjectURL(url));
     const heading = root.querySelector<HTMLElement>(".heading h1");
@@ -2402,6 +2405,7 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
 }
 
 function closeReader(): void {
+  endBrins();
   byId("reader-folder").hidden = true;
   byId("reader-tags").replaceChildren();
   readerUrls.forEach(url => URL.revokeObjectURL(url));

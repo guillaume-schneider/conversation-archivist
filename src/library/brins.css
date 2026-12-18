@@ -1,0 +1,107 @@
+/* Brins in the reader: put in its shadow root, next to the archive's own styles. */
+article { position: relative; }
+
+mark.brin {
+  background: var(--highlight);
+  color: inherit;
+  border-radius: 2px;
+  box-shadow: 0 1px 0 var(--warning-line);
+  cursor: pointer;
+}
+mark.brin.flash { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.brin-keep {
+  position: absolute;
+  z-index: 5;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  background: var(--accent-solid);
+  color: oklch(1 0 0);
+  font: 600 13px/1.2 system-ui, sans-serif;
+  box-shadow: 0 4px 14px oklch(0 0 0 / 0.18);
+  cursor: pointer;
+}
+.brin-keep:hover { background: var(--accent-solid-hover); }
+.brin-keep kbd { margin-left: 6px; font: inherit; opacity: 0.75; }
+
+.brin-marker {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: 600 12px/1.4 system-ui, sans-serif;
+  cursor: pointer;
+}
+.brin-marker::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--warning-line); transform: rotate(45deg); }
+.brin-marker:hover { background: var(--hover); }
+.brin-marker.changed { border-style: dashed; }
+
+.brin-panel {
+  position: absolute;
+  z-index: 6;
+  right: 0;
+  width: min(440px, 100%);
+  max-height: 70vh;
+  overflow: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 10px 34px oklch(0 0 0 / 0.2);
+  font: 14px/1.45 system-ui, sans-serif;
+  text-align: left;
+}
+.brin-panel h2 { margin: 0 0 10px; font-size: 14px; color: var(--text-strong); }
+.brin-panel blockquote {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--warning-line);
+  background: var(--sunken);
+  color: var(--text);
+  white-space: pre-wrap;
+  max-height: 9em;
+  overflow: auto;
+}
+.brin-panel label { display: block; margin: 8px 0 4px; font-size: 12px; color: var(--text-muted); }
+.brin-panel textarea, .brin-panel input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.brin-panel textarea { min-height: 4.5em; resize: vertical; }
+.brin-panel .brin-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.brin-panel button {
+  padding: 5px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.brin-panel button:hover { background: var(--hover); }
+.brin-panel button.primary { border-color: var(--accent-solid); background: var(--accent-solid); color: oklch(1 0 0); }
+.brin-panel button.primary:hover { background: var(--accent-solid-hover); }
+.brin-panel button.danger { color: var(--danger); }
+.brin-panel .brin-item { padding: 10px 0; border-top: 1px solid var(--border); }
+.brin-panel .brin-item:first-of-type { border-top: 0; padding-top: 0; }
+.brin-panel .brin-note { margin: 0 0 6px; }
+.brin-panel .brin-labels { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 6px; padding: 0; list-style: none; }
+.brin-panel .brin-labels li { padding: 1px 8px; border-radius: 999px; background: var(--accent-wash); color: var(--accent); font-size: 12px; }
+.brin-panel .brin-changed { margin: 0 0 6px; font-size: 12px; color: var(--warning); }
+.brin-panel .brin-error { margin: 8px 0 0; color: var(--danger); }
+
+.brins-elsewhere { position: relative; margin: 30px 0; display: flex; }

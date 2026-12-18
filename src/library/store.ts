@@ -1,4 +1,4 @@
-import { mergeBrins } from "../shared/brins";
+import { liveBrins, mergeBrins, normalizeLabels } from "../shared/brins";
 import type { ArchiveSummary, StoredArchive } from "../shared/schema";
 
 /**
@@ -255,6 +255,14 @@ export function summarize(archive: StoredArchive): ArchiveSummary {
     fileCount: saved.length - images,
     sizeBytes: json + saved.reduce((total, item) => total + (item.sizeBytes ?? 0), 0),
     ...(archive.folderId ? { folderId: archive.folderId } : {}),
-    ...(archive.tags?.length ? { tags: archive.tags } : {})
+    ...(archive.tags?.length ? { tags: archive.tags } : {}),
+    ...brinFigures(archive)
   };
+}
+
+function brinFigures(archive: StoredArchive): Pick<ArchiveSummary, "brinCount" | "brinLabels"> {
+  const brins = liveBrins(archive);
+  if (!brins.length) return {};
+  const labels = normalizeLabels(brins.flatMap(brin => brin.labels ?? []), Infinity);
+  return { brinCount: brins.length, ...(labels.length ? { brinLabels: labels } : {}) };
 }

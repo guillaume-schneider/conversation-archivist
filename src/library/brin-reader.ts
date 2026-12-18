@@ -1,0 +1,539 @@
+import { htmlToMarkdown } from "../normalization/markdown-converter";
+import { findQuote, liveBrins, normalizeLabels, quoteOf, type BrinInput } from "../shared/brins";
+import type { Brin, StoredArchive } from "../shared/schema";
+import { deleteBrin, editBrin, keepBrin } from "./brins";
+import brinStyles from "./brins.css?raw";
+import { listArchives, readArchive } from "./store";
+
+/**
+ * Brins in the reader. Selecting text in a message shows « Retenir » next to it (or the R
+ * key): the passage is kept at once, and a small panel offers a note and labels. Kept
+ * passages are marked in the text; a marker in the message's header counts them and lists
+ * them. A brin whose passage is no longer in the text (the reply was edited) is listed with
+ * its copy.
+ *
+ * The passage is read and found again on the text the reader shows (the section's text),
+ * whitespace aside: the marks change nothing of that text, so the reader's search and its
+ * summary are not disturbed.
+ */
+
+interface Shown {
+  root: ShadowRoot;
+  key: string;
+  brins: Brin[];
+}
+
+/** A passage selected in a message, ready to be kept: read when kept, not at each move of the selection. */
+interface Pick {
+  article: HTMLElement;
+  section: HTMLElement;
+  range: Range;
+}
+
+let shown: Shown | undefined;
+let pick: Pick | undefined;
+let keepButton: HTMLButtonElement | undefined;
+let panel: HTMLElement | undefined;
+/** Where focus goes back when the panel closes. */
+let panelReturn: HTMLElement | undefined;
+const wired = new WeakSet<ShadowRoot>();
+let listening = false;
+
+/** Shows the archive's brins in the reader just built in `root`, and lets the person keep more. */
+export function showBrins(root: ShadowRoot, archive: StoredArchive): void {
+  // The reader is rebuilt when the archive changes (a reply of the relay): an open panel
+  // goes back into the new page, with what was typed in it.
+  const kept = shown?.key === archive.key && panel ? { panel, article: panel.dataset.article } : undefined;
+  if (!kept) closePanel(false);
+  hideKeep();
+  shown = { root, key: archive.key, brins: liveBrins(archive) };
+  if (!root.querySelector("style.brins")) {
+    const style = document.createElement("style");
+    style.className = "brins";
+    style.textContent = brinStyles;
+    root.append(style);
+  }
+  wire(root);
+  render();
+  if (kept) {
+    const home = kept.article ? articleById(kept.article) : undefined;
+    if (home) home.append(kept.panel);
+    else closePanel(false);
+  }
+}
+
+/** The reader is closed, or shows something else. */
+export function endBrins(): void {
+  closePanel(false);
+  hideKeep();
+  shown = undefined;
+}
+
+function wire(root: ShadowRoot): void {
+  if (!listening) {
+    listening = true;
+    document.addEventListener("selectionchange", updateKeep);
+    document.addEventListener("keydown", event => {
+      if (event.key.toLowerCase() !== "r" || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!pick || keepButton?.hidden !== false || typing(event)) return;
+      event.preventDefault();
+      void keep();
+    });
+    document.addEventListener("pointerdown", event => {
+      if (!panel || panel.dataset.dirty) return;
+      const path = event.composedPath();
+      if (!path.includes(panel) && !path.some(node => (node as Element).classList?.contains("brin-marker"))) closePanel(false);
+    });
+  }
+  if (wired.has(root)) return;
+  wired.add(root);
+  root.addEventListener("click", event => {
+    const mark = (event.target as Element).closest?.("mark.brin") as HTMLElement | null;
+    // The end of a selection made over a kept passage is not a click on it.
+    if (!mark || !shown || panel?.contains(mark) || selected()) return;
+    const brin = shown.brins.find(each => each.id === mark.dataset.brin);
+    const article = mark.closest("article") as HTMLElement | null;
+    if (brin && article) openEditor(brin, article, { below: mark });
+  });
+  // Selecting with the mouse ends with a pointerup, which may come before Chrome's selectionchange.
+  root.addEventListener("pointerup", () => setTimeout(updateKeep, 0));
+}
+
+function typing(event: Event): boolean {
+  const target = event.composedPath()[0] as HTMLElement | undefined;
+  return Boolean(target && (target.isContentEditable || /^(input|textarea|select)$/i.test(target.tagName ?? "")));
+}
+
+function articleById(id: string): HTMLElement | undefined {
+  const element = shown?.root.getElementById(id);
+  return element?.tagName === "ARTICLE" ? element as HTMLElement : undefined;
+}
+
+function sectionOf(article: Element): HTMLElement | null {
+  return article.querySelector<HTMLElement>(":scope > section");
+}
+
+// ——— Selecting and keeping ———
+
+/** The selection, when it lies in one message's text. Chrome gives a shadow root's own selection. */
+function selected(): { range: Range; section: HTMLElement; article: HTMLElement } | undefined {
+  if (!shown) return undefined;
+  const root = shown.root as ShadowRoot & { getSelection?: () => Selection | null };
+  const selection = root.getSelection?.() ?? document.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return undefined;
+  const range = selection.getRangeAt(0);
+  const section = messageSection(range.startContainer);
+  if (!section || section !== messageSection(range.endContainer) || !range.toString().trim()) return undefined;
+  return { range, section, article: section.parentElement as HTMLElement };
+}
+
+function messageSection(node: Node): HTMLElement | undefined {
+  const element = node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
+  const section = element?.closest("article > section") as HTMLElement | null;
+  return section && shown?.root.contains(section) ? section : undefined;
+}
+
+/** What a brin keeps of the selection: its quote in the message's text, and a Markdown copy. */
+function inputOf({ range, section, article }: Pick): BrinInput {
+  const before = document.createRange();
+  before.setStart(section, 0);
+  before.setEnd(range.startContainer, range.startOffset);
+  const start = before.toString().length;
+  const end = start + range.toString().length;
+  const copy = document.createElement("div");
+  copy.append(range.cloneContents());
+  return { messageId: article.id, quote: quoteOf(section.textContent ?? "", start, end), markdown: htmlToMarkdown(copy.innerHTML) };
+}
+
+function updateKeep(): void {
+  const found = selected();
+  if (!found) {
+    // A click on the button itself must not lose what it is about to keep.
+    if (document.activeElement !== keepButton && shown?.root.activeElement !== keepButton) hideKeep();
+    return;
+  }
+  pick = { article: found.article, section: found.section, range: found.range.cloneRange() };
+  const button = keepButton ??= keepButtonElement();
+  found.article.append(button);
+  button.hidden = false;
+  const box = typeof found.range.getBoundingClientRect === "function" ? found.range.getBoundingClientRect() : undefined;
+  const host = found.article.getBoundingClientRect();
+  if (box && host.width) {
+    const left = Math.min(Math.max(box.left - host.left + box.width / 2, 60), host.width - 60);
+    button.style.left = left + "px";
+    button.style.top = box.bottom - host.top + 8 + "px";
+  }
+}
+
+function keepButtonElement(): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "brin-keep";
+  button.hidden = true;
+  button.title = "Retenir ce passage (touche R)";
+  button.innerHTML = "Retenir<kbd>R</kbd>";
+  // Pressed without taking the focus: the selection stays as it is.
+  button.addEventListener("pointerdown", event => event.preventDefault());
+  button.addEventListener("click", () => void keep());
+  button.addEventListener("keydown", event => {
+    if (event.key === "Escape") hideKeep();
+  });
+  return button;
+}
+
+function hideKeep(): void {
+  if (keepButton) {
+    keepButton.hidden = true;
+    keepButton.remove();
+  }
+  pick = undefined;
+}
+
+async function keep(): Promise<void> {
+  const chosen = pick;
+  const key = shown?.key;
+  if (!chosen || !key) return;
+  hideKeep();
+  try {
+    const input = inputOf(chosen);
+    const root = shown!.root as ShadowRoot & { getSelection?: () => Selection | null };
+    (root.getSelection?.() ?? document.getSelection())?.removeAllRanges();
+    const kept = await keepBrin(key, input);
+    if (!kept) throw new Error("Cette archive n’existe plus.");
+    await reload();
+    const article = articleById(kept.brin.messageId) ?? chosen.article;
+    const mark = article.querySelector<HTMLElement>(`mark.brin[data-brin="${kept.brin.id}"]`) ?? undefined;
+    openEditor(kept.brin, article, { fresh: true, ...(mark ? { below: mark } : {}) });
+  } catch (error) {
+    showError(chosen.article, error);
+  }
+}
+
+/** Reads the archive's brins again and marks them. */
+async function reload(): Promise<void> {
+  if (!shown) return;
+  const key = shown.key;
+  const archive = await readArchive(key);
+  if (shown?.key !== key) return;
+  shown.brins = archive ? liveBrins(archive) : [];
+  render();
+}
+
+// ——— Marks and markers ———
+
+interface Entry {
+  brin: Brin;
+  /** Its passage is not in the text any more: shown by its copy. */
+  changed: boolean;
+}
+
+function render(): void {
+  if (!shown) return;
+  const { root, brins } = shown;
+  for (const mark of [...root.querySelectorAll("mark.brin")]) {
+    const parent = mark.parentNode!;
+    mark.replaceWith(...mark.childNodes);
+    parent.normalize();
+  }
+  root.querySelectorAll(".brin-marker, .brins-elsewhere").forEach(element => element.remove());
+
+  const entries = new Map<HTMLElement, Entry[]>();
+  const elsewhere: Entry[] = [];
+  const articles = [...root.querySelectorAll<HTMLElement>("article")];
+  const add = (article: HTMLElement, entry: Entry) => entries.set(article, [...(entries.get(article) ?? []), entry]);
+  for (const brin of brins) {
+    const own = articleById(brin.messageId);
+    // In its message, or in another one when its message's id changed.
+    const home = [own, ...articles.filter(article => article !== own)].find(article => article && mark(article, brin));
+    if (home) add(home, { brin, changed: false });
+    else if (own) add(own, { brin, changed: true });
+    else elsewhere.push({ brin, changed: true });
+  }
+  for (const [article, list] of entries) {
+    const header = article.querySelector(":scope > header") ?? article;
+    header.append(marker(article, list));
+  }
+  if (elsewhere.length) {
+    const box = document.createElement("div");
+    box.className = "brins-elsewhere";
+    box.dataset.article = "";
+    const button = marker(box, elsewhere);
+    button.textContent = elsewhere.length + (elsewhere.length > 1 ? " brins dont le message n’est plus dans le fil" : " brin dont le message n’est plus dans le fil");
+    box.append(button);
+    (articles.at(-1) ?? root.querySelector(".thread"))?.after(box);
+  }
+}
+
+/** Marks the brin's passage in the article's text; false when it is not there. */
+function mark(article: HTMLElement, brin: Brin): boolean {
+  const section = sectionOf(article);
+  const place = section ? findQuote(section.textContent ?? "", brin.quote) : undefined;
+  if (!section || !place) return false;
+  const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+  const parts: { node: Text; from: number; to: number }[] = [];
+  let offset = 0;
+  for (let node = walker.nextNode() as Text | null; node && offset < place.end; node = walker.nextNode() as Text | null) {
+    const from = Math.max(place.start, offset) - offset;
+    const to = Math.min(place.end, offset + node.data.length) - offset;
+    // Whitespace between blocks is left alone: a mark there would sit between list items.
+    if (from < to && node.data.slice(from, to).trim()) parts.push({ node, from, to });
+    offset += node.data.length;
+  }
+  for (const { node, from, to } of parts) {
+    let target = node;
+    if (from > 0) target = target.splitText(from);
+    if (to - from < target.data.length) target.splitText(to - from);
+    const element = document.createElement("mark");
+    element.className = "brin";
+    element.dataset.brin = brin.id;
+    target.replaceWith(element);
+    element.append(target);
+  }
+  return true;
+}
+
+function count(n: number): string {
+  return n + (n > 1 ? " brins" : " brin");
+}
+
+function marker(home: HTMLElement, list: Entry[]): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "brin-marker" + (list.some(entry => entry.changed) ? " changed" : "");
+  button.textContent = String(list.length);
+  button.title = count(list.length) + " retenu" + (list.length > 1 ? "s" : "") + " dans ce message";
+  button.setAttribute("aria-label", button.title);
+  button.setAttribute("aria-haspopup", "dialog");
+  button.addEventListener("click", () => {
+    if (panel?.dataset.list === "true" && panel.parentElement === home) return closePanel(true);
+    openList(home, list, button);
+  });
+  return button;
+}
+
+// ——— Panels ———
+
+function openPanel(home: HTMLElement, below: HTMLElement | undefined, label: string, returnTo?: HTMLElement): HTMLElement {
+  closePanel(false);
+  const element = document.createElement("div");
+  element.className = "brin-panel";
+  element.setAttribute("role", "dialog");
+  element.setAttribute("aria-label", label);
+  element.dataset.article = home.tagName === "ARTICLE" ? home.id : "";
+  element.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      closePanel(true);
+    }
+  });
+  const anchor = below ?? home.querySelector<HTMLElement>(":scope > header") ?? home;
+  const top = typeof anchor.getBoundingClientRect === "function" && home.getBoundingClientRect().height
+    ? anchor.getBoundingClientRect().bottom - home.getBoundingClientRect().top + 6 : 0;
+  element.style.top = Math.max(top, 0) + "px";
+  home.append(element);
+  panel = element;
+  panelReturn = returnTo ?? (home.querySelector<HTMLElement>(".brin-marker") ?? undefined);
+  return element;
+}
+
+function closePanel(restoreFocus: boolean): void {
+  if (!panel) return;
+  panel.remove();
+  panel = undefined;
+  if (restoreFocus) {
+    // The marker may have been rebuilt since: the one in the same place.
+    const target = panelReturn?.isConnected ? panelReturn : undefined;
+    target?.focus();
+  }
+  panelReturn = undefined;
+}
+
+function button(text: string, className: string, action: () => void): HTMLButtonElement {
+  const element = document.createElement("button");
+  element.type = "button";
+  element.textContent = text;
+  if (className) element.className = className;
+  element.addEventListener("click", action);
+  return element;
+}
+
+function quoteBlock(brin: Brin, limit = Infinity): HTMLElement {
+  const block = document.createElement("blockquote");
+  block.textContent = brin.markdown.length > limit ? brin.markdown.slice(0, limit).trimEnd() + "…" : brin.markdown;
+  return block;
+}
+
+const CHANGED = "Le passage a changé depuis : voici la copie retenue.";
+
+function openList(home: HTMLElement, list: Entry[], returnTo: HTMLElement): void {
+  const element = openPanel(home, undefined, count(list.length), returnTo);
+  element.dataset.list = "true";
+  const title = document.createElement("h2");
+  title.textContent = count(list.length) + (home.tagName === "ARTICLE" ? " dans ce message" : "");
+  element.append(title);
+  for (const { brin, changed } of list) {
+    const item = document.createElement("div");
+    item.className = "brin-item";
+    if (changed) item.append(paragraph(CHANGED, "brin-changed"));
+    item.append(quoteBlock(brin, 300));
+    if (brin.note) item.append(paragraph(brin.note, "brin-note"));
+    if (brin.labels?.length) item.append(labelList(brin.labels));
+    const actions = document.createElement("div");
+    actions.className = "brin-actions";
+    if (!changed) actions.append(button("Voir", "", () => {
+      closePanel(false);
+      flashBrin(brin.id);
+    }));
+    actions.append(button("Modifier", "", () => openEditor(brin, home, { changed, returnTo })));
+    item.append(actions);
+    element.append(item);
+  }
+  element.querySelector<HTMLButtonElement>("button")?.focus();
+}
+
+function paragraph(text: string, className: string): HTMLParagraphElement {
+  const element = document.createElement("p");
+  element.className = className;
+  element.textContent = text;
+  return element;
+}
+
+function labelList(labels: string[]): HTMLUListElement {
+  const list = document.createElement("ul");
+  list.className = "brin-labels";
+  list.setAttribute("aria-label", "Étiquettes");
+  for (const label of labels) {
+    const item = document.createElement("li");
+    item.textContent = label;
+    list.append(item);
+  }
+  return list;
+}
+
+/** Labels as typed: separated by commas or semicolons. */
+export function splitLabels(text: string): string[] {
+  return normalizeLabels(text.split(/[,;]/));
+}
+
+function openEditor(brin: Brin, home: HTMLElement, { fresh = false, changed = false, below, returnTo }: { fresh?: boolean; changed?: boolean; below?: HTMLElement; returnTo?: HTMLElement } = {}): void {
+  const element = openPanel(home, below, fresh ? "Brin retenu" : "Brin", returnTo);
+  const title = document.createElement("h2");
+  title.textContent = fresh ? "Brin retenu" : "Brin";
+  element.append(title);
+  if (changed) element.append(paragraph(CHANGED, "brin-changed"));
+  element.append(quoteBlock(brin, 1200));
+
+  const noteId = "brin-note-" + brin.id;
+  const labelsId = "brin-labels-" + brin.id;
+  const noteLabel = document.createElement("label");
+  noteLabel.htmlFor = noteId;
+  noteLabel.textContent = "Note : pourquoi ce passage compte";
+  const note = document.createElement("textarea");
+  note.id = noteId;
+  note.value = brin.note ?? "";
+  const labelsLabel = document.createElement("label");
+  labelsLabel.htmlFor = labelsId;
+  labelsLabel.textContent = "Étiquettes, séparées par des virgules";
+  const labels = document.createElement("input");
+  labels.id = labelsId;
+  labels.value = (brin.labels ?? []).join(", ");
+  labels.placeholder = "contrainte, à revoir…";
+  labels.autocomplete = "off";
+  const suggestions = document.createElement("datalist");
+  suggestions.id = labelsId + "-known";
+  labels.setAttribute("list", suggestions.id);
+  // The labels in use, offered for the one being typed: the field holds a list, and a
+  // suggestion completes its last item.
+  let known: string[] = [];
+  const suggest = () => {
+    const typed = labels.value.split(/[,;]/).slice(0, -1).map(each => each.trim()).filter(Boolean);
+    const head = typed.length ? typed.join(", ") + ", " : "";
+    const unused = known.filter(label => !typed.some(each => each.localeCompare(label, "fr", { sensitivity: "base" }) === 0));
+    suggestions.replaceChildren(...unused.map(label => Object.assign(document.createElement("option"), { value: head + label })));
+  };
+  void knownLabels().then(list => {
+    known = list;
+    suggest();
+  });
+  labels.addEventListener("input", suggest);
+  const error = paragraph("", "brin-error");
+  error.hidden = true;
+  element.append(noteLabel, note, labelsLabel, labels, suggestions, error);
+  const dirty = () => { element.dataset.dirty = "true"; };
+  note.addEventListener("input", dirty);
+  labels.addEventListener("input", dirty);
+
+  const save = async () => {
+    try {
+      await editBrin(shown!.key, brin.id, { note: note.value, labels: splitLabels(labels.value) });
+      closePanel(false);
+      await reload();
+      focusMarker(brin.messageId, returnTo);
+    } catch (failure) {
+      error.textContent = failure instanceof Error ? failure.message : String(failure);
+      error.hidden = false;
+    }
+  };
+  const remove = async () => {
+    try {
+      await deleteBrin(shown!.key, brin.id);
+      closePanel(false);
+      await reload();
+      focusMarker(brin.messageId, returnTo);
+    } catch (failure) {
+      error.textContent = failure instanceof Error ? failure.message : String(failure);
+      error.hidden = false;
+    }
+  };
+  note.addEventListener("keydown", event => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      void save();
+    }
+  });
+  labels.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void save();
+    }
+  });
+  const actions = document.createElement("div");
+  actions.className = "brin-actions";
+  if (fresh) actions.append(button("Annuler", "", () => void remove()));
+  else actions.append(button("Supprimer", "danger", () => void remove()), button("Fermer", "", () => closePanel(true)));
+  actions.append(button("Enregistrer", "primary", () => void save()));
+  element.append(actions);
+  note.focus();
+}
+
+/** Focus back on the message's marker, rebuilt by the change; or where it was. */
+function focusMarker(messageId: string, fallback: HTMLElement | undefined): void {
+  const target = articleById(messageId)?.querySelector<HTMLElement>(".brin-marker") ?? (fallback?.isConnected ? fallback : undefined);
+  target?.focus();
+}
+
+async function knownLabels(): Promise<string[]> {
+  const summaries = await listArchives().catch(() => []);
+  return normalizeLabels(summaries.flatMap(summary => summary.brinLabels ?? []), Infinity)
+    .sort((a, b) => a.localeCompare(b, "fr", { sensitivity: "base" }));
+}
+
+function showError(home: HTMLElement, error: unknown): void {
+  const element = openPanel(home, undefined, "Brin non retenu");
+  element.append(paragraph(error instanceof Error ? error.message : String(error), "brin-error"));
+  const actions = document.createElement("div");
+  actions.className = "brin-actions";
+  actions.append(button("Fermer", "", () => closePanel(true)));
+  element.append(actions);
+  actions.querySelector("button")!.focus();
+}
+
+/** Scrolls to a brin's passage and makes it blink. */
+export function flashBrin(id: string): boolean {
+  const marks = [...(shown?.root.querySelectorAll<HTMLElement>(`mark.brin[data-brin="${id}"]`) ?? [])];
+  if (!marks.length) return false;
+  marks[0]!.scrollIntoView?.({ block: "center" });
+  marks.forEach(element => element.classList.add("flash"));
+  setTimeout(() => marks.forEach(element => element.classList.remove("flash")), 1600);
+  return true;
+}
