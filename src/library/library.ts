@@ -729,7 +729,7 @@ async function renderList(): Promise<void> {
     ? "Aucune archive dans « " + folder.name + " ». Glissez-en une sur le dossier, ou utilisez « Ranger »."
     : "Toutes les archives sont rangées dans un dossier.";
   const view = shownView();
-  renderTabs(view, archives.length, archives.reduce((sum, item) => sum + (item.brinCount ?? 0), 0), all.some(item => item.brinCount));
+  renderTabs(view, archives.length, archives.reduce((sum, item) => sum + (item.brinCount ?? 0), 0));
   list.hidden = view === "brins";
   byId("brin-list").hidden = view !== "brins";
   byId("label-filter").hidden = byId("brins-empty").hidden = true;
@@ -775,9 +775,10 @@ byId("view-tabs").addEventListener("keydown", event => {
   byId(other).focus();
 });
 
-/** The tabs, with their counts: shown once some archive has brins, or while the view is open. */
-function renderTabs(view: "brins" | "", archives: number, brins: number, anyBrin: boolean): void {
-  byId("view-tabs").hidden = !anyBrin && view !== "brins";
+/** The tabs, with their counts, once something is archived. */
+function renderTabs(view: "brins" | "", archives: number, brins: number): void {
+  // Always there once something is archived: the « Brins » tab says what brins are, even empty.
+  byId("view-tabs").hidden = !allArchives.length && view !== "brins";
   for (const [id, value, count] of [["view-archives", "", archives], ["view-brins", "brins", brins]] as const) {
     const tab = byId(id);
     tab.setAttribute("aria-selected", String(view === value));

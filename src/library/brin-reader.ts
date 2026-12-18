@@ -56,6 +56,7 @@ export function showBrins(root: ShadowRoot, archive: StoredArchive): void {
   }
   wire(root);
   render();
+  if (!shown.brins.length) showHint(root);
   if (kept) {
     const home = kept.article ? articleById(kept.article) : undefined;
     if (home) home.append(kept.panel);
@@ -192,22 +193,113 @@ function hideKeep(): void {
 
 async function keep(): Promise<void> {
   const chosen = pick;
-  const key = shown?.key;
-  if (!chosen || !key) return;
+  if (!chosen || !shown) return;
   hideKeep();
+  let input: BrinInput;
   try {
-    const input = inputOf(chosen);
-    const root = shown!.root as ShadowRoot & { getSelection?: () => Selection | null };
-    (root.getSelection?.() ?? document.getSelection())?.removeAllRanges();
+    input = inputOf(chosen);
+  } catch (error) {
+    return showError(chosen.article, error);
+  }
+  const root = shown.root as ShadowRoot & { getSelection?: () => Selection | null };
+  (root.getSelection?.() ?? document.getSelection())?.removeAllRanges();
+  await keepInput(chosen.article, input);
+}
+
+/** The whole text of a message, as a brin. */
+function wholeMessage(article: HTMLElement): BrinInput | undefined {
+  const section = sectionOf(article);
+  const text = section?.textContent ?? "";
+  if (!section || !text.trim()) return undefined;
+  return { messageId: article.id, quote: quoteOf(text, 0, text.length), markdown: htmlToMarkdown(section.innerHTML) };
+}
+
+async function keepInput(home: HTMLElement, input: BrinInput): Promise<void> {
+  const key = shown?.key;
+  if (!key) return;
+  try {
     const kept = await keepBrin(key, input);
     if (!kept) throw new Error("Cette archive n’existe plus.");
+    hintDone();
     await reload();
-    const article = articleById(kept.brin.messageId) ?? chosen.article;
+    const article = articleById(kept.brin.messageId) ?? home;
     const mark = article.querySelector<HTMLElement>(`mark.brin[data-brin="${kept.brin.id}"]`) ?? undefined;
     openEditor(kept.brin, article, { fresh: true, ...(mark ? { below: mark } : {}) });
   } catch (error) {
-    showError(chosen.article, error);
+    showError(home, error);
   }
+}
+
+// ——— Telling that brins exist ———
+
+const HINT = "archivist.brins.hint";
+
+function hintSeen(): boolean {
+  try { return localStorage.getItem(HINT) === "done"; } catch { return false; }
+}
+
+/** The hint has served: kept for good once a brin is kept or the person says « Compris ». */
+function hintDone(): void {
+  try { localStorage.setItem(HINT, "done"); } catch { /* Private browsing: shown again next time. */ }
+  shown?.root.querySelector(".brin-hint")?.remove();
+}
+
+/** Once, above the conversation: what a brin is and how to keep one. */
+function showHint(root: ShadowRoot): void {
+  root.querySelector(".brin-hint")?.remove();
+  const first = root.querySelector("article");
+  if (hintSeen() || !first) return;
+  const hint = document.createElement("aside");
+  hint.className = "brin-hint";
+  hint.setAttribute("aria-label", "Astuce");
+  const text = document.createElement("p");
+  text.innerHTML = "<strong>Gardez ce qui compte.</strong> Sélectionnez un passage d’un message, puis « Retenir » : il devient un brin, avec votre note et vos étiquettes. Vous le retrouvez dans l’onglet « Brins » des archives, et l’insérez dans une autre conversation.";
+  const ok = document.createElement("button");
+  ok.type = "button";
+  ok.textContent = "Compris";
+  ok.addEventListener("click", hintDone);
+  hint.append(text, ok);
+  first.before(hint);
+}
+
+/** « Retenir » in a message's header: keeps the selection in it, or says how, and offers the whole message. */
+function addButton(article: HTMLElement): HTMLButtonElement {
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "brin-add";
+  add.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Retenir</span>';
+  add.title = "Retenir un passage de ce message comme brin";
+  add.setAttribute("aria-label", "Retenir un passage de ce message");
+  add.setAttribute("aria-haspopup", "dialog");
+  // Pressed without taking the focus: a selection made before stays.
+  add.addEventListener("pointerdown", event => event.preventDefault());
+  add.addEventListener("click", () => {
+    const found = selected();
+    if (found?.article === article) {
+      pick = { article, section: found.section, range: found.range.cloneRange() };
+      void keep();
+      return;
+    }
+    if (panel?.dataset.how === "true" && panel.parentElement === article) return closePanel(true);
+    const element = openPanel(article, undefined, "Retenir un passage", add);
+    element.dataset.how = "true";
+    const title = document.createElement("h2");
+    title.textContent = "Retenir un passage";
+    element.append(title, paragraph("Sélectionnez à la souris le passage à garder : « Retenir » apparaît à côté (ou appuyez sur R). Vous pouvez aussi garder le message en entier.", "brin-how"));
+    const actions = document.createElement("div");
+    actions.className = "brin-actions";
+    actions.append(
+      button("Fermer", "", () => closePanel(true)),
+      button("Retenir tout le message", "primary", () => {
+        const input = wholeMessage(article);
+        closePanel(false);
+        if (input) void keepInput(article, input);
+      })
+    );
+    element.append(actions);
+    actions.querySelector<HTMLButtonElement>(".primary")!.focus();
+  });
+  return add;
 }
 
 /** Reads the archive's brins again and marks them. */
@@ -236,7 +328,7 @@ function render(): void {
     mark.replaceWith(...mark.childNodes);
     parent.normalize();
   }
-  root.querySelectorAll(".brin-marker, .brins-elsewhere").forEach(element => element.remove());
+  root.querySelectorAll(".brin-head, .brins-elsewhere").forEach(element => element.remove());
 
   const entries = new Map<HTMLElement, Entry[]>();
   const elsewhere: Entry[] = [];
@@ -250,9 +342,16 @@ function render(): void {
     else if (own) add(own, { brin, changed: true });
     else elsewhere.push({ brin, changed: true });
   }
-  for (const [article, list] of entries) {
-    const header = article.querySelector(":scope > header") ?? article;
-    header.append(marker(article, list));
+  // Each message's header: how many brins it holds, and « Retenir ».
+  for (const article of articles) {
+    const header = article.querySelector(":scope > header");
+    if (!header || !sectionOf(article)?.textContent?.trim()) continue;
+    const head = document.createElement("span");
+    head.className = "brin-head";
+    const list = entries.get(article);
+    if (list) head.append(marker(article, list));
+    head.append(addButton(article));
+    header.append(head);
   }
   if (elsewhere.length) {
     const box = document.createElement("div");

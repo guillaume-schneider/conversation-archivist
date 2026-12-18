@@ -65,6 +65,7 @@ Dans les deux derniers cas, le brin reste lisible par sa copie.
 - **Étiquettes dans un champ texte**, séparées par des virgules, avec les étiquettes en usage proposées (`datalist`). Des pastilles comme pour les tags viendront avec la vue « Brins ».
 - **Raccourci R** quand un passage est sélectionné et que le focus n’est pas dans un champ.
 - **Le résumé de l’archive** (`ArchiveSummary`) porte déjà `brinCount` et `brinLabels`, prévus pour l’étape 3 : les suggestions d’étiquettes viennent de là, sans lire les archives.
+- **Faire connaître le geste.** Sélectionner du texte ne vient pas à l’idée de lui-même. L’en-tête de chaque message porte un bouton « Retenir », visible au survol, au clavier et toujours sur écran tactile : il retient la sélection faite dans ce message ou, sans sélection, explique le geste et propose « Retenir tout le message ». Une astuce, au-dessus de la conversation, le dit une fois ; elle disparaît au premier brin retenu ou à « Compris » (`archivist.brins.hint` dans le stockage local). L’onglet « Brins » des archives est toujours là, avec 0, et son message vide explique comment faire.
 - **Une réponse du relais** reconstruit le lecteur : une fenêtre de brin ouverte est remise dans la nouvelle page avec ce qui y était tapé.
 
 Le plan d’origine :

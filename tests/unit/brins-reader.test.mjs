@@ -196,3 +196,59 @@ test("the R key keeps the selection, « Annuler » takes it back, and a changed 
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(article.querySelector("mark.brin"), null);
 });
+
+test("each message offers « Retenir », which says how or keeps it whole, and a hint shows once", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  const key = "claude:how";
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf(key), dropped: [] })).error, undefined);
+  page.history.replaceState(null, "", "?key=" + encodeURIComponent(key));
+  start();
+  const host = doc.getElementById("reader-content");
+  await until(() => host.shadowRoot?.querySelector("#a1 .brin-add"), "a « Retenir » in each header");
+  const root = host.shadowRoot;
+  const article = root.getElementById("a1");
+  assert.equal(root.querySelectorAll("article .brin-add").length, 2);
+  const hint = root.querySelector(".brin-hint");
+  assert.ok(hint, "the hint, before the first message");
+  assert.equal(hint.nextElementSibling, root.querySelector("article"));
+  assert.match(hint.textContent, /Sélectionnez un passage d’un message, puis « Retenir »/);
+
+  // Without a selection: how to, and the whole message.
+  article.querySelector(".brin-add").click();
+  const panel = () => article.querySelector(".brin-panel");
+  assert.match(panel().textContent, /Sélectionnez à la souris le passage à garder/);
+  [...panel().querySelectorAll("button")].find(button => button.textContent === "Retenir tout le message").click();
+  await until(() => article.querySelector("mark.brin"), "the whole message kept");
+  const stored = async () => (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key })).archive;
+  const [whole] = (await stored()).brins;
+  assert.equal(whole.quote.exact, "L’offre gratuite limite à 100 Go par mois. L’offre Pro limite à 1 To par mois.");
+  assert.equal(whole.markdown, "L’offre gratuite limite à **100 Go** par mois.\n\nL’offre Pro limite à 1 To par mois.");
+  assert.equal(root.querySelector(".brin-hint"), null, "the hint goes once a brin is kept");
+  assert.equal(page.localStorage.getItem("archivist.brins.hint"), "done");
+  [...panel().querySelectorAll("button")].find(button => button.textContent === "Annuler").click();
+  await until(() => !article.querySelector("mark.brin"), "taken back");
+
+  // With a selection in the message, the header's button keeps it.
+  const text = textNode(article, "L’offre Pro");
+  select(page, root, text, "L’offre Pro limite à ".length, text, "L’offre Pro limite à 1 To".length);
+  article.querySelector(".brin-add").click();
+  await until(() => article.querySelector("mark.brin")?.textContent === "1 To", "selection kept from the header");
+
+  // Opened again, no hint: it was seen.
+  page.history.pushState(null, "", "?key=" + encodeURIComponent(key) + "&again=1");
+  page.dispatchEvent(new page.PopStateEvent("popstate"));
+  await until(() => host.shadowRoot.querySelector("#a1 mark.brin"), "reopened");
+  assert.equal(host.shadowRoot.querySelector(".brin-hint"), null);
+});
+
+test("« Compris » puts the hint away for good", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf("claude:hint"), dropped: [] })).error, undefined);
+  page.history.replaceState(null, "", "?key=claude%3Ahint");
+  start();
+  const host = doc.getElementById("reader-content");
+  await until(() => host.shadowRoot?.querySelector(".brin-hint"), "hint shown");
+  host.shadowRoot.querySelector(".brin-hint button").click();
+  assert.equal(host.shadowRoot.querySelector(".brin-hint"), null);
+  assert.equal(page.localStorage.getItem("archivist.brins.hint"), "done");
+});

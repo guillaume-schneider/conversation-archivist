@@ -152,10 +152,14 @@ test("the « Brins » view lists the brins shown, by label and search, and opens
   await until(() => !doc.getElementById("archives").hidden && doc.getElementById("brin-list").hidden, "conversations again");
 });
 
-test("without any brin, the tabs stay out of the way", async t => {
+test("without any brin yet, the « Brins » tab is there and says how to keep one", async t => {
   const { doc, toWorker, start } = library(t);
   assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf("claude:plain"), dropped: [] })).error, undefined);
   start();
   await until(() => doc.querySelectorAll(".archive").length === 1, "listed");
-  assert.equal(doc.getElementById("view-tabs").hidden, true);
+  assert.equal(doc.getElementById("view-tabs").hidden, false);
+  assert.equal(doc.getElementById("view-brins").querySelector(".count").textContent, "0");
+  doc.getElementById("view-brins").click();
+  await until(() => !doc.getElementById("brins-empty").hidden, "empty view");
+  assert.match(doc.getElementById("brins-empty").textContent, /sélectionnez un passage et choisissez « Retenir »/);
 });
