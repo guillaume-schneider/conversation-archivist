@@ -631,3 +631,45 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 .gather .editor-actions .primary:hover:enabled { background: var(--accent-solid-hover); }
 .gather .editor-actions button:disabled { opacity: .5; }
 @media (max-width: 720px) { .gather-body { grid-template-columns: 1fr; } }
+
+/* « Folios »: the folios kept, and the page of one (folio-view.ts). */
+.folio-view { margin-top: 8px; }
+.folio-list-head { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.folio-view button { padding: 6px 12px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
+.folio-view button:hover:enabled { background: var(--hover); }
+.folio-view button.primary { color: white; background: var(--accent-solid); border-color: var(--accent-solid); font-weight: 600; }
+.folio-view button.primary:hover:enabled { background: var(--accent-solid-hover); }
+.folio-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.folio-row { padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.folio-view .folio-open { padding: 0; font: 500 19px Georgia, serif; color: var(--text-strong); background: none; border: 0; text-align: left; cursor: pointer; }
+.folio-view .folio-open:hover { background: none; text-decoration: underline; }
+.folio-figures { margin: 4px 0 0; color: var(--text-muted); font-size: 14px; }
+.folios-empty, .folio-gone { color: var(--text-muted); }
+.folio-page { display: grid; gap: 10px; }
+.folio-view .folio-back { justify-self: start; padding: 2px 0; color: var(--accent); font-weight: 600; background: none; border: 0; }
+.folio-title { padding: 6px 10px; font: 500 24px Georgia, serif; color: var(--text-strong); background: transparent; border: 1px solid transparent; border-radius: 6px; }
+.folio-title:hover { border-color: var(--border); }
+.folio-title:focus { border-color: var(--border-strong); background: var(--surface); outline: 2px solid var(--accent-line); outline-offset: 1px; }
+.folio-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.folio-formats { display: flex; gap: 12px; margin-right: auto; }
+.folio-formats label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.folio-view .folio-delete { color: var(--danger); border-color: var(--danger-line); }
+.folio-status { min-height: 1.2em; margin: 0; color: var(--text-muted); font-size: 14px; }
+.folio-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.folio-item { position: relative; }
+.folio-items .brin-row { margin: 0; }
+.folio-text textarea { box-sizing: border-box; width: 100%; padding: 10px 12px; font: inherit; line-height: 1.5; color: var(--text-strong); background: var(--surface); border: 1px dashed var(--border-strong); border-radius: 10px; resize: vertical; }
+.folio-missing { padding: 12px 16px; color: var(--text-muted); background: var(--sunken); border: 1px dashed var(--border-strong); border-radius: 12px; }
+.folio-empty { color: var(--text-muted); }
+.folio-item-controls { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.folio-view .folio-item-controls button { padding: 2px 9px; font-size: 13px; }
+.folio-add { display: flex; gap: 8px; }
+.folio-picker { padding: 12px; background: var(--sunken); border: 1px solid var(--border); border-radius: 12px; }
+.folio-picker-search { box-sizing: border-box; width: 100%; padding: 8px 10px; font: inherit; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
+.folio-picker-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 50vh; overflow: auto; }
+.folio-choice { display: flex; gap: 10px; align-items: center; padding: 8px 4px; }
+.folio-choice + .folio-choice { border-top: 1px solid var(--border); }
+.folio-choice-words { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.folio-choice-copy { color: var(--text-strong); overflow-wrap: anywhere; }
+.folio-choice-source { color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
+.folio-choice-none { padding: 8px 4px; color: var(--text-muted); }

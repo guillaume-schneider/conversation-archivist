@@ -78,7 +78,7 @@ test("the « Brins » view lists the brins shown, by label and search, and opens
   const tabs = doc.getElementById("view-tabs");
   await until(() => !tabs.hidden && doc.querySelectorAll(".archive").length === 2, "tabs shown once brins exist");
   assert.deepEqual([...tabs.querySelectorAll("button")].map(tab => [tab.textContent.trim().replace(/\s+/g, " "), tab.getAttribute("aria-selected")]),
-    [["Conversations 2", "true"], ["Brins 4", "false"]]);
+    [["Conversations 2", "true"], ["Brins 4", "false"], ["Folios 0", "false"]]);
 
   doc.getElementById("view-brins").click();
   const rows = () => [...doc.querySelectorAll("#brin-list .brin-row")];

@@ -1,7 +1,8 @@
 import type { ArchiveSummary } from "../shared/schema";
 import type { FolderHandle } from "./folder";
 import { later, mergeRecords } from "../shared/records";
-import { getSetting, setSetting, updateArchive, updateSetting } from "./store";
+import { getSetting, updateArchive, updateSetting } from "./store";
+import { readListFile, syncListFile, type ListFile } from "./list-file";
 
 /**
  * Folders of the archives page: a name and a color each, one level, one folder per archive.
@@ -148,10 +149,10 @@ export async function importFolders(records: ArchiveFolder[]): Promise<void> {
   await updateSetting<ArchiveFolder[]>(KEY, current => mergeFolders(current ?? [], records));
 }
 
-async function readFoldersFile(dir: FolderHandle): Promise<ArchiveFolder[] | undefined> {
-  const handle = await dir.getFileHandle(FOLDERS_FILE).catch(() => undefined);
-  if (!handle) return undefined;
-  return parseFolders(await (await handle.getFile()).text());
+const folderList: ListFile<ArchiveFolder> = { key: KEY, file: FOLDERS_FILE, parse: parseFolders, serialize: serializeFolders, merge: mergeFolders };
+
+function readFoldersFile(dir: FolderHandle): Promise<ArchiveFolder[] | undefined> {
+  return readListFile(dir, folderList);
 }
 
 /** folders.json at the top of an imported folder or ZIP, or one level down. */
@@ -163,21 +164,7 @@ export async function findFoldersFile(root: FolderHandle): Promise<ArchiveFolder
   return found;
 }
 
-/**
- * Brings this browser's folders and the target's folders.json together. `target` names where
- * the file is (the central base, the backup folder): where it cannot be read back (the copy in
- * Downloads), it is written again only when the list changed since the last write there.
- */
-export async function syncFolderList(root: FolderHandle, target: string): Promise<void> {
-  const there = await readFoldersFile(root).catch(() => undefined);
-  const merged = there ? await updateSetting<ArchiveFolder[]>(KEY, current => mergeFolders(current ?? [], there)) : await folderRecords();
-  const text = serializeFolders(merged);
-  const last = await getSetting<{ target: string; text: string }>("foldersWritten");
-  const current = there ? serializeFolders(mergeFolders([], there)) === text : last?.target === target && last.text === text;
-  if (current) return;
-  if (!merged.length && !there) return; // Nothing to share yet.
-  const writable = await (await root.getFileHandle(FOLDERS_FILE, { create: true })).createWritable();
-  await writable.write(text);
-  await writable.close();
-  await setSetting("foldersWritten", { target, text });
+/** Brings this browser's folders and the target's folders.json together (see list-file.ts). */
+export function syncFolderList(root: FolderHandle, target: string): Promise<void> {
+  return syncListFile(root, target, folderList);
 }

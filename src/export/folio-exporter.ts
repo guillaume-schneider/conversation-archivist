@@ -60,28 +60,69 @@ export function folioForAi(folio: Folio): string {
     "---"
   ].join("\n");
   const sections = folioSections(folio.entries).map(section => {
-    const brins = section.entries.map(entry => {
-      const attributes = [
-        `source="${attribute(source(entry))}"`,
-        `date="${day(entry.brin.createdAt)}"`,
-        entry.brin.labels?.length ? `étiquettes="${attribute(entry.brin.labels.join(", "))}"` : ""
-      ].filter(Boolean);
-      const parts = [`<citation>\n${copy(entry)}\n</citation>`];
-      if (entry.brin.note?.trim()) parts.push(`<note>\n${entry.brin.note.trim()}\n</note>`);
-      return `<brin ${attributes.join(" ")}>\n${parts.join("\n")}\n</brin>`;
-    });
+    const brins = section.entries.map(brinForAi);
     return `<section étiquette="${attribute(section.label)}">\n${brins.join("\n\n")}\n</section>`;
   });
-  return [
-    head,
-    "",
-    "Les citations sont des passages retenus de conversations passées ; les notes sont celles de l'utilisateur.",
-    "",
-    "<folio>",
-    sections.join("\n\n"),
-    "</folio>",
-    ""
+  return [head, "", PREAMBLE, "", "<folio>", sections.join("\n\n"), "</folio>", ""].join("\n");
+}
+
+const PREAMBLE = "Les citations sont des passages retenus de conversations passées ; les notes sont celles de l'utilisateur.";
+
+function brinForAi(entry: FolioEntry): string {
+  const attributes = [
+    `source="${attribute(source(entry))}"`,
+    `date="${day(entry.brin.createdAt)}"`,
+    entry.brin.labels?.length ? `étiquettes="${attribute(entry.brin.labels.join(", "))}"` : ""
+  ].filter(Boolean);
+  const parts = [`<citation>\n${copy(entry)}\n</citation>`];
+  if (entry.brin.note?.trim()) parts.push(`<note>\n${entry.brin.note.trim()}\n</note>`);
+  return `<brin ${attributes.join(" ")}>\n${parts.join("\n")}\n</brin>`;
+}
+
+function brinMarkdown(entry: FolioEntry, labels: string[]): string[] {
+  const lines = ["", copy(entry).split("\n").map(line => line ? "> " + line : ">").join("\n")];
+  if (entry.brin.note?.trim()) lines.push("", "**Note :** " + entry.brin.note.trim());
+  lines.push("", `— ${source(entry)}, ${longDay(entry.brin.createdAt)}${labels.length ? " · " + labels.map(label => "#" + label).join(" ") : ""}`);
+  return lines;
+}
+
+/** A kept folio's parts, in the order chosen: brins, and the user's own text between them. */
+export type FolioPart = { kind: "brin"; entry: FolioEntry } | { kind: "text"; markdown: string };
+
+export interface KeptFolio {
+  title: string;
+  parts: FolioPart[];
+  date?: string;
+}
+
+/** A kept folio for an AI: in its order, the user's text between <texte> tags. */
+export function keptFolioForAi(folio: KeptFolio): string {
+  const entries = folio.parts.flatMap(part => part.kind === "brin" ? [part.entry] : []);
+  const head = [
+    "---",
+    "folio: " + yamlString(folio.title),
+    "brins: " + entries.length,
+    "conversations: " + new Set(entries.map(entry => entry.title + "\u0000" + entry.provider)).size,
+    "composé: " + day(folio.date ?? new Date().toISOString()),
+    "---"
   ].join("\n");
+  const body = folio.parts.flatMap(part => {
+    if (part.kind === "brin") return [brinForAi(part.entry)];
+    const text = part.markdown.trim();
+    return text ? [`<texte>\n${text}\n</texte>`] : [];
+  });
+  return [head, "", PREAMBLE + " Les textes sont aussi de l'utilisateur.", "", "<folio>", body.join("\n\n"), "</folio>", ""].join("\n");
+}
+
+/** A kept folio to read: its text as written, each brin quoted with its note and source. */
+export function keptFolioMarkdown(folio: KeptFolio): string {
+  const count = folio.parts.filter(part => part.kind === "brin").length;
+  const lines = [`# ${folio.title}`, "", `${longDay(folio.date ?? new Date().toISOString())} · ${count} ${count > 1 ? "brins" : "brin"}`];
+  for (const part of folio.parts) {
+    if (part.kind === "brin") lines.push(...brinMarkdown(part.entry, part.entry.brin.labels ?? []));
+    else if (part.markdown.trim()) lines.push("", part.markdown.trim());
+  }
+  return lines.join("\n") + "\n";
 }
 
 export function folioMarkdown(folio: Folio): string {
@@ -90,12 +131,7 @@ export function folioMarkdown(folio: Folio): string {
   const lines = [`# ${folio.title}`, "", `${longDay(date)} · ${count} ${count > 1 ? "brins" : "brin"}`];
   for (const section of folioSections(folio.entries)) {
     lines.push("", `## ${section.label}`);
-    for (const entry of section.entries) {
-      lines.push("", copy(entry).split("\n").map(line => line ? "> " + line : ">").join("\n"));
-      if (entry.brin.note?.trim()) lines.push("", "**Note :** " + entry.brin.note.trim());
-      const others = entry.brin.labels?.slice(1) ?? [];
-      lines.push("", `— ${source(entry)}, ${longDay(entry.brin.createdAt)}${others.length ? " · " + others.map(label => "#" + label).join(" ") : ""}`);
-    }
+    for (const entry of section.entries) lines.push(...brinMarkdown(entry, entry.brin.labels?.slice(1) ?? []));
   }
   return lines.join("\n") + "\n";
 }

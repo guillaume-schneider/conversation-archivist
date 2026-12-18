@@ -4,7 +4,7 @@ import { activateReader } from "../export/reader";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
 import { estimateTokens, exportForAi, exportManyForAi } from "../export/ai-exporter";
-import { folioForAi, folioMarkdown, type FolioEntry } from "../export/folio-exporter";
+import { folioForAi, folioMarkdown, folioSections } from "../export/folio-exporter";
 import { offlineHtml, type Asset } from "../export/offline-assets";
 import { exportZip, textEntry, writeStoredZip, zipEntries, type ZipEntry } from "../export/zip-exporter";
 import { formatBytes, formatDate, plural } from "../shared/format";
@@ -35,6 +35,8 @@ import relayStyles from "./relay.css?raw";
 import { endBrins, flashBrin, showBrins } from "./brin-reader";
 import { setUpPicker } from "./brin-picker";
 import { openGather } from "./gather-dialog";
+import { folioEntry, keepComposed, renderFolios } from "./folio-view";
+import { listFolios } from "./folios";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
 import { listArchives, readArchive, readFiles, renameArchive, type StoredFile } from "./store";
@@ -731,15 +733,18 @@ async function renderList(): Promise<void> {
     ? "Aucune archive dans « " + folder.name + " ». Glissez-en une sur le dossier, ou utilisez « Ranger »."
     : "Toutes les archives sont rangées dans un dossier.";
   const view = shownView();
-  renderTabs(view, archives.length, archives.reduce((sum, item) => sum + (item.brinCount ?? 0), 0));
-  list.hidden = view === "brins";
+  const folioCount = (await listFolios().catch(() => [])).length;
+  renderTabs(view, archives.length, archives.reduce((sum, item) => sum + (item.brinCount ?? 0), 0), folioCount);
+  list.hidden = view !== "";
   byId("brin-list").hidden = view !== "brins";
+  byId("folio-view").hidden = view !== "folios";
   byId("label-filter").hidden = byId("brins-empty").hidden = true;
   // « Format IA » sits with the exports: in the folder's heading, on the tag's line without one,
   // over the list for all the conversations.
   shownSummaries = archives;
   shownBrins = [];
   showGather();
+  if (view === "folios") return renderFolioView();
   if (view === "brins") return renderBrinView(archives, folder ? "« " + folder.name + " »" : shown === "none" ? "les archives sans dossier" : "");
   const terms = searchTerms(search.value);
   if (!terms.length) {
@@ -800,10 +805,7 @@ function openFolioDialog(): void {
   const query = search.value.trim();
   const rows = shownBrins;
   const label = shownLabel();
-  const entry = (row: BrinRow): FolioEntry => ({
-    brin: row.brin, title: row.summary.title, provider: row.summary.provider,
-    ...(row.messageNumber ? { messageNumber: row.messageNumber } : {})
-  });
+  const entry = folioEntry;
   const rowsById = new Map(rows.map(row => [row.brin.id, row]));
   const title = label ? label.charAt(0).toLocaleUpperCase("fr") + label.slice(1) : scope.kind === "archives" && !shownFolder() ? "Folio" : scope.name;
   openGather(dialog, {
@@ -821,6 +823,13 @@ function openFolioDialog(): void {
       return choice.format === "ai" ? folioForAi(folio) : folioMarkdown(folio);
     },
     fileName: choice => safeFilename(choice.title, "folio") + (choice.format === "ai" ? ".folio.ia.md" : ".folio.md"),
+    keep: choice => {
+      const sections = folioSections(choice.ids.map(id => entry(rowsById.get(id)!)))
+        .map(section => ({ label: section.label, rows: section.entries.map(each => rowsById.get(each.brin.id)!) }));
+      void keepComposed(choice.title, sections).then(folio => showFolio(folio.id), error => {
+        status.textContent = "Folio non gardé : " + (error instanceof Error ? error.message : String(error));
+      });
+    },
     copy: copyText, save: saveText,
     start: startConversation
   });
@@ -869,9 +878,12 @@ function shorten(text: string, length: number): string {
 
 /* The « Brins » view: the brins of the archives shown, filtered by a label. See brin-list.ts. */
 
-/** "brins" for the « Brins » view, "" for the conversations. */
-function shownView(): "brins" | "" {
-  return new URLSearchParams(location.search).get("view") === "brins" ? "brins" : "";
+type View = "brins" | "folios" | "";
+
+/** "brins" for the « Brins » view, "folios" for the « Folios » one, "" for the conversations. */
+function shownView(): View {
+  const view = new URLSearchParams(location.search).get("view");
+  return view === "brins" || view === "folios" ? view : "";
 }
 
 /** The label the « Brins » view is filtered by, "" for none. */
@@ -879,29 +891,64 @@ function shownLabel(): string {
   return cleanLabel(new URLSearchParams(location.search).get("label") ?? "");
 }
 
-function showView(view: "brins" | "", label = ""): void {
+function showView(view: View, label = ""): void {
   showList(shownFolder(), shownTag(), false, view, label);
 }
 
 byId("view-archives").addEventListener("click", () => showView(""));
 byId("view-brins").addEventListener("click", () => showView("brins"));
+byId("view-folios").addEventListener("click", () => showView("folios"));
 byId("view-tabs").addEventListener("keydown", event => {
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-  const other = shownView() === "brins" ? "view-archives" : "view-brins";
+  const tabs = ["view-archives", "view-brins", "view-folios"];
+  const at = ["", "brins", "folios"].indexOf(shownView());
+  const other = tabs[(at + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]!;
   byId(other).click();
   byId(other).focus();
 });
 
 /** The tabs, with their counts, once something is archived. */
-function renderTabs(view: "brins" | "", archives: number, brins: number): void {
+function renderTabs(view: View, archives: number, brins: number, folios: number): void {
   // Always there once something is archived: the « Brins » tab says what brins are, even empty.
-  byId("view-tabs").hidden = !allArchives.length && view !== "brins";
-  for (const [id, value, count] of [["view-archives", "", archives], ["view-brins", "brins", brins]] as const) {
+  byId("view-tabs").hidden = !allArchives.length && view === "";
+  for (const [id, value, count] of [["view-archives", "", archives], ["view-brins", "brins", brins], ["view-folios", "folios", folios]] as const) {
     const tab = byId(id);
     tab.setAttribute("aria-selected", String(view === value));
     tab.tabIndex = view === value ? 0 : -1;
     tab.querySelector(".count")!.textContent = String(count);
   }
+}
+
+/* The « Folios » view: the folios kept, and the page of one (see folio-view.ts). They come from
+   every folder: the folder and tag shown do not narrow them. */
+
+function renderFolioView(): Promise<void> {
+  byId("folder-empty").hidden = true;
+  search.parentElement!.hidden = true;
+  byId("search-count").textContent = "";
+  return renderFolios(byId("folio-view"), new URLSearchParams(location.search).get("folio") ?? "", {
+    summaries: () => allArchives,
+    show: showFolio,
+    openBrin,
+    filterLabel: label => showView("brins", label),
+    copy: copyText,
+    save: saveText,
+    start: text => startConversation(text),
+    ask: (title, text, ok) => askUser({ title, text: [text], ok, danger: ok === "Supprimer" })
+  }).catch(error => {
+    status.textContent = "Folios illisibles : " + (error instanceof Error ? error.message : String(error));
+  });
+}
+
+/** The list of folios (""), or the page of one. */
+function showFolio(id: string): void {
+  const params = new URLSearchParams();
+  if (shownFolder()) params.set("folder", shownFolder());
+  if (shownTag()) params.set("tag", shownTag());
+  params.set("view", "folios");
+  if (id) params.set("folio", id);
+  history.pushState(null, "", "?" + params.toString());
+  void route();
 }
 
 let brinRender = 0;

@@ -32,3 +32,12 @@ Une conversation gardée dans les archives (`StoredArchive`) ajoute à `Conversa
 - `revisions` : textes remplacés (réponse modifiée, branche abandonnée)
 - `folderId` et `tags`, choisis par la personne
 - `brins` : passages retenus, avec leur source, leur copie exacte, une note et des étiquettes facultatives. Un brin supprimé reste comme pierre tombale (`deleted: true`, sans texte) pour que la synchro le supprime partout. [Brins et folios](brins.md)
+
+## Folios gardés
+
+`folios.json`, en haut de la base centrale et du dossier de sauvegarde, à côté de `folders.json` : `{ "folios": [...] }`, trié par `id`. Chaque folio (`SavedFolio`) a `id`, `title`, `createdAt`, `updatedAt` et `items`, dans l’ordre choisi :
+
+- `{ "kind": "brin", "id", "archiveKey", "brinId" }` : un brin, désigné par son archive et son id, sans copie ;
+- `{ "kind": "text", "id", "markdown" }` : le texte de la personne entre les brins.
+
+Un folio change en entier : à la fusion, la version la plus récente gagne, une suppression en cas d’égalité. Un folio supprimé reste comme pierre tombale (`deleted: true`, sans éléments). Limites : titre de 120 caractères, 500 éléments, 20 000 caractères par texte.

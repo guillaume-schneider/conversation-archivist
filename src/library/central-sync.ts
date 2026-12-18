@@ -17,6 +17,7 @@ import {
   type SyncReport
 } from "./folder";
 import { syncFolderList } from "./folders";
+import { syncFolioList } from "./folios";
 import { mergeArchive } from "./merge";
 import { noteSync } from "./sync-settings";
 import { reportProgress, startSync, syncCancelled } from "./sync-progress";
@@ -73,6 +74,9 @@ export async function syncCentral(base: SharedBase, keys?: string[]): Promise<Sy
   if (!keys) {
     await syncFolderList(root, base.id).catch(error => {
       report.failures.push("Dossiers — " + (error instanceof Error ? error.message : String(error)));
+    });
+    await syncFolioList(root, base.id).catch(error => {
+      report.failures.push("Folios — " + (error instanceof Error ? error.message : String(error)));
     });
     if (base.copies) await absorbCopies(base.copies, root, report).catch(error => {
       report.failures.push("Copies — " + (error instanceof Error ? error.message : String(error)));

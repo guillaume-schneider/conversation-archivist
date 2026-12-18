@@ -35,6 +35,8 @@ export interface GatherOptions {
   save(name: string, text: string): void;
   /** Starts a new conversation whose first message is this text. */
   start(text: string): void;
+  /** Keeps the folio, to change it later (folio only). */
+  keep?(choice: GatherChoice): void;
 }
 
 /** The longest preview shown: the whole text is still what is copied or saved. */
@@ -123,9 +125,11 @@ export function openGather(dialog: HTMLDialogElement, options: GatherOptions): v
   const saveButton = make("button", "", "Enregistrer");
   const start = make("button", "", "Nouvelle conversation");
   const copy = make("button", "primary", "Copier");
-  for (const button of [close, saveButton, start, copy]) button.type = "button";
+  const keep = make("button", "", "Garder ce folio");
+  for (const button of [close, saveButton, start, keep, copy]) button.type = "button";
   start.title = "Ouvre une nouvelle conversation avec ce texte comme premier message, à compléter avant l’envoi";
-  actions.append(close, saveButton, start, copy);
+  keep.title = "Le garde dans l’onglet « Folios », pour en changer l’ordre, y ajouter du texte et d’autres brins";
+  actions.append(close, saveButton, start, ...(options.keep ? [keep] : []), copy);
 
   let text = "";
   const choice = (): GatherChoice => ({
@@ -142,7 +146,7 @@ export function openGather(dialog: HTMLDialogElement, options: GatherOptions): v
     previewHead.textContent = count
       ? `${count} sur ${options.items.length} · ≈ ${estimateTokens(text).toLocaleString("fr-FR")} tokens`
       : "Rien de coché.";
-    for (const button of [saveButton, start, copy]) button.disabled = !count;
+    for (const button of [saveButton, start, keep, copy]) button.disabled = !count;
     feedback.textContent = "";
   }
 
@@ -164,6 +168,11 @@ export function openGather(dialog: HTMLDialogElement, options: GatherOptions): v
   saveButton.addEventListener("click", () => {
     options.save(options.fileName(choice()), text);
     feedback.textContent = "Enregistré.";
+  });
+  keep.addEventListener("click", () => {
+    const chosen = choice();
+    finish();
+    options.keep?.(chosen);
   });
   start.addEventListener("click", () => {
     const draft = text;

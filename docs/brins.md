@@ -131,6 +131,17 @@ L’envoi reste manuel. C’est le premier parcours d’essai de la doc produit 
 
 Ce premier folio n’est pas enregistré : il est calculé à partir des brins affichés. Les folios enregistrés (ordre choisi, texte libre, plusieurs dossiers) viendront ensuite, dans un `folios.json` qui voyagera comme `folders.json` (même fusion, même synchro).
 
+## Folios gardés
+
+**Fait** dans [folios.ts](../src/library/folios.ts) (modèle, fusion, `folios.json`), [folio-view.ts](../src/library/folio-view.ts) (onglet et page) et `keptFolioForAi` / `keptFolioMarkdown` d’[folio-exporter.ts](../src/export/folio-exporter.ts), testé par [folios.test.mjs](../tests/unit/folios.test.mjs). Format du fichier : [schéma](schema.md#folios-gardés).
+
+- **Garder.** « Garder ce folio » dans la fenêtre « Composer un folio » : les brins cochés, dans l’ordre de l’aperçu, chaque section précédée de son titre en texte (« ## contrainte »), pour que le folio gardé se lise comme l’aperçu. « + Nouveau folio » dans l’onglet en crée un vide.
+- **Un troisième onglet, « Folios ».** Il ne suit ni le dossier ni le tag : un folio réunit des brins de partout. Adresse `?view=folios`, et `&folio=…` pour la page d’un folio.
+- **La page d’un folio.** Le titre se change sur place ; chaque élément a ↑, ↓ et « Retirer » ; « + Texte » ajoute un texte (enregistré en tapant), « + Brins » ouvre une recherche dans tous les brins pas encore dans le folio. En haut, le format (« Pour une IA » ou « Lisible », retenu d’une fois sur l’autre), « Copier », « Exporter (.md) », « Nouvelle conversation », « Supprimer ».
+- **Des références, pas des copies.** Un brin modifié se montre modifié dans ses folios ; supprimé, le folio dit « Ce brin n’existe plus » et le laisse hors du texte, jusqu’à ce qu’on le retire.
+- **Synchro.** `folios.json` passe par le même chemin que `folders.json` ([list-file.ts](../src/library/list-file.ts), désormais commun aux deux) : base centrale et dossier de sauvegarde. Il n’entre pas dans les ZIP : un folio cite des brins de plusieurs archives.
+- **Format pour une IA.** Sans sections : les éléments dans l’ordre, les textes entre `<texte>` et `</texte>`.
+
 ## Étape 6 — Brins dans les exports
 
 Les brins entrent dans l’export Markdown (une section en fin de conversation) et dans le ZIP, qui les porte déjà par `conversation.json`. L’export HTML autonome viendra plus tard : [reader.ts](../src/export/reader.ts) doit y rester autonome, sans imports.
@@ -145,4 +156,4 @@ Les brins entrent dans l’export Markdown (une section en fin de conversation) 
 
 ## Plus tard
 
-Relations entre brins (remplace, contredit, précise, répond à), champs donnés à une étiquette, folios enregistrés, surcouche dans les sites, propositions automatiques de brins.
+Relations entre brins (remplace, contredit, précise, répond à), champs donnés à une étiquette, surcouche dans les sites, propositions automatiques de brins.
