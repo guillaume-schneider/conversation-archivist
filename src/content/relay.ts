@@ -271,11 +271,13 @@ async function openModelMenu(provider: Provider): Promise<HTMLElement> {
 }
 
 /**
- * The menu's model entries: not the ones opening another menu (« Niveau de réflexion »),
+ * The menu's model entries: its choices if it has any, and not the ones opening another menu (« Niveau de réflexion », « Older models »),
  * nor links or offers to upgrade, nor disabled ones.
  */
 function menuItems(menu: Element): HTMLElement[] {
-  return Array.from(menu.querySelectorAll<HTMLElement>(MENU_ITEM)).filter(item => {
+  // Where the menu has choices, only they are models: ChatGPT's also holds a header and a « Power » slider.
+  const radios = menu.querySelectorAll<HTMLElement>("[role='menuitemradio'], [role='option']");
+  return Array.from(radios.length ? radios : menu.querySelectorAll<HTMLElement>(MENU_ITEM)).filter(item => {
     const popup = item.getAttribute("aria-haspopup");
     if (popup && popup !== "false") return false;
     if (item.hasAttribute("aria-expanded") || item.classList.contains("expandable")) return false;

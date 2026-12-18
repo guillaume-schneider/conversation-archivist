@@ -158,7 +158,8 @@ function actLike(window, { composer, send, feed, ask, write, sending, sent, star
 /**
  * A site's model picker: a button showing the model, and a menu of radio items (name, then a
  * description). Claude's opens on pointerdown; ChatGPT's toggles on pointerdown and on click, so a
- * full press would close it again; Gemini's (December 2026) is a gem-menu where every item says
+ * full press would close it again, and its menu (December 2026) opens on a « Select model » header and
+ * a « Power » slider before the models, with « Older models » as a submenu; Gemini's (December 2026) is a gem-menu where every item says
  * aria-haspopup="false", with an Ultra offer and a « Niveau de réflexion » submenu among them.
  */
 function addModelPicker(window, { picker, models, details = [], style = "radix" }) {
@@ -190,6 +191,9 @@ function addModelPicker(window, { picker, models, details = [], style = "radix" 
         item.innerHTML = '<gem-menu-item-content><div class="leading-container"><gem-icon><mat-icon>check</mat-icon></gem-icon></div><div class="label-container"><span class="label"></span><div class="sublabel"></div></div></gem-menu-item-content>';
         item.querySelector(".label").textContent = model;
         item.querySelector(".sublabel").textContent = details[at];
+      } else if (style === "chatgpt") {
+        item.innerHTML = '<div class="flex"><span class="truncate"></span></div>';
+        item.querySelector(".truncate").textContent = model;
       } else {
         item.innerHTML = '<span class="title"></span><span class="description">Pour les tâches de tous les jours</span>';
         item.querySelector(".title").textContent = model;
@@ -207,6 +211,12 @@ function addModelPicker(window, { picker, models, details = [], style = "radix" 
       pane.append(menu);
       doc.body.append(pane);
       return;
+    }
+    if (style === "chatgpt") {
+      menu.insertAdjacentHTML("afterbegin", `<div role="group"><div role="menuitem" aria-label="Select model"><span>6.2 Sol</span><span>High</span></div>
+        <span role="status">High, 3 of 5.</span><div role="menuitem" aria-label="Power"><span role="slider"></span></div></div>
+        <div class="eYGBwe0X">Select model</div><span class="sr-only">Usage limit reached</span>`);
+      menu.insertAdjacentHTML("beforeend", '<div role="menuitem" aria-haspopup="menu" aria-expanded="false" data-state="closed"><span class="truncate">Older models</span></div>');
     }
     const upgrade = doc.createElement("a");
     upgrade.href = "/upgrade";
@@ -236,7 +246,7 @@ const sites = {
     name: "ChatGPT", origin: "https://chatgpt.com", start: "/", chat: "/c/new-1", newUrl: "https://chatgpt.com/",
     url: id => "https://chatgpt.com/c/" + id,
     page: turns => chatgptPage(turns),
-    models: ["GPT-5.5", "GPT-5.5 Thinking", "GPT-5.5 Pro"],
+    models: ["Default", "GPT-6.3 Astra", "GPT-6.2 Sol"],
     act(window, reply, turns) {
       const doc = window.document;
       window.model = addModelPicker(window, { picker: "button[aria-label='Select ChatGPT model']", models: this.models, style: "chatgpt" });
