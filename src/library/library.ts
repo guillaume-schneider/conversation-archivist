@@ -6,7 +6,9 @@ import { exportMarkdown } from "../export/markdown-exporter";
 import { offlineHtml, type Asset } from "../export/offline-assets";
 import { exportZip } from "../export/zip-exporter";
 import { formatBytes, formatDate, plural } from "../shared/format";
+import { providerIcon } from "../shared/provider-icons";
 import type { ArchiveSummary, StoredArchive } from "../shared/schema";
+import { followTheme, saveTheme, savedTheme, themeLabels, type Theme } from "../shared/theme";
 import { bytesToBase64 } from "../shared/utils";
 import {
   chooseFolder, folderState, forgetFolder, importFiles, importFolder, importZip, removeArchive,
@@ -16,13 +18,34 @@ import { syncBackup } from "./backup";
 import { centralFailure } from "./central";
 import { checkText, RefreshSession, refreshText } from "./refresh";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
-import { listArchives, readArchive, readFiles, type StoredFile } from "./store";
+import { listArchives, readArchive, readFiles, renameArchive, type StoredFile } from "./store";
 
 type Format = "zip" | "markdown" | "html" | "json";
 
 const providers = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
 const list = byId("archives");
+
+/* Theme: automatic, light or dark, kept for every page of the extension. */
+const themeButton = byId("theme") as HTMLButtonElement;
+const themeOrder: Theme[] = ["auto", "light", "dark"];
+function showTheme(theme: Theme): void {
+  themeButton.dataset.theme = theme;
+  themeButton.querySelector(".theme-label")!.textContent = themeLabels[theme];
+  themeButton.title = "Thème : " + themeLabels[theme].toLowerCase() + " · cliquer pour changer";
+}
+followTheme(showTheme);
+showTheme(savedTheme());
+themeButton.addEventListener("click", () => {
+  const next = themeOrder[(themeOrder.indexOf(savedTheme()) + 1) % themeOrder.length]!;
+  saveTheme(next);
+  showTheme(next);
+});
 const status = byId("status");
+/** Shows a confirmation that goes away by itself, unless another message took its place. */
+function confirmation(text: string): void {
+  status.textContent = text;
+  setTimeout(() => { if (status.textContent === text) status.textContent = ""; }, 4000);
+}
 const reader = byId("reader");
 let readerUrls: string[] = [];
 
@@ -332,7 +355,8 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   const template = byId("row") as HTMLTemplateElement;
   const item = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
   const find = <T extends Element>(selector: string) => item.querySelector(selector) as T;
-  find(".provider").textContent = providers[summary.provider];
+  find(".provider").innerHTML = providerIcon(summary.provider);
+  find(".provider").append(providers[summary.provider]);
   find(".provider").setAttribute("data-provider", summary.provider);
   find(".title").textContent = summary.title;
   const resources = [
@@ -353,6 +377,7 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   }
   const open = () => openArchive(summary.key, match?.excerpts[0]?.messageId);
   find(".title").addEventListener("click", open);
+  find(".rename").addEventListener("click", () => renameInPlace(find(".title"), find(".rename"), summary.key, summary.title, () => void renderList()));
   find(".open").addEventListener("click", open);
   const download = find<HTMLButtonElement>(".download");
   download.addEventListener("click", () => void runExport(summary.key, find<HTMLSelectElement>("select").value as Format, download));
@@ -361,6 +386,50 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   find(".refresh").addEventListener("click", () => void runSession("update", [summary]));
   showRefresh(item);
   return item;
+}
+
+const pencil = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16z"/><path d="m14 6 4 4"/></svg>';
+
+/**
+ * Swaps `title` for a field holding `current`: Enter or leaving it saves, Escape cancels, and an
+ * empty field gives the archive back the site's own title. `saved` receives the new title.
+ */
+function renameInPlace(title: HTMLElement, button: HTMLElement, key: string, current: string, saved: (title: string) => void): void {
+  const field = title.ownerDocument.createElement("input");
+  field.className = "title-field";
+  field.value = current;
+  field.maxLength = 300;
+  field.placeholder = "Laisser vide pour le titre d’origine";
+  field.setAttribute("aria-label", "Titre de la conversation");
+  title.hidden = button.hidden = true;
+  title.after(field);
+  field.focus();
+  field.select();
+  let settled = false;
+  const finish = async (save: boolean) => {
+    if (settled) return;
+    settled = true;
+    const value = field.value;
+    field.remove();
+    title.hidden = button.hidden = false;
+    button.focus();
+    if (!save || value.trim() === current) return;
+    try {
+      const summary = await renameArchive(key, value);
+      if (!summary) throw new Error("Cette archive n’existe plus.");
+      confirmation(value.trim() ? "Archive renommée « " + summary.title + " »." : "Titre d’origine rétabli : « " + summary.title + " ».");
+      saved(summary.title);
+      void backgroundSync();
+    } catch (error) {
+      status.textContent = "Renommage impossible : " + (error instanceof Error ? error.message : String(error));
+    }
+  };
+  field.addEventListener("keydown", event => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    void finish(event.key === "Enter");
+  });
+  field.addEventListener("blur", () => void finish(true));
 }
 
 /* Checking and updating archives from here: see refresh.ts. */
@@ -488,7 +557,7 @@ async function remove(summary: ArchiveSummary): Promise<void> {
   try {
     await removeArchive(summary.key);
     await backgroundSync();
-    status.textContent = "Archive « " + summary.title + " » supprimée.";
+    confirmation("Archive « " + summary.title + " » supprimée.");
   } catch (error) {
     status.textContent = "Suppression impossible : " + (error instanceof Error ? error.message : String(error));
   }
@@ -562,6 +631,22 @@ async function openReader(key: string, query = "", messageId = ""): Promise<void
     const parsed = new DOMParser().parseFromString(page, "text/html");
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
     activateReader(root);
+    const heading = root.querySelector<HTMLElement>(".heading h1");
+    if (heading) {
+      const text = document.createElement("span");
+      text.textContent = heading.textContent;
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.className = "rename";
+      rename.title = "Renommer";
+      rename.setAttribute("aria-label", "Renommer");
+      rename.innerHTML = pencil;
+      heading.replaceChildren(text, rename);
+      rename.addEventListener("click", () => renameInPlace(text, rename, key, text.textContent ?? "", title => {
+        text.textContent = title;
+        document.title = title + " · Mes archives";
+      }));
+    }
     reader.scrollIntoView?.();
     if (query) {
       // The reader's own search then highlights the words and steps through them.

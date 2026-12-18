@@ -5,6 +5,7 @@ import type {
   ArchivedMessage,
   ArchivedSource,
   ConversationArchive,
+  ConversationMetadata,
   MessageRevision,
   StoredArchive
 } from "../shared/schema";
@@ -27,6 +28,18 @@ interface Entities {
   sources: ArchivedSource[];
   attachments: ArchivedAttachment[];
   artifacts: ArchivedArtifact[];
+}
+
+/** The capture's metadata, under the title the user gave the archive if they renamed it. */
+function keepRename(previous: StoredArchive | undefined, capture: ConversationArchive, now: string): ConversationMetadata {
+  const conversation: ConversationMetadata = { ...capture.conversation, exportedAt: now };
+  const renamed = previous?.conversation.providerTitle;
+  // A capture of the page never carries a rename; another stored version may, and then it holds.
+  if (renamed !== undefined && capture.conversation.providerTitle === undefined) {
+    conversation.providerTitle = capture.conversation.title;
+    conversation.title = previous!.conversation.title;
+  }
+  return conversation;
 }
 
 /** Ids derived from a message's position (no id in the page): they change as the thread grows. */
@@ -144,7 +157,7 @@ export function mergeArchive(
   const archive: Omit<StoredArchive, "diagnostics"> = {
     schemaVersion: capture.schemaVersion,
     provider: capture.provider,
-    conversation: { ...capture.conversation, exportedAt: now },
+    conversation: keepRename(previous, capture, now),
     messages,
     sources: out.flatMap(item => item.entities.sources),
     attachments: out.flatMap(item => item.entities.attachments),

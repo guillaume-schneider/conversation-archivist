@@ -1,4 +1,5 @@
-﻿import type { ConversationArchive } from "../shared/schema";
+﻿import { providerIcon } from "../shared/provider-icons";
+import type { ConversationArchive } from "../shared/schema";
 import { escapeHtml } from "../shared/utils";
 import { activateReader } from "./reader";
 import styles from "./reader.css?raw";
@@ -56,9 +57,6 @@ export function exportHtml(archive: ConversationArchive): string {
 <title>${title}</title>
 <style>${styles}</style></head>
 <body><main>
-<div class="reader-tools">
-  <label hidden>Relier les images d’un dossier <input class="image-folder" type="file" webkitdirectory multiple></label>
-</div>
 <aside id="reader-summary" aria-label="Navigation dans la conversation">
   <div class="resize-handle" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="reader-summary" aria-label="Largeur du sommaire" title="Tirer pour régler la largeur · double-clic : largeur par défaut" aria-valuemin="14" aria-valuemax="40" aria-valuenow="20"></div>
   <div class="summary-head">
@@ -76,7 +74,7 @@ export function exportHtml(archive: ConversationArchive): string {
 </aside>
 <div class="thread">
   <div class="heading">
-    <div class="meta"><a href="${escapeHtml(archive.conversation.url)}" target="_blank" rel="noopener noreferrer">${provider} ↗</a>
+    <div class="meta"><a href="${escapeHtml(archive.conversation.url)}" target="_blank" rel="noopener noreferrer">${providerIcon(archive.provider)}${provider} ↗</a>
     <span>${date}</span><span>${archive.messages.length} messages</span>
     <span class="reading-width" role="radiogroup" aria-label="Largeur de lecture">${readingWidths}</span></div>
     <h1>${title}</h1>

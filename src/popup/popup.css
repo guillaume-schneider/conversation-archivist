@@ -1,30 +1,33 @@
 :root {
   font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
-  color: #233a32;
-  background: #faf9f5;
-  accent-color: #21634f;
+  color: light-dark(#233a32, #dbe5df);
+  background: light-dark(#faf9f5, #131917);
+  accent-color: light-dark(#21634f, #4b9579);
+  color-scheme: light dark;
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 body { margin: 0; width: 376px; }
 button, summary, label { cursor: pointer; }
 button { font: inherit; }
 [hidden] { display: none !important; }
-:focus-visible { outline: 3px solid #a34a15; outline-offset: 3px; }
+:focus-visible { outline: 3px solid light-dark(#a34a15, #e08a4f); outline-offset: 3px; }
 .masthead, main, footer { padding-inline: 20px; }
 .masthead {
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 56px;
-  border-bottom: 1px solid #dcded5;
+  border-bottom: 1px solid light-dark(#dcded5, #2c3833);
 }
 h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.025em; }
 .archive-mark {
   width: 22px;
   height: 18px;
-  border: 2px solid #21634f;
-  border-top: 5px double #21634f;
+  border: 2px solid light-dark(#21634f, #4b9579);
+  border-top: 5px double light-dark(#21634f, #4b9579);
   border-radius: 2px;
 }
 .archive-mark::after {
@@ -32,29 +35,29 @@ h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.025em; }
   display: block;
   width: 8px;
   margin: 3px auto;
-  border-top: 2px solid #21634f;
+  border-top: 2px solid light-dark(#21634f, #4b9579);
 }
 #library {
   margin-left: auto;
   padding: 6px 12px;
   background: transparent;
-  color: #295442;
-  border: 1px solid #cbd4cb;
+  color: light-dark(#295442, #7cc4a6);
+  border: 1px solid light-dark(#cbd4cb, #3d4d45);
   border-radius: 17px;
   font-weight: 600;
 }
-#library:hover { background: #e5eee6; }
+#library:hover { background: light-dark(#e5eee6, #24322c); }
 #analyze {
   width: 34px;
   height: 34px;
   padding: 0;
   background: transparent;
-  color: #295442;
-  border: 1px solid #cbd4cb;
+  color: light-dark(#295442, #7cc4a6);
+  border: 1px solid light-dark(#cbd4cb, #3d4d45);
   border-radius: 50%;
   font-size: 21px;
 }
-#analyze:hover:enabled { background: #e5eee6; }
+#analyze:hover:enabled { background: light-dark(#e5eee6, #24322c); }
 .conversation {
   background: #193f34;
   color: #fffdf6;
@@ -62,7 +65,8 @@ h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.025em; }
   margin: 18px 0;
   border-radius: 8px;
 }
-#provider { color: #c6dfcf; font-size: 12px; font-weight: 600; }
+#provider { display: inline-flex; align-items: center; gap: 6px; color: #c6dfcf; font-size: 12px; font-weight: 600; }
+.provider-icon { flex: none; width: 15px; height: 15px; }
 h2 {
   font: 500 25px/1.13 Georgia, serif;
   margin: 6px 0 12px;
@@ -82,49 +86,49 @@ legend { margin-bottom: 8px; }
   align-items: baseline;
   gap: 7px;
   padding: 9px;
-  background: white;
-  border: 1px solid #cbd4cb;
+  background: light-dark(white, #1b2421);
+  border: 1px solid light-dark(#cbd4cb, #3d4d45);
   border-radius: 6px;
   font-weight: 600;
 }
-.mode-grid label:has(:checked) { background: #e8f0e9; border-color: #48785e; }
+.mode-grid label:has(:checked) { background: light-dark(#e8f0e9, #24322c); border-color: light-dark(#48785e, #5f8f76); }
 input { margin: 0; }
-small { display: block; font-size: 12px; color: #53665b; font-weight: 400; }
-details { margin-top: 14px; border-block: 1px solid #dcded5; }
+small { display: block; font-size: 12px; color: light-dark(#53665b, #9fb1a7); font-weight: 400; }
+details { margin-top: 14px; border-block: 1px solid light-dark(#dcded5, #2c3833); }
 summary { padding: 12px 0; }
-#format-summary { float: right; font-size: 12px; font-weight: 500; color: #53665b; }
+#format-summary { float: right; font-size: 12px; font-weight: 500; color: light-dark(#53665b, #9fb1a7); }
 .options { display: grid; gap: 12px; padding: 0 0 14px; }
 .choices { gap: 0 8px; }
 .choices label { display: flex; align-items: center; gap: 9px; min-height: 30px; }
-footer { padding-block: 14px; background: #faf9f5; }
+footer { padding-block: 14px; background: light-dark(#faf9f5, #131917); }
 #export {
   width: 100%;
   border: 0;
   border-radius: 6px;
-  background: #21634f;
+  background: light-dark(#21634f, #2b7a60);
   color: white;
   padding: 11px 16px;
   font-weight: 650;
 }
-#export:hover:enabled { background: #194f3f; }
+#export:hover:enabled { background: light-dark(#194f3f, #24694f); }
 button:disabled { opacity: .58; cursor: default; }
 progress { width: 100%; height: 5px; }
 #warnings { white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; }
 #warnings:not(:empty) { margin-top: 10px; }
-#warnings[data-tone="error"] { color: #99372a; }
-#warnings[data-tone="warning"], .warning { color: #79500e; }
+#warnings[data-tone="error"] { color: light-dark(#99372a, #f08b7b); }
+#warnings[data-tone="warning"], .warning { color: light-dark(#79500e, #e5a964); }
 #warnings strong, #warnings span { display: block; }
 #warnings span { margin-top: 4px; }
 #stop {
   width: 100%;
   margin-top: 8px;
   padding: 8px;
-  color: #193f34;
-  background: white;
-  border: 1px solid #48785e;
+  color: light-dark(#193f34, #d3e6da);
+  background: light-dark(white, #1b2421);
+  border: 1px solid light-dark(#48785e, #5f8f76);
   border-radius: 6px;
 }
-#coverage dl { margin-bottom: 0; border-top: 1px solid #dcded5; }
+#coverage dl { margin-bottom: 0; border-top: 1px solid light-dark(#dcded5, #2c3833); }
 #coverage dt { margin-top: 8px; font-size: 12px; font-weight: 650; }
 #coverage dd { margin: 2px 0; overflow-wrap: anywhere; }
 #offline-option { display: flex; align-items: center; gap: 9px; margin: 10px 0 4px; }
@@ -134,10 +138,10 @@ progress { width: 100%; height: 5px; }
   width: 100%;
   margin-top: 8px;
   padding: 10px 16px;
-  color: #193f34;
-  background: white;
-  border: 1px solid #48785e;
+  color: light-dark(#193f34, #d3e6da);
+  background: light-dark(white, #1b2421);
+  border: 1px solid light-dark(#48785e, #5f8f76);
   border-radius: 6px;
   font-weight: 650;
 }
-#archive:hover:enabled { background: #e8f0e9; }
+#archive:hover:enabled { background: light-dark(#e8f0e9, #24322c); }

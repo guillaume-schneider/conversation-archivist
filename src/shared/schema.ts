@@ -9,6 +9,8 @@ export type DiagnosticStatus = "complete" | "partial" | "failed";
 export interface ConversationMetadata {
   id?: string;
   title: string;
+  /** Set once the user renamed the conversation: the site's own title, kept to go back to. */
+  providerTitle?: string;
   url: string;
   createdAt?: string;
   updatedAt?: string;

@@ -119,6 +119,36 @@ export function saveArchive(archive: StoredArchive, dropped: string[] = []): Pro
   });
 }
 
+/**
+ * Gives the archive the user's title; an empty one goes back to the site's own. Its updatedAt
+ * moves on so the rename reaches the backup and other browsers. Undefined if the archive is gone.
+ */
+export function renameArchive(key: string, title: string, now = new Date().toISOString()): Promise<ArchiveSummary | undefined> {
+  return transact(["summaries", "archives"], "readwrite", tx => {
+    let summary: ArchiveSummary | undefined;
+    const request = tx.objectStore("archives").get(key);
+    request.onsuccess = () => {
+      const archive = request.result as StoredArchive | undefined;
+      if (!archive) return;
+      const current = archive.conversation;
+      const original = current.providerTitle ?? current.title;
+      const conversation = { ...current, title: title.replace(/\s+/g, " ").trim() || original };
+      if (conversation.title === original) delete conversation.providerTitle;
+      else conversation.providerTitle = original;
+      if (conversation.title === current.title && conversation.providerTitle === current.providerTitle) {
+        summary = summarize(archive);
+        return;
+      }
+      const updatedAt = new Date(Math.max(Date.parse(now), Date.parse(archive.updatedAt) + 1)).toISOString();
+      const renamed: StoredArchive = { ...archive, conversation, updatedAt };
+      summary = summarize(renamed);
+      tx.objectStore("archives").put(renamed);
+      tx.objectStore("summaries").put(summary);
+    };
+    return () => summary;
+  });
+}
+
 export function deleteArchive(key: string): Promise<void> {
   return transact(["summaries", "archives", "files"], "readwrite", tx => {
     tx.objectStore("summaries").delete(key);

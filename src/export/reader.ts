@@ -183,36 +183,13 @@ export function activateReader(root: Document | ShadowRoot) {
   const localFiles = new Map<string, File>();
   const keyOf = (name: string) => name.normalize("NFC").trim().toLowerCase();
   const buttons = Array.from(main.querySelectorAll<HTMLButtonElement>("[data-local-image]"));
-  const references = new Set(buttons.map(button => keyOf(button.dataset.localImage!)));
   const onlineLinks = Array.from(main.querySelectorAll<HTMLAnchorElement>("[data-online-image]"));
   for (const link of onlineLinks) {
     const name = link.dataset.onlineImage!;
-    references.add(keyOf(name));
     link.onclick = event => {
       if (openFile(name)) event.preventDefault();
     };
   }
-  const folder = main.querySelector<HTMLInputElement>(".image-folder")!;
-  folder.parentElement!.hidden = !references.size;
-  folder.onchange = () => {
-    const found = new Map<string, File | null>();
-    for (const file of Array.from(folder.files || [])) {
-      const key = keyOf(file.name);
-      if (references.has(key)) found.set(key, found.has(key) ? null : file);
-    }
-    let linked = 0;
-    for (const [key, file] of found) {
-      if (file) { localFiles.set(key, file); linked++; }
-      else localFiles.delete(key);
-    }
-    for (const button of buttons) {
-      button.title = localFiles.has(keyOf(button.dataset.localImage!)) ? "Ouvrir l’image locale" : "Choisir cette image sur votre appareil";
-    }
-    folder.parentElement!.after(notice);
-    notice.textContent = linked + " image(s) reliée(s) pour cette lecture." +
-      (found.size > linked ? " Plusieurs fichiers portent le même nom. Choisissez-les individuellement." : "");
-    folder.value = "";
-  };
   let requested = "";
   let temporaryUrl = "";
   function showImage(src: string, name: string, change?: () => void) {

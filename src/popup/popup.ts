@@ -2,8 +2,11 @@ import "./popup.css";
 import { syncBackup } from "../library/backup";
 import { getSummary } from "../library/store";
 import { formatBytes, formatDate, plural } from "../shared/format";
+import { providerIcon } from "../shared/provider-icons";
+import { followTheme } from "../shared/theme";
 import type { AnalyzeResult, ArchiveSummary, ExportFormat, ExportJob, ExportOptions, LibraryUpdate } from "../shared/schema";
 
+followTheme();
 const providerEl = byId("provider");
 const titleEl = byId("title");
 const messagesEl = byId("messages");
@@ -83,6 +86,7 @@ async function runAnalyze(): Promise<void> {
     available = Boolean(result.provider);
     const names = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
     providerEl.textContent = result.provider ? names[result.provider] : "Onglet actif";
+    if (result.provider) providerEl.insertAdjacentHTML("afterbegin", providerIcon(result.provider));
     titleEl.textContent = result.title || "Aucune conversation détectée";
     titleEl.title = titleEl.textContent;
     setCount(result.messageCount, "détecté");
