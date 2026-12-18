@@ -123,9 +123,9 @@ const chatgptPage = turns => `<!doctype html><title>Test</title><main><div data-
 const geminiTurn = (n, question, reply) => `<div class="conversation-container" id="c${n}"><user-query><p class="query-text"></p></user-query>
   <model-response><message-content>${reply}</message-content></model-response></div>`;
 const geminiPage = () => `<!doctype html><title>Test</title><infinite-scroller class="chat-history"></infinite-scroller>
-  <div class="pill-ui-logo-container"><gem-button class="gds-mode-switch-button logo-pill-btn"><button aria-disabled="false"><span class="mdc-button__label">
-    <div data-test-id="logo-pill-label-container"><div class="logo-pill-text"><span class="picker-primary-text">Gemini</span><span class="picker-secondary-text"></span></div>
-    <gem-icon><mat-icon role="img">keyboard_arrow_down</mat-icon></gem-icon></div></span></button></gem-button></div>
+  <bard-mode-switcher><div class="pill-ui-logo-container gem-menu-redesign"><button data-test-id="bard-mode-menu-button" aria-haspopup="true" aria-expanded="false"
+    aria-disabled="false" class="mdc-button input-area-switch"><span class="mdc-button__label"><span class="picker-secondary-text"></span>
+    <gem-icon><mat-icon role="img">keyboard_arrow_down</mat-icon></gem-icon></span></button></div></bard-mode-switcher>
   <input-area-v2><rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" aria-label="Enter a prompt here"></div></rich-textarea>
     <button class="send-button" aria-label="Send message" aria-disabled="true">↑</button></input-area-v2>`;
 
@@ -171,7 +171,8 @@ function actLike(window, { composer, send, feed, ask, write, sending, sent, star
  *   5. »), then the models, folded under aria-hidden="true" in a narrow window, and an « Older
  *   models » submenu.
  * - Gemini's is a gem-menu where every item says aria-haspopup="false", with an Ultra offer and a
- *   « Niveau de réflexion » entry that unfolds its levels in place.
+ *   « Niveau de réflexion » entry that opens its levels in a menu of their own. On a new conversation
+ *   its picker sits in the input area (bard-mode-menu-button), named « actuellement Neon ».
  */
 function addModelPicker(window, { picker, models, details = [], style = "radix", levels = [], level = 0 }) {
   const doc = window.document;
@@ -180,8 +181,8 @@ function addModelPicker(window, { picker, models, details = [], style = "radix",
   const show = () => {
     const at = models.indexOf(current);
     if (style === "gemini") {
-      button.setAttribute("aria-label", "Ouvrir le sélecteur de mode, actuellement Gemini " + details[at]);
-      button.querySelector(".picker-secondary-text").textContent = details[at];
+      button.setAttribute("aria-label", "Ouvrir le sélecteur de mode, actuellement " + details[at].replace(/^4 /, ""));
+      button.querySelector(".picker-secondary-text").textContent = details[at].replace(/^4 /, "");
     } else if (/^Model:/.test(button.getAttribute("aria-label") ?? "")) button.setAttribute("aria-label", "Model: " + current + " " + levels[level]);
     else button.querySelector(".text-default").textContent = current;
   };
@@ -223,12 +224,23 @@ function addModelPicker(window, { picker, models, details = [], style = "radix",
       menu.insertAdjacentHTML("beforeend", `<gem-menu-item role="menuitemradio" data-test-id="bard-mode-option-upsell_MODE_CATEGORY_ULTRA" aria-haspopup="false" aria-checked="false">
           <div class="label-container"><span class="label">Code et tâches complexes</span><div class="sublabel">4 Carbon</div></div></gem-menu-item>
         <mat-divider role="separator"></mat-divider>
-        <gem-menu-item role="menuitem" aria-haspopup="false" aria-expanded="false" class="expandable"><div class="label-container"><span class="label">Niveau de réflexion</span></div></gem-menu-item>`);
-      const unfold = menu.lastElementChild;
-      unfold.addEventListener("click", () => {
-        if (unfold.getAttribute("aria-expanded") === "true") return;
-        unfold.setAttribute("aria-expanded", "true");
-        unfold.after(...levels.map((name, at) => radio("gem-menu-item", name, at === level, () => { level = at; })));
+        <gem-menu-item role="menuitem" aria-haspopup="true" aria-expanded="false"><div class="label-container"><span class="label">Niveau de réflexion</span></div></gem-menu-item>`);
+      // Its levels in a menu of their own, beside it.
+      const opener = menu.lastElementChild;
+      opener.addEventListener("click", () => {
+        if (opener.getAttribute("aria-expanded") === "true") return;
+        opener.setAttribute("aria-expanded", "true");
+        const levelMenu = doc.createElement("gem-menu");
+        levelMenu.setAttribute("role", "menu");
+        levelMenu.append(...levels.map((name, at) => {
+          const item = radio("gem-menu-item", name, at === level, () => { level = at; });
+          item.querySelector(".sublabel").textContent = ["Rapide et efficace", "Équilibré", "Très poussé"][at] ?? "";
+          return item;
+        }));
+        const levelPane = doc.createElement("div");
+        levelPane.className = "cdk-overlay-pane";
+        levelPane.append(levelMenu);
+        doc.body.append(levelPane);
       });
       const pane = doc.createElement("div");
       pane.className = "cdk-overlay-pane";
@@ -349,10 +361,10 @@ const sites = {
     page: () => geminiPage(),
     models: ["Auto", "Aide au quotidien", "Analyse plus approfondie"],
     details: ["S’adapte à vos besoins", "4 Hydrogen", "4 Neon"],
-    levels: ["Standard", "Approfondi"],
+    levels: ["Bas", "Moyen", "Élevé"],
     act(window, reply, turns) {
       const doc = window.document;
-      Object.assign(window, addModelPicker(window, { picker: "gem-button.gds-mode-switch-button button", models: this.models, details: this.details, style: "gemini", levels: this.levels }));
+      Object.assign(window, addModelPicker(window, { picker: "button[data-test-id='bard-mode-menu-button']", models: this.models, details: this.details, style: "gemini", levels: this.levels }));
       const panel = doc.querySelector("infinite-scroller");
       for (let i = 0; i < turns.length; i += 2) {
         panel.insertAdjacentHTML("beforeend", geminiTurn(i, "", turns[i + 1]?.[1] ?? ""));
@@ -578,6 +590,7 @@ for (const site of Object.keys(sites)) test("« Répondre » sends a message int
   assert.match(report, new RegExp("Diagnostic Conversation Archivist — " + site));
   assert.match(report, /== Commandes/);
   assert.match(report, /ouverte par l’extension/);
+  assert.match(report, /== Boutons autour du champ\n  (button|div)/, "the buttons by the composer, where send and stop are");
   for (const name of models) assert.ok(report.includes(name), "the menu's models: " + name);
   assert.match(report, new RegExp("Lu par l’extension : modèles \\[[^\\]]*" + models[1].replace(/[.]/g, "\\.")));
   for (const words of ["Bonjour", "Salut, que puis-je faire ?"]) assert.ok(!report.includes(words), "no words of the conversation: " + words);

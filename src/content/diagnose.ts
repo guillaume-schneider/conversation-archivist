@@ -55,6 +55,16 @@ export async function relayDiagnose(provider: Provider): Promise<string> {
     }
   }
 
+  // The buttons around the composer, by their names: where the send and stop buttons are to be found
+  // (some sites show their send button only once something is typed).
+  const composer = site.composer.map(selector => { try { return document.querySelector(selector); } catch { return null; } }).find(Boolean);
+  let around: Element | null | undefined = composer;
+  for (let up = 0; up < 6 && around?.parentElement && around.querySelectorAll("button").length < 3; up++) around = around.parentElement;
+  out.push("", "== Boutons autour du champ" + (composer ? "" : " : champ introuvable"));
+  for (const button of Array.from(around && around !== composer ? around.querySelectorAll("button, [role='button']") : []).slice(0, 25)) {
+    out.push("  " + summary(button, true));
+  }
+
   const known = pickers(provider) ?? [];
   const others = Array.from(document.querySelectorAll<HTMLElement>("button, [role='button'], [role='combobox']")).filter(element => {
     const popup = element.getAttribute("aria-haspopup");

@@ -122,11 +122,11 @@ const controls: Partial<Record<Provider, SiteControls>> = {
       "model-response [aria-busy='true']"
     ],
     model: [
+      "button[data-test-id='bard-mode-menu-button']",
       "gem-button.gds-mode-switch-button button",
       "button:has([data-test-id='logo-pill-label-container'])",
       "button[aria-label*='sélecteur de mode' i]",
       "button[aria-label*='mode selector' i]",
-      "button[data-test-id='bard-mode-menu-button']",
       "bard-mode-switcher button",
       "button[aria-label*='sélecteur de mode' i]",
       "button[aria-label*='mode picker' i]",
