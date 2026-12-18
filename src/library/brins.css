@@ -8,7 +8,37 @@ mark.brin {
   box-shadow: 0 1px 0 var(--warning-line);
   cursor: pointer;
 }
-mark.brin.flash { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* Arriving from the « Brins » view: the passage pulses a few times, a label says it is the one. */
+@keyframes brin-arrive {
+  0%, 30%, 60%, 100% { background: var(--highlight); box-shadow: 0 1px 0 var(--warning-line); }
+  15%, 45%, 75% { background: color-mix(in oklch, var(--warning-line) 45%, var(--highlight)); box-shadow: 0 0 0 5px color-mix(in oklch, var(--warning-line) 40%, transparent); }
+}
+mark.brin.flash { animation: brin-arrive 2.4s ease-in-out; }
+.brin-arrival {
+  position: absolute;
+  z-index: 4;
+  max-width: min(360px, 90%);
+  padding: 4px 10px;
+  border-radius: 8px 8px 8px 2px;
+  background: var(--warning-line);
+  color: oklch(0.2 0.03 70);
+  font: 600 12px/1.35 system-ui, sans-serif;
+  box-shadow: 0 6px 18px oklch(0 0 0 / 0.18);
+  pointer-events: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: brin-arrival 3.2s ease forwards;
+}
+@keyframes brin-arrival {
+  0% { opacity: 0; transform: translateY(6px); }
+  10%, 80% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  mark.brin.flash { animation: none; outline: 3px solid var(--focus); outline-offset: 1px; }
+  .brin-arrival { animation: none; }
+}
 
 .brin-keep {
   position: absolute;

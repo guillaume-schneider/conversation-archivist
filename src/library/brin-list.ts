@@ -110,22 +110,27 @@ export function brinItem(row: BrinRow, actions: BrinRowActions): HTMLLIElement {
   provider.dataset.provider = summary.provider;
   provider.innerHTML = providerIcon(summary.provider);
   provider.append(providers[summary.provider]);
-  const open = document.createElement("button");
-  open.type = "button";
-  open.className = "brin-open";
-  open.textContent = summary.title;
-  open.title = "Ouvrir la conversation sur ce passage";
-  open.addEventListener("click", () => actions.open(row));
+  const title = document.createElement("span");
+  title.className = "brin-title";
+  title.textContent = summary.title;
   const date = document.createElement("span");
   date.className = "brin-date";
   date.textContent = "retenu le " + formatDate(brin.createdAt);
-  source.append(provider, open, date);
+  source.append(provider, title, date);
   if (place === "changed" || place === "missing") {
     const changed = document.createElement("span");
     changed.className = "brin-changed";
     changed.textContent = "Le passage a changé depuis";
     source.append(changed);
   }
+  // The way back to the passage, named as such: the conversation opens on it and shows it.
+  const go = document.createElement("button");
+  go.type = "button";
+  go.className = "brin-go";
+  go.innerHTML = '<span>Voir dans la conversation</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+  go.setAttribute("aria-label", "Voir ce passage dans « " + summary.title + " »");
+  go.addEventListener("click", () => actions.open(row));
+  source.append(go);
   item.append(source);
   return item;
 }

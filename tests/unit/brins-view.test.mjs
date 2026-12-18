@@ -130,10 +130,21 @@ test("the « Brins » view lists the brins shown, by label and search, and opens
   assert.equal(new URL(page.location.href).searchParams.get("view"), "brins");
 
   // A brin opens the reader on its passage.
-  rows().find(row => row.dataset.brin === "b1").querySelector(".brin-open").click();
+  const go = rows().find(row => row.dataset.brin === "b1").querySelector(".brin-go");
+  assert.equal(go.getAttribute("aria-label"), "Voir ce passage dans « Hébergement »");
+  go.click();
   const host = doc.getElementById("reader-content");
   await until(() => host.shadowRoot?.querySelector('mark.brin[data-brin="b1"].flash'), "passage shown");
   assert.equal(new URL(page.location.href).searchParams.get("brin"), "b1");
+  assert.equal(host.shadowRoot.querySelector(".brin-arrival").textContent, "Votre brin · Assez pour nous", "a label says which passage");
+
+  // A brin whose passage changed opens its message's list, with its copy.
+  page.history.pushState(null, "", "?view=brins");
+  page.dispatchEvent(new page.PopStateEvent("popstate"));
+  await until(() => rows().length === 4, "back to the brins");
+  rows().find(row => row.dataset.brin === "b3").querySelector(".brin-go").click();
+  await until(() => host.shadowRoot?.querySelector("#a1 .brin-panel"), "its list opened");
+  assert.match(host.shadowRoot.querySelector("#a1 .brin-panel").textContent, /Le passage a changé depuis.*1 Po par jour/s);
 
   // Back to the conversations.
   page.history.pushState(null, "", "?");

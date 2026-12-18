@@ -531,12 +531,42 @@ function showError(home: HTMLElement, error: unknown): void {
   actions.querySelector("button")!.focus();
 }
 
-/** Scrolls to a brin's passage and makes it blink. */
+/**
+ * Shows a brin on arriving at it: its passage centered, pulsing, with a label saying « Votre
+ * brin » and its note. A brin whose passage changed has its message's list opened, with its copy.
+ */
 export function flashBrin(id: string): boolean {
-  const marks = [...(shown?.root.querySelectorAll<HTMLElement>(`mark.brin[data-brin="${id}"]`) ?? [])];
-  if (!marks.length) return false;
-  marks[0]!.scrollIntoView?.({ block: "center" });
+  if (!shown) return false;
+  const brin = shown.brins.find(each => each.id === id);
+  const marks = [...shown.root.querySelectorAll<HTMLElement>(`mark.brin[data-brin="${id}"]`)];
+  if (!marks.length) {
+    // Not in the text: the list that shows it by its copy.
+    const home = (brin && articleById(brin.messageId)) || shown.root.querySelector<HTMLElement>(".brins-elsewhere");
+    const marker = home?.querySelector<HTMLButtonElement>(".brin-marker");
+    if (!marker) return false;
+    home!.scrollIntoView?.({ block: "start" });
+    marker.click();
+    return true;
+  }
+  const first = marks[0]!;
+  first.scrollIntoView?.({ block: "center" });
   marks.forEach(element => element.classList.add("flash"));
-  setTimeout(() => marks.forEach(element => element.classList.remove("flash")), 1600);
+  const article = first.closest("article") as HTMLElement | null;
+  article?.querySelector(".brin-arrival")?.remove();
+  if (article) {
+    const label = document.createElement("div");
+    label.className = "brin-arrival";
+    label.setAttribute("role", "status");
+    label.textContent = "Votre brin" + (brin?.note ? " · " + brin.note : "");
+    const box = first.getBoundingClientRect?.();
+    const host = article.getBoundingClientRect();
+    if (box && host.height) {
+      label.style.left = Math.max(box.left - host.left, 0) + "px";
+      label.style.top = Math.max(box.top - host.top - 30, 0) + "px";
+    }
+    article.append(label);
+    setTimeout(() => label.remove(), 3300);
+  }
+  setTimeout(() => marks.forEach(element => element.classList.remove("flash")), 2500);
   return true;
 }

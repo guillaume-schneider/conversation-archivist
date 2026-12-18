@@ -588,7 +588,10 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 .brin-source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--text-muted); font-size: 13px; }
 .brin-source .provider { display: inline-flex; align-items: center; gap: 5px; }
 .brin-source .provider svg { width: 14px; height: 14px; }
-.brin-open { padding: 0; color: var(--text-strong); font: inherit; font-weight: 500; text-align: left; background: none; border: 0; }
-.brin-open:hover { color: var(--accent); text-decoration: underline; }
+.brin-title { color: var(--text-strong); font-weight: 500; }
+.brin-go { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 5px 12px; color: var(--accent); font: inherit; font-weight: 600; background: var(--accent-wash); border: 1px solid transparent; border-radius: 999px; }
+.brin-go:hover { color: var(--text-strong); border-color: var(--accent-line); }
+.brin-go svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
+.brin-go:hover svg { transform: translateX(3px); }
 .brin-source .brin-changed { color: var(--warning); }
 #brins-empty { color: var(--text-muted); }
