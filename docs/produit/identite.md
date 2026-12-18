@@ -2,7 +2,7 @@
 
 ## Le nom
 
-**Brinfolio** associe *brin*, un fil ou un brin d’herbe, et *folio*, une feuille de livre. On y entend aussi *portfolio*. Le nom résume la vision : retenir des brins de ses conversations et les rassembler en un recueil à soi. [Vision](connaissance.md)
+**Brinfolio** associe *brin*, l’une des fibres d’un fil, ou un brin d’herbe, et *folio*, une feuille de livre. On y entend aussi *portfolio*. Le nom résume la vision : retenir des brins de ses conversations et les rassembler en un recueil à soi. [Vision](connaissance.md)
 
 Le nom suit une règle : un néologisme d’origine française, prononçable à l’international et utilisable seul comme nom d’application. Pensefil et Glanier ont été écartés. Un anglophone lit Pensefil comme « pence » ou « pencil ». La graphie de Glanier ressemble à une faute de frappe et le nom est proche de Glean, un outil de recherche existant.
 

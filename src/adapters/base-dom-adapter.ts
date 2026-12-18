@@ -79,7 +79,7 @@ export abstract class BaseDomAdapter implements ConversationAdapter {
       return message;
     });
     const reason = joined ? "Raccordé aux messages déjà archivés." : warnings.length
-      ? "Limite de 18 parcours atteinte." : "La hauteur du fil est restée stable.";
+      ? "Limite de 18 parcours atteinte." : "La hauteur de la conversation est restée stable.";
     return { completed: warnings.length === 0, warnings, messages: ordered, reason };
   }
 

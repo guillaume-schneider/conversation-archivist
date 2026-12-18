@@ -172,7 +172,7 @@ test("the R key keeps the selection, « Annuler » takes it back, and a changed 
   assert.match(article.querySelector(".brin-panel").textContent, /Le passage a changé depuis.*1 Po par jour/s);
   marker.click();
   assert.equal(article.querySelector(".brin-panel"), null, "the marker closes its list");
-  assert.match(root.querySelector(".brins-elsewhere").textContent, /1 brin dont le message n’est plus dans le fil/);
+  assert.match(root.querySelector(".brins-elsewhere").textContent, /1 brin dont le message n’est plus dans la conversation/);
 
   const text = textNode(article, "L’offre Pro");
   select(page, root, text, "L’offre Pro limite à ".length, text, "L’offre Pro limite à 1 To".length);

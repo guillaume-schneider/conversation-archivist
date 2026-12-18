@@ -70,7 +70,7 @@ export function exportHtml(archive: ConversationArchive): string {
   <div class="steps"><button class="prev" aria-label="Précédent">↑</button>
     <output></output><button class="next" aria-label="Suivant">↓</button></div>
   <nav aria-label="Questions"></nav>
-  <div class="ends"><button class="first">Début</button><button class="last">Fin du fil</button></div>
+  <div class="ends"><button class="first">Début</button><button class="last">Fin</button></div>
   </div>
 </aside>
 <div class="thread">

@@ -57,7 +57,7 @@ export class ChatGptAdapter extends BaseDomAdapter {
       const messages = await this.extractMessages();
       control.progress(messages.length);
       control.reached?.(messages.map(message => message.id));
-      return { completed: true, warnings: [], messages, reason: "Le fil tient entièrement dans la page." };
+      return { completed: true, warnings: [], messages, reason: "La conversation tient entièrement dans la page." };
     }
     const capture = new ThreadCapture();
     const result = await sweepTimeline(scroller, () => {

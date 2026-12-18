@@ -57,7 +57,7 @@ export class GeminiAdapter extends BaseDomAdapter {
     const reached = () => control.reached?.(capture.keys().map(key => messageIdFor("gemini", key))) ?? false;
     function checkConversation(): void {
       if (location.href !== url || (history && !history.isConnected)) {
-        throw new Error("La conversation a changé pendant l’export. Relancez-le sur le fil souhaité.");
+        throw new Error("La conversation a changé pendant l’export. Relancez-le sur la conversation souhaitée.");
       }
     }
     function snapshot(): void {

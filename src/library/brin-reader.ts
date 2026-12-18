@@ -358,7 +358,7 @@ function render(): void {
     box.className = "brins-elsewhere";
     box.dataset.article = "";
     const button = marker(box, elsewhere);
-    button.textContent = elsewhere.length + (elsewhere.length > 1 ? " brins dont le message n’est plus dans le fil" : " brin dont le message n’est plus dans le fil");
+    button.textContent = elsewhere.length + (elsewhere.length > 1 ? " brins dont le message n’est plus dans la conversation" : " brin dont le message n’est plus dans la conversation");
     box.append(button);
     (articles.at(-1) ?? root.querySelector(".thread"))?.after(box);
   }

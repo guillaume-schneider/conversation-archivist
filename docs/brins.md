@@ -35,8 +35,8 @@ interface Brin {
 **Retrouver le passage** ([shared/brins.ts](../src/shared/brins.ts)). `quoteOf` relève le texte exact et 32 caractères de chaque côté. `findQuote` le retrouve sans tenir compte des espaces et des retours à la ligne. Si les mêmes mots reviennent, il choisit l’endroit dont le contexte correspond le mieux. `locateBrin` donne l’état du brin dans son archive :
 
 - `found` : dans son message ;
-- `moved` : dans un autre message, parce que l’identifiant du message a changé (les identifiants calculés d’après la position changent quand le fil grandit) ;
-- `changed` : son message n’a plus le passage, parce qu’il a été modifié ou retiré du fil. Le texte d’origine est cherché dans `revisions` ;
+- `moved` : dans un autre message, parce que l’identifiant du message a changé (les identifiants calculés d’après la position changent quand la conversation s’allonge) ;
+- `changed` : son message n’a plus le passage, parce qu’il a été modifié ou retiré de la conversation. Le texte d’origine est cherché dans `revisions` ;
 - `missing` : ni le message ni le passage ne sont plus là.
 
 Dans les deux derniers cas, le brin reste lisible par sa copie.
@@ -76,7 +76,7 @@ Le lecteur est la page de l’archive, construite dans un shadow root ([library.
 - **Compléter.** Une petite fenêtre ancrée à la sélection propose la note et les étiquettes, avec « Annuler ». Échap la ferme et rend le focus au texte. Les étiquettes déjà utilisées sont proposées ; le nettoyage est celui des tags (« Contrainte » = « contrainte »).
 - **Surligner.** L’API CSS Custom Highlight surligne sans modifier la page : la recherche du lecteur, son sommaire et le code des images lisent cette page et ne sont pas dérangés, et deux brins peuvent se chevaucher. À vérifier d’abord dans le shadow root ; sinon, entourer le passage de `<mark>`.
 - **Repère en marge.** Un repère par message porteur de brins, avec leur nombre. Un clic les liste ; chacun se modifie ou se supprime. Le repère se commande au clavier, porte un nom accessible et ne dépend pas de la couleur.
-- **États.** Un brin `moved` est surligné à sa nouvelle place. Un brin `changed` ou `missing` apparaît dans la liste du repère (ou en fin de fil) avec sa copie et la mention « source modifiée ».
+- **États.** Un brin `moved` est surligné à sa nouvelle place. Un brin `changed` ou `missing` apparaît dans la liste du repère (ou en fin de conversation) avec sa copie et la mention « source modifiée ».
 
 Risque à mesurer : `findQuote` compare avec `message.text`, alors que la sélection est relevée sur le texte affiché. Les espaces ne comptent pas, mais un rendu particulier (formules, code) pourrait différer. Tester sur les fixtures des trois sites.
 
@@ -148,9 +148,9 @@ Les brins entrent dans l’export Markdown (une section en fin de conversation) 
 
 **Fait** dans [brins-export.ts](../src/export/brins-export.ts), testé par [brins.test.mjs](../tests/unit/brins.test.mjs). Écarts au plan :
 
-- **HTML aussi, sans attendre** : la page exportée (fichier HTML, `conversation.html` du ZIP et des dossiers de copie) a une section « Brins (n) » après les messages, dépliée. Rien n’est ajouté à [reader.ts](../src/export/reader.ts) : c’est du HTML fixe, avec pour chaque brin un lien vers son message (`#id`). Les passages ne sont pas surlignés dans le fil de la page exportée.
-- **Le lecteur de l’extension retire cette section** : il construit sa page avec le même `offlineHtml` et surligne déjà les brins dans le fil.
-- **Ordre** : celui du fil (numéro du message, puis position du passage), les brins dont le passage a changé à la fin, avec la mention « le passage a changé depuis ».
+- **HTML aussi, sans attendre** : la page exportée (fichier HTML, `conversation.html` du ZIP et des dossiers de copie) a une section « Brins (n) » après les messages, dépliée. Rien n’est ajouté à [reader.ts](../src/export/reader.ts) : c’est du HTML fixe, avec pour chaque brin un lien vers son message (`#id`). Les passages ne sont pas surlignés dans la conversation de la page exportée.
+- **Le lecteur de l’extension retire cette section** : il construit sa page avec le même `offlineHtml` et surligne déjà les brins dans la conversation.
+- **Ordre** : celui de la conversation (numéro du message, puis position du passage), les brins dont le passage a changé à la fin, avec la mention « le passage a changé depuis ».
 - **Markdown** : `## Brins` après les messages ; la copie mise en forme en citation, la note, puis « — Message n · #étiquettes · retenu le AAAA-MM-JJ ».
 - **JSON et ZIP** : `conversation.json` portait déjà les brins, suppressions comprises (elles servent à la fusion quand on réimporte le ZIP).
 

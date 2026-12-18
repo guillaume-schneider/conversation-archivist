@@ -15,6 +15,8 @@ Le classement automatique peut repérer un passage et en conserver la source. L�
 | Retenir | Keep | Le geste qui crée un brin. |
 | étiquette | label | Un mot libre posé sur un brin, comme « contrainte » ou « à revoir ». |
 
+Une conversation s’appelle toujours « conversation », jamais « fil » : ce mot est réservé à la connaissance consolidée à partir de plusieurs brins, comme un fil est fait de brins tordus ensemble.
+
 Le nom du produit se lit ainsi : on retient des brins, Brinfolio les rassemble en folios. En anglais, « brin » ne se traduit pas dans l’interface ; son origine se raconte une fois : *brin is French for strand*. [Identité](identite.md)
 
 ## De l’information à la connaissance
@@ -46,7 +48,7 @@ Deux modes complémentaires sont au cœur de la direction produit. Ils produisen
 
 **Classement automatique.** Dans un projet où ce mode est activé, l’extension analyse les nouveaux échanges une fois la réponse terminée. Elle propose des brins, en tire une formulation courte, leur suggère une étiquette et les range dans le projet avec leurs sources. « Le fichier doit pouvoir se lire hors ligne » peut ainsi devenir un brin étiqueté `exigence`. Un choix attribué à l’utilisateur renvoie au message où il l’a exprimé. Les brins proposés automatiquement sont utilisables immédiatement et leur origine reste visible. Le choix du moteur d’analyse reste ouvert, dans le respect de la maîtrise des données décrite plus bas. Le relais existant en offre un sans serveur : envoyer les nouveaux messages à l’IA de la personne, dans une fenêtre en arrière-plan, au prix d’une conversation de plus dans son compte.
 
-**Retenir dans le fil.** Sur ChatGPT, Claude ou Gemini, sélectionner du texte ou utiliser l’action associée à un tableau, une image ou un bloc de code, puis « Retenir ». Le brin et sa source sont enregistrés immédiatement dans le projet courant. Une confirmation discrète indique la destination, permet d’ajouter une note ou une étiquette, d’annuler ou de changer de projet. La personne poursuit sa conversation sans formulaire ni seconde séance de tri.
+**Retenir dans la conversation.** Sur ChatGPT, Claude ou Gemini, sélectionner du texte ou utiliser l’action associée à un tableau, une image ou un bloc de code, puis « Retenir ». Le brin et sa source sont enregistrés immédiatement dans le projet courant. Une confirmation discrète indique la destination, permet d’ajouter une note ou une étiquette, d’annuler ou de changer de projet. La personne poursuit sa conversation sans formulaire ni seconde séance de tri.
 
 **Quand les deux se croisent.** Si le passage a déjà été proposé, le geste manuel précise le brin existant. Une correction d’étiquette, de formulation ou de destination est conservée lors des analyses suivantes. Une nouvelle analyse respecte également les brins écartés par l’utilisateur.
 
@@ -56,21 +58,21 @@ La première version se construit dans le lecteur des archives, qui est la page 
 
 ### La surcouche comme point d’entrée quotidien
 
-À terme, le point d’entrée principal proposé est la conversation en cours. C’est en lisant une réponse que la personne sait pourquoi un passage compte. Les commandes accessibles sur sélection ou au clavier lui permettent de le retenir pour le projet. Un clic sur le repère d’un brin proposé automatiquement ouvre le passage source et permet de corriger son étiquette directement dans le fil.
+À terme, le point d’entrée principal proposé est la conversation en cours. C’est en lisant une réponse que la personne sait pourquoi un passage compte. Les commandes accessibles sur sélection ou au clavier lui permettent de le retenir pour le projet. Un clic sur le repère d’un brin proposé automatiquement ouvre le passage source et permet de corriger son étiquette directement dans la conversation.
 
 Près de la zone de saisie, la commande **Insérer depuis le projet** retrouve un brin issu d’une autre conversation. La personne prévisualise la copie exacte, sa note éventuelle et sa source, puis l’insère à l’endroit voulu dans son brouillon. Elle peut encore le modifier et choisit elle-même quand l’envoyer.
 
 La bibliothèque sert aux tâches qui demandent du recul : comparer plusieurs sources, organiser les brins et composer un folio. Si une mise à jour de ChatGPT, Claude ou Gemini rend la surcouche temporairement indisponible, la bibliothèque doit toujours donner accès aux brins et aux passages archivés.
 
-### Repères et notes dans le fil
+### Repères et notes dans la conversation
 
 Un repère indique **où** un brin a été retenu. La note explique **pourquoi** ce passage compte. Par exemple, à côté d’un tableau comparatif dans Gemini, une personne peut noter « Retenir la deuxième option pour le pilote » et retrouver ce brin dans le dossier du projet.
 
 | Moment | Interaction proposée |
 |---|---|
 | Je lis une réponse | Sélectionner une phrase fait apparaître une petite commande « Retenir ». Pour une image, un tableau ou du code, la même action est accessible au bord du bloc. |
-| J’ajoute une note | Écrire dans une fenêtre ancrée à la sélection, avec des étiquettes si on le souhaite. Le projet courant et le passage source sont déjà renseignés. Le focus revient dans le fil. |
-| Je reviens sur le fil | Un repère en marge signale le message qui porte des brins. L’activer révèle les passages concernés et permet de relire, modifier ou supprimer chaque brin. Plusieurs brins du même message partagent un repère avec un compteur. |
+| J’ajoute une note | Écrire dans une fenêtre ancrée à la sélection, avec des étiquettes si on le souhaite. Le projet courant et le passage source sont déjà renseignés. Le focus revient dans la conversation. |
+| Je reviens sur la conversation | Un repère en marge signale le message qui porte des brins. L’activer révèle les passages concernés et permet de relire, modifier ou supprimer chaque brin. Plusieurs brins du même message partagent un repère avec un compteur. |
 | L’extension a proposé des brins | Un libellé distingue un brin proposé automatiquement d’un brin retenu par la personne. Elle peut masquer les repères automatiques, ou toute la surcouche, tout en conservant ses brins. |
 
 Le repère doit rester utilisable au clavier, porter un nom accessible et être reconnaissable en thème clair ou sombre sans dépendre de sa couleur. La surcouche laisse accessibles les commandes du site pour copier une réponse, sélectionner son texte et écrire le message suivant. Les brins sont conservés par l’extension et restent disponibles dans l’archive avec leur passage source.
