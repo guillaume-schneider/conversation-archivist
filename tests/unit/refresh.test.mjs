@@ -1,3 +1,4 @@
+import { answerQuestions } from "./dialogs.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
@@ -80,7 +81,7 @@ test("the archives page opens a conversation in its own window, updates it and c
   const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => page.close());
   Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File });
-  page.confirm = () => true;
+  answerQuestions(page);
   page.chrome = {
     runtime: { id: "archivist" },
     windows: {

@@ -1,3 +1,4 @@
+import { answerQuestions } from "./dialogs.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
@@ -52,7 +53,7 @@ function library(t, factory) {
   page.URL.createObjectURL = blob => { const url = "blob:" + blobs.size; blobs.set(url, blob); return url; };
   page.URL.revokeObjectURL = () => {};
   page.HTMLAnchorElement.prototype.click = function () { downloads.push({ name: this.download, blob: blobs.get(this.href) }); };
-  page.confirm = () => true;
+  answerQuestions(page);
   const dialogs = page.HTMLDialogElement.prototype;
   dialogs.showModal = function () { this.open = true; };
   dialogs.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new page.Event("close")); };

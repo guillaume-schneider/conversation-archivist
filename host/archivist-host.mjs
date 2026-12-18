@@ -1,4 +1,4 @@
-// Conversation Archivist — native messaging host.
+// Brinfolio — native messaging host.
 //
 // Gives every browser running the extension the same folder on disk: the central base.
 // It only reads, writes, lists and removes files under that folder, and keeps index.json

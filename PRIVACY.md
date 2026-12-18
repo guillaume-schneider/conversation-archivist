@@ -1,8 +1,8 @@
-# Règles de confidentialité — Conversation Archivist
+# Règles de confidentialité — Brinfolio
 
 Dernière mise à jour : 18 décembre 2026
 
-Conversation Archivist est une extension de navigateur qui archive les conversations que vous avez avec ChatGPT, Claude et Gemini. Cette page explique quelles données elle traite, où elle les garde et ce qu’elle n’en fait pas.
+Brinfolio est une extension de navigateur qui archive les conversations que vous avez avec ChatGPT, Claude et Gemini. Cette page explique quelles données elle traite, où elle les garde et ce qu’elle n’en fait pas.
 
 ## En bref
 

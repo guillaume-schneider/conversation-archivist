@@ -86,15 +86,20 @@ export function activateReader(root: Document | ShadowRoot) {
     try { return localStorage.getItem("archivist.reader." + key); } catch { return null; }
   };
   const DEFAULT_WIDTH = 20;
+  const range = main.querySelector<HTMLInputElement>(".sidebar-range")!;
+  range.oninput = () => { range.nextElementSibling!.textContent = range.value + " %"; };
   let sidebarWidth = Number(stored("sidebar-width")) || DEFAULT_WIDTH;
   const setWidth = (percent: number) => {
     sidebarWidth = Math.round(Math.min(40, Math.max(14, percent)));
+    range.value = String(sidebarWidth);
+    range.nextElementSibling!.textContent = sidebarWidth + " %";
     main.style.setProperty("--sidebar-width", sidebarWidth + "%");
     handle.setAttribute("aria-valuenow", String(sidebarWidth));
     handle.setAttribute("aria-valuetext", sidebarWidth + " % de la largeur");
     store("sidebar-width", String(sidebarWidth));
   };
   setWidth(sidebarWidth);
+  range.onchange = () => setWidth(Number(range.value));
   const columnStart = () => {
     const box = main.getBoundingClientRect();
     const style = getComputedStyle(main);
@@ -184,6 +189,26 @@ export function activateReader(root: Document | ShadowRoot) {
   const keyOf = (name: string) => name.normalize("NFC").trim().toLowerCase();
   const buttons = Array.from(main.querySelectorAll<HTMLButtonElement>("[data-local-image]"));
   const onlineLinks = Array.from(main.querySelectorAll<HTMLAnchorElement>("[data-online-image]"));
+  const folder = main.querySelector<HTMLInputElement>(".image-folder")!;
+  const names = new Set([...buttons, ...onlineLinks].map(node => keyOf(node.dataset.localImage || node.dataset.onlineImage!)));
+  folder.parentElement!.hidden = !names.size;
+  folder.onchange = () => {
+    const matches = new Map<string, File | null>();
+    for (const file of Array.from(folder.files || [])) {
+      const key = keyOf(file.name);
+      if (names.has(key)) matches.set(key, matches.has(key) ? null : file);
+    }
+    let count = 0;
+    for (const [key, file] of matches) {
+      if (file) { localFiles.set(key, file); count++; }
+      else localFiles.delete(key);
+    }
+    markLinked();
+    folder.parentElement!.after(notice);
+    notice.textContent = count + " image(s) reliée(s) pour cette lecture." +
+      (matches.size > count ? " Plusieurs fichiers portent le même nom. Choisissez-les individuellement." : "");
+    folder.value = "";
+  };
   for (const link of onlineLinks) {
     const name = link.dataset.onlineImage!;
     link.onclick = event => {

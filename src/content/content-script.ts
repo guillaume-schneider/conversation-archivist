@@ -63,7 +63,7 @@ async function handleMessage(message: RequestMessage) {
   if (message.type === "ARCHIVIST_RELAY_DIAGNOSE") {
     const adapter = getAdapter();
     if (!adapter) throw new Error("Page non prise en charge.");
-    return { report: await relayDiagnose(adapter.provider) };
+    return { report: await relayDiagnose(adapter.provider, () => adapter.extractMessages()) };
   }
   if (message.type === "ARCHIVIST_RELAY_MODELS" || message.type === "ARCHIVIST_RELAY_MODEL" || message.type === "ARCHIVIST_RELAY_POWER") {
     const adapter = getAdapter();

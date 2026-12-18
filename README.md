@@ -1,6 +1,10 @@
-# Conversation Archivist
+# Brinfolio
 
-Conversation Archivist est une extension Chromium Manifest V3 locale pour exporter la conversation actuellement ouverte et chargee sur `https://chatgpt.com/*`, `https://claude.ai/*` ou `https://gemini.google.com/*`.
+La [documentation produit](docs/produit/README.md) rassemble la vision, les usages proposés, le positionnement et les expériences à mener.
+
+Brinfolio est une extension Chromium Manifest V3 locale pour exporter la conversation actuellement ouverte et chargee sur `https://chatgpt.com/*`, `https://claude.ai/*` ou `https://gemini.google.com/*`.
+
+Brinfolio s’appelait auparavant Conversation Archivist. Les dossiers de copie (`Documents\Conversation Archivist`, `Téléchargements/Conversation Archivist`, le dossier de Google Drive) gardent ce nom, pour que les archives déjà copiées restent au même endroit.
 
 Elle ne contacte aucun serveur d'archivage, ne contient pas de telemetrie, ne charge pas de script distant et n'utilise pas d'API privee ChatGPT, Claude ou Gemini. L'extraction se fait depuis le DOM visible ou charge dans l'onglet.
 
@@ -16,7 +20,7 @@ Puis ouvrir `chrome://extensions`, activer le mode developpeur, choisir "Load un
 ## Utilisation
 
 1. Ouvrir une conversation ChatGPT, Claude ou Gemini.
-2. Ouvrir le popup "Conversation Archivist".
+2. Ouvrir le popup "Brinfolio".
 3. Vérifier le titre et le nombre de messages détectés automatiquement. Le bouton « Analyser à nouveau » actualise ces informations.
 4. Choisir le mode de capture. Ouvrir « Options d’export » pour modifier les formats ou les ressources.
 5. Cliquer sur « Exporter en ZIP » ou sur le bouton correspondant aux formats sélectionnés.

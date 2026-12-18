@@ -222,7 +222,7 @@ function showUnarchived(tabId: number, count: number): void {
   void chrome.action.setBadgeBackgroundColor({ tabId, color: "#21634f" }).catch(() => undefined);
   void chrome.action.setTitle({
     tabId,
-    title: count ? "Conversation Archivist · " + count + (count > 1 ? " nouveaux messages" : " nouveau message") + " à archiver" : "Conversation Archivist"
+    title: count ? "Brinfolio · " + count + (count > 1 ? " nouveaux messages" : " nouveau message") + " à archiver" : "Brinfolio"
   }).catch(() => undefined);
 }
 

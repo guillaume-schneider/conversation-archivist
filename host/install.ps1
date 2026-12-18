@@ -1,4 +1,4 @@
-# Conversation Archivist — installe la base centrale partagée par vos navigateurs.
+# Brinfolio — installe la base centrale partagée par vos navigateurs.
 #
 #   powershell -ExecutionPolicy Bypass -File host\install.ps1 -ExtensionId <identifiant>
 #
@@ -41,7 +41,7 @@ if (Test-Path $manifestPath) { $origins = @((Get-Content $manifestPath -Raw | Co
 $origins = @(@($origins) + @($ExtensionId | ForEach-Object { "chrome-extension://$_/" }) | Where-Object { $_ } | Select-Object -Unique)
 $manifest = [ordered]@{
   name = $name
-  description = "Conversation Archivist : base centrale des archives"
+  description = "Brinfolio : base centrale des archives"
   path = $launcher
   type = "stdio"
   allowed_origins = $origins

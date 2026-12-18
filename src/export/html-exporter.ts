@@ -76,7 +76,12 @@ export function exportHtml(archive: ConversationArchive): string {
   <div class="heading">
     <div class="meta"><a href="${escapeHtml(archive.conversation.url)}" target="_blank" rel="noopener noreferrer">${providerIcon(archive.provider)}${provider} ↗</a>
     <span>${date}</span><span>${archive.messages.length} messages</span>
-    <span class="reading-width" role="radiogroup" aria-label="Largeur de lecture">${readingWidths}</span></div>
+    </div>
+    <details class="reader-settings"><summary>Paramètres de lecture</summary>
+      <div>Conversation <span class="reading-width" role="radiogroup" aria-label="Largeur de lecture">${readingWidths}</span></div>
+      <label>Largeur du sommaire <input class="sidebar-range" type="range" min="14" max="40" value="20"> <span>20 %</span></label>
+      <label hidden>Relier les images d’un dossier <input class="image-folder" type="file" webkitdirectory multiple></label>
+    </details>
     <h1>${title}</h1>
 
   </div>

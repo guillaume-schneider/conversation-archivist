@@ -9,7 +9,7 @@
  * conversation it notes no text: the composer and other controls are given by their length only;
  * only buttons and menus are given with their words (model names, levels).
  */
-import type { Provider } from "../shared/schema";
+import type { ArchivedMessage, Provider } from "../shared/schema";
 import {
   MENU, MENU_ITEM, closeMenus, isChecked, isSubmenu, itemLabel, openModelMenu, openSubmenu, pickers, readMenu, relayControls,
   visibleText
@@ -24,7 +24,7 @@ const SKIP = new Set(["SCRIPT", "STYLE", "SVG", "PATH", "MAT-ICON", "NOSCRIPT", 
 /** Buttons that may choose the model or how hard it thinks, beside the ones the extension knows. */
 const WORDS = /model|modèle|mode|effort|think|réflexion|power|puissance/i;
 
-export async function relayDiagnose(provider: Provider): Promise<string> {
+export async function relayDiagnose(provider: Provider, messages?: () => Promise<ArchivedMessage[]>): Promise<string> {
   const out: string[] = [];
   let marked = false;
   try {
@@ -33,11 +33,39 @@ export async function relayDiagnose(provider: Provider): Promise<string> {
     // storage refused
   }
   out.push(
-    "Diagnostic Conversation Archivist — " + provider + " — " + new Date().toISOString(),
+    "Diagnostic Brinfolio — " + provider + " — " + new Date().toISOString(),
     "Page : " + location.host + location.pathname.replace(/[^/]{12,}/g, "…"),
     "Fenêtre : " + innerWidth + "×" + innerHeight + ", " + document.visibilityState + (marked ? ", ouverte par l’extension" : ", onglet ordinaire"),
-    "Navigateur : " + navigator.userAgent
+    "Navigateur : " + navigator.userAgent,
+    "Script de page : " + pageScript()
   );
+  if (provider === "gemini") {
+    const host = document.querySelector("bard-mode-switcher");
+    out.push("Emplacement du sélecteur (bard-mode-switcher) : " + (host ? host.children.length + " enfant(s)" : "absent"));
+  }
+
+  // What the extension reads of the conversation: each message's role and length, never its words.
+  if (messages) {
+    if (provider === "gemini") {
+      out.push("", "== Tours dans la page : " + document.querySelectorAll("user-query").length + " user-query, " +
+        document.querySelectorAll("model-response").length + " model-response");
+      for (const turn of Array.from(document.querySelectorAll("model-response")).slice(-3)) {
+        out.push("  " + head(turn) + " (" + (turn.textContent ?? "").trim().length + " car.)");
+        for (const part of Array.from(turn.querySelectorAll("message-content, .model-response-text, .markdown")).slice(0, 4)) {
+          out.push("    " + head(part) + " (" + (part.textContent ?? "").trim().length + " car.)");
+        }
+      }
+    }
+    try {
+      const list = await messages();
+      out.push("", "== Messages lus par l’extension : " + list.length);
+      for (const message of list.slice(-6)) {
+        out.push("  " + message.role + " : " + (message.markdown || message.text || "").length + " car." + (message.html ? ", html " + message.html.length : ""));
+      }
+    } catch (error) {
+      out.push("", "== Messages lus par l’extension : échec, " + (error instanceof Error ? error.message : String(error)));
+    }
+  }
 
   out.push("", "== Commandes : chaque sélecteur, et ce qu’il trouve");
   const site = relayControls(provider);
@@ -99,6 +127,18 @@ export async function relayDiagnose(provider: Provider): Promise<string> {
     }
   }
   return out.join("\n");
+}
+
+/** What the script run in the page itself (content/page-visible.ts) says of its work: it answers at once. */
+function pageScript(): string {
+  let said = "ne répond pas (page ouverte sans la marque, ou extension pas rechargée)";
+  const hear = (event: Event) => {
+    if (typeof (event as CustomEvent).detail === "string") said = (event as CustomEvent<string>).detail;
+  };
+  document.addEventListener("archivist-diagnose-reply", hear);
+  document.dispatchEvent(new CustomEvent("archivist-diagnose"));
+  document.removeEventListener("archivist-diagnose-reply", hear);
+  return said;
 }
 
 /** An element in one line: its tag, attributes, a few classes; its words for buttons, else their length. */

@@ -27,7 +27,7 @@ import {
   type ArchiveFolder, type FolderColor
 } from "./folders";
 import { checkText, RefreshSession, refreshText } from "./refresh";
-import { newConversationUrls, RelaySession, relayProviders, type RelayProgress } from "./relay";
+import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, type RelayProgress } from "./relay";
 import type { RelayChoices, RelayModel } from "../content/relay";
 import readerStyles from "../export/reader.css?raw";
 import relayStyles from "./relay.css?raw";
@@ -344,8 +344,11 @@ byId("backup-forget").addEventListener("click", () => void folderAction(async ()
   }
   const central = state.state === "central";
   const drive = central && state.service === "gdrive";
-  if (!confirm((drive ? "Ne plus utiliser Google Drive dans ce navigateur ?" : central ? "Ne plus utiliser la base centrale dans ce navigateur ?" : "Ne plus copier les archives dans ce dossier ?") +
-    "\n\nVos archives restent dans l’extension, et les fichiers déjà écrits restent " + (drive ? "dans Drive." : "sur le disque."))) return "";
+  if (!await askUser({
+    title: drive ? "Ne plus utiliser Google Drive dans ce navigateur ?" : central ? "Ne plus utiliser la base centrale dans ce navigateur ?" : "Ne plus copier les archives dans ce dossier ?",
+    text: ["Vos archives restent dans l’extension, et les fichiers déjà écrits restent " + (drive ? "dans Drive." : "sur le disque.")],
+    ok: drive ? "Ne plus utiliser Drive" : central ? "Ne plus utiliser la base" : "Ne plus copier"
+  })) return "";
   await leaveRemote();
   await pauseCentral(true);
   await forgetFolder();
@@ -627,9 +630,14 @@ function moveCentralTo(path: string): Promise<void> {
     if (!host) return "La base centrale ne répond pas.";
     const moving = !samePath(path, host.root);
     if (!moving && !paused) return "La base centrale est déjà dans ce dossier.";
-    if (!confirm((moving ? "Utiliser la base centrale dans ce dossier ?\n\n" + path +
-      "\n\nVos archives y seront copiées et fusionnées avec celles qui s’y trouvent déjà. Tous les navigateurs de cet ordinateur suivront. L’ancien dossier reste sur le disque."
-      : "Reprendre la base centrale ?\n\n" + path + "\n\nVos archives y seront copiées et fusionnées avec celles qui s’y trouvent."))) return "";
+    if (!await askUser({
+      title: moving ? "Utiliser la base centrale dans ce dossier ?" : "Reprendre la base centrale ?",
+      path,
+      text: moving
+        ? ["Vos archives y seront copiées et fusionnées avec celles qui s’y trouvent déjà.", "Tous les navigateurs de cet ordinateur suivront. L’ancien dossier reste sur le disque."]
+        : ["Vos archives y seront copiées et fusionnées avec celles qui s’y trouvent."],
+      ok: moving ? "Utiliser ce dossier" : "Reprendre"
+    })) return "";
     closeBaseDialog();
     settingsStatus.textContent = "Changement de base… vos archives sont copiées dans « " + path + " ».";
     const root = moving ? await moveCentral(host, path) : host.root;
@@ -685,7 +693,8 @@ async function renderList(): Promise<void> {
   byId("total").textContent = all.length
     ? plural(all.length, "conversation") + " · " + formatBytes(total)
     : "";
-  byId("empty").hidden = all.length > 0;
+  const pending = startingRows();
+  byId("empty").hidden = all.length > 0 || pending.length > 0;
   allArchives = all;
   renderFolders(all);
   renderTags();
@@ -699,7 +708,7 @@ async function renderList(): Promise<void> {
   search.setAttribute("aria-label", placeholder);
   search.parentElement!.hidden = archives.length === 0;
   const folderEmpty = byId("folder-empty");
-  folderEmpty.hidden = !all.length || archives.length > 0;
+  folderEmpty.hidden = !all.length || archives.length > 0 || pending.length > 0;
   folderEmpty.textContent = tag
     ? "Aucune archive " + (folder ? "de « " + folder.name + " » " : shown === "none" ? "sans dossier " : "") + "n’a le tag #" + tag + "."
     : folder
@@ -708,7 +717,7 @@ async function renderList(): Promise<void> {
   const terms = searchTerms(search.value);
   if (!terms.length) {
     byId("search-count").textContent = "";
-    list.replaceChildren(...archives.map(summary => row(summary)));
+    list.replaceChildren(...pending, ...archives.map(summary => row(summary)));
     return;
   }
   const query = search.value;
@@ -719,6 +728,47 @@ async function renderList(): Promise<void> {
     : "Aucune archive ne contient « " + query.trim() + " ».";
   const byKey = new Map(archives.map(summary => [summary.key, summary]));
   list.replaceChildren(...matches.map(match => row(byKey.get(match.key)!, match)));
+}
+
+/** A conversation started from here, not archived yet: at the top of the list meanwhile. */
+interface Starting {
+  provider: ArchiveSummary["provider"];
+  title: string;
+  place: { folder: string; tag: string };
+  state: string;
+  /** Its line in the list, when shown: told how the reply goes. */
+  line?: HTMLElement;
+}
+
+const starting = new Map<RelaySession, Starting>();
+
+/** The conversations under way that the list shows: those of its folder and tag, none during a search. */
+function startingRows(): HTMLElement[] {
+  if (searchTerms(search.value).length) return [];
+  const shown = shownFolder();
+  const tag = shownTag();
+  return [...starting.values()].reverse()
+    .filter(each => (!tag || each.place.tag === tag) && (!shown || (shown === "none" ? !each.place.folder : each.place.folder === shown)))
+    .map(each => {
+      const item = document.createElement("li");
+      item.className = "archive starting";
+      item.innerHTML = '<div class="archive-main"><span class="provider"></span><h2><span class="title"></span></h2><p class="refresh-status running" role="status"></p></div>';
+      const provider = item.querySelector(".provider")!;
+      provider.innerHTML = providerIcon(each.provider);
+      provider.append(providers[each.provider]);
+      provider.setAttribute("data-provider", each.provider);
+      item.querySelector(".title")!.textContent = each.title;
+      each.line = item.querySelector<HTMLElement>(".refresh-status")!;
+      each.line.textContent = each.state + " Elle s’ouvrira ici une fois archivée.";
+      return item;
+    });
+}
+
+function tellStarting(session: RelaySession, state: string): void {
+  const entry = starting.get(session);
+  if (!entry) return;
+  entry.state = state;
+  if (entry.line) entry.line.textContent = state + " Elle s’ouvrira ici une fois archivée.";
 }
 
 /** Archives read for searching, kept while they do not change. */
@@ -1101,7 +1151,12 @@ function renameTagInPlace(item: HTMLElement, link: HTMLElement, name: string): v
 }
 
 async function removeTag(name: string, count: number): Promise<void> {
-  if (!confirm("Retirer le tag #" + name + " de " + plural(count, "archive") + " ? Les archives restent.")) return;
+  if (!await askUser({
+    title: "Retirer le tag #" + name + " ?",
+    text: ["Il est retiré de " + plural(count, "archive") + ". Les archives restent."],
+    ok: "Retirer le tag",
+    danger: true
+  })) return;
   try {
     const changed = await deleteTag(name);
     confirmation("Tag #" + name + " retiré de " + plural(changed, "archive") + ".");
@@ -1382,9 +1437,12 @@ byId("folder-delete").addEventListener("click", () => {
   if (!folder) return;
   void listArchives().then(async archives => {
     const count = archives.filter(item => folderOf(item, folders)?.id === folder.id).length;
-    const question = "Supprimer le dossier « " + folder.name + " » ?\n\n" +
-      (count ? (count > 1 ? "Ses " + count + " archives restent, dans" : "Son archive reste, dans") + " « Sans dossier »." : "Il est vide.");
-    if (!confirm(question)) return;
+    if (!await askUser({
+      title: "Supprimer le dossier « " + folder.name + " » ?",
+      text: [count ? (count > 1 ? "Ses " + count + " archives restent, dans" : "Son archive reste, dans") + " « Sans dossier »." : "Il est vide."],
+      ok: "Supprimer le dossier",
+      danger: true
+    })) return;
     await deleteFolder(folder.id);
     editor.close();
     confirmation("Dossier « " + folder.name + " » supprimé.");
@@ -1456,9 +1514,10 @@ function startOrStop(kind: Run, button: HTMLButtonElement, pick: (archives: Arch
     button.textContent = "Arrêt après cette conversation…";
     return;
   }
-  void listArchives().then(archives => {
+  void listArchives().then(async archives => {
     const chosen = pick(archives.filter(inScope));
-    if (chosen.length && confirm(ask(chosen.length) + "\n\n" + WINDOW_NOTE)) void runSession(kind, chosen, button);
+    if (!chosen.length || !await askUser({ title: ask(chosen.length), text: [WINDOW_NOTE], ok: kind === "check" ? "Vérifier" : "Mettre à jour" })) return;
+    if (!session) void runSession(kind, chosen, button);
   });
 }
 
@@ -1552,9 +1611,12 @@ async function runSession(kind: Run, archives: ArchiveSummary[], button?: HTMLBu
 }
 
 async function remove(summary: ArchiveSummary): Promise<void> {
-  const question = "Supprimer définitivement l’archive « " + summary.title + " » (" + formatBytes(summary.sizeBytes) + ") ?\n\n" +
-    "Sa copie de sauvegarde sera retirée aussi. La conversation d’origine n’est pas touchée.";
-  if (!confirm(question)) return;
+  if (!await askUser({
+    title: "Supprimer définitivement l’archive « " + summary.title + " » ?",
+    text: [formatBytes(summary.sizeBytes) + ". Sa copie de sauvegarde sera retirée aussi. La conversation d’origine n’est pas touchée."],
+    ok: "Supprimer",
+    danger: true
+  })) return;
   try {
     await removeArchive(summary.key);
     await backgroundSync();
@@ -1736,19 +1798,19 @@ function composePlaceRow(folder: string, tag: string): HTMLElement {
 }
 
 /** The first message sent: the choices are kept, and the page becomes a thread. */
-function startThread(question: string): void {
-  composePlace = { folder: composeControls?.folder.value ?? "", tag: cleanTag(composeControls?.tag.value ?? "") };
+function startThread(question: string): { folder: string; tag: string } {
+  const place = composePlace = { folder: composeControls?.folder.value ?? "", tag: cleanTag(composeControls?.tag.value ?? "") };
   composeControls = undefined;
   const main = readerRoot().querySelector("main.composing");
-  if (!main) return;
+  if (!main) return place;
   main.classList.remove("composing");
   const title = question.split("\n").find(line => line.trim())?.trim() ?? question;
   main.querySelector(".heading h1")!.textContent = title.length > 90 ? title.slice(0, 89) + "…" : title;
+  return place;
 }
 
 /** Files a conversation just started from here where its list was. */
-async function placeNew(key: string): Promise<void> {
-  const { folder, tag } = composePlace;
+async function placeNew(key: string, { folder, tag }: { folder: string; tag: string }): Promise<void> {
   composePlace = { folder: "", tag: "" };
   try {
     if (folder) await moveArchive(key, folder);
@@ -1818,8 +1880,15 @@ function showRelayLabel(): void {
   relayForm.querySelector(".relay-open-label")!.textContent = busy ? relayStatus.textContent : relayForm.dataset.label ?? "Répondre";
 }
 
+/**
+ * Replies still under way when their reader was left: followed to their end all the same, saved,
+ * and their window closed then. Only closing the archives page itself stops them (it warns first).
+ */
+const leftReplies = new Set<RelaySession>();
+
 function endRelay(): void {
-  void relay?.end();
+  if (relay?.sending) leftReplies.add(relay);
+  else void relay?.end();
   relay = undefined;
   relayExpanded = undefined;
   modelCache = undefined;
@@ -1894,7 +1963,11 @@ async function sendRelay(): Promise<void> {
   relayExpanded ??= true; // Talking: it stays open for this conversation, whatever the default.
   const name = providers[session.archive.provider];
   const started = !session.archive.key;
-  if (started) startThread(text);
+  const place = started ? startThread(text) : undefined;
+  if (place) {
+    const title = text.split("\n").find(line => line.trim())?.trim() ?? text;
+    starting.set(session, { provider: session.archive.provider, title: title.length > 90 ? title.slice(0, 89) + "…" : title, place, state: "Ouverture de la conversation…" });
+  }
   closeModels();
   const turn = liveTurn(readerRoot(), text, name);
   turn.answer.element.scrollIntoView?.({ block: "end" });
@@ -1908,6 +1981,7 @@ async function sendRelay(): Promise<void> {
   showRelayState(steps.opening, { busy: true });
   let written = false;
   const outcome = await session.reply(text, step => {
+    tellStarting(session, step.phase === "writing" ? name + " écrit…" : steps[step.phase]);
     if (relay !== session) return;
     if (step.phase === "writing") {
       const follow = atBottom();
@@ -1922,7 +1996,8 @@ async function sendRelay(): Promise<void> {
     if (step.phase === "saving") turn.state("");
     showRelayState(steps[step.phase], { busy: true });
   });
-  if (relay !== session) return; // Reader left meanwhile.
+  starting.delete(session);
+  if (relay !== session) return finishLeft(session, outcome, place); // Reader left meanwhile.
   if (outcome.status === "done") {
     if (outcome.update.status !== "updated") {
       turn.state("pas encore archivée", true);
@@ -1930,8 +2005,8 @@ async function sendRelay(): Promise<void> {
       return;
     }
     const key = outcome.update.update.summary.key;
-    if (started) {
-      await placeNew(key);
+    if (place) {
+      await placeNew(key, place);
       void backgroundSync();
       history.replaceState(null, "", location.pathname + "?key=" + encodeURIComponent(key));
     }
@@ -1952,6 +2027,37 @@ async function sendRelay(): Promise<void> {
   }
   showRelayState("Échec : " + outcome.reason + ".", { failed: true });
 }
+
+/** A reply whose reader was left: saved as if it were still open, then said in the list's status line. */
+async function finishLeft(session: RelaySession, outcome: RelayOutcome, place: { folder: string; tag: string } | undefined): Promise<void> {
+  leftReplies.delete(session);
+  const name = providers[session.archive.provider];
+  try {
+    if (outcome.status === "done" && outcome.update.status === "updated") {
+      const { key, title } = outcome.update.update.summary;
+      if (place) await placeNew(key, place);
+      void backgroundSync();
+      status.textContent = "Réponse de " + name + " archivée : « " + title + " ».";
+      return;
+    }
+    if (outcome.status === "stopped") return;
+    const reason = outcome.status === "failed" ? outcome.reason : refreshText(outcome.update);
+    status.textContent = "La réponse de " + name + " n’a pas pu être archivée : " + reason + ". Elle reste sur le site" +
+      (session.archive.key ? " ; « Mettre à jour » la récupérera." : ".");
+  } finally {
+    // Another reader of this conversation may have taken it up meanwhile: its own window is not this one.
+    void session.end();
+    // The archive in its place, or its line under way gone.
+    if (!byId("list-view").hidden) await renderList();
+  }
+}
+
+addEventListener("beforeunload", event => {
+  if (!relay?.sending && !leftReplies.size) return;
+  // Leaving the archives page stops the replies still followed: the browser asks first.
+  event.preventDefault();
+  event.returnValue = "";
+});
 
 /* The model: the site's own list, read from its menu, and chosen there. */
 /** The chip: the model, and its power when the site has one (« Opus 5.5 · High »). */
@@ -2303,7 +2409,7 @@ function closeReader(): void {
   reader.hidden = true;
   settingsView.hidden = true;
   byId("list-view").hidden = false;
-  document.title = "Mes archives · Conversation Archivist";
+  document.title = "Mes archives · Brinfolio";
 }
 
 function save(name: string, type: string, data: string | Uint8Array): void {
@@ -2314,6 +2420,53 @@ function save(name: string, type: string, data: string | Uint8Array): void {
   anchor.download = name;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/**
+ * Asks before doing something, in the page's own window rather than the browser's: resolves to
+ * true once the action is chosen, false on « Annuler », Échap or a second question.
+ */
+let answerPending: ((answer: boolean) => void) | undefined;
+
+function askUser({ title, text, ok, path, danger = false }: { title: string; text: string[]; ok: string; path?: string; danger?: boolean }): Promise<boolean> {
+  const dialog = byId("ask-dialog") as HTMLDialogElement;
+  const okButton = byId("ask-ok") as HTMLButtonElement;
+  const cancel = byId("ask-cancel") as HTMLButtonElement;
+  answerPending?.(false);
+  byId("ask-title").textContent = title;
+  const paragraphs = text.map(line => {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = line;
+    return paragraph;
+  });
+  if (path) {
+    const shown = document.createElement("p");
+    shown.className = "path";
+    shown.textContent = path;
+    paragraphs.unshift(shown);
+  }
+  byId("ask-text").replaceChildren(...paragraphs);
+  okButton.textContent = ok;
+  okButton.classList.toggle("danger", danger);
+  return new Promise(resolve => {
+    const answer = (value: boolean) => {
+      if (answerPending !== answer) return;
+      answerPending = undefined;
+      okButton.onclick = cancel.onclick = dialog.oncancel = null;
+      if (typeof dialog.close === "function") dialog.close();
+      else dialog.removeAttribute("open");
+      resolve(value);
+    };
+    answerPending = answer;
+    okButton.onclick = () => answer(true);
+    cancel.onclick = () => answer(false);
+    dialog.oncancel = event => { event.preventDefault(); answer(false); };
+    if (typeof dialog.showModal === "function") {
+      if (!dialog.open) dialog.showModal();
+    } else dialog.setAttribute("open", "");
+    // Undoing nothing by mistake: on a removal, Entrée cancels.
+    (danger ? cancel : okButton).focus();
+  });
 }
 
 function byId(id: string): HTMLElement {

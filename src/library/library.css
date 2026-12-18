@@ -484,6 +484,18 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 #folder-delete { margin-right: auto; color: var(--danger); border-color: var(--danger-line); }
 #folder-save { color: white; background: var(--accent-solid); border-color: var(--accent-solid); font-weight: 600; }
 #folder-save:hover { background: var(--accent-solid-hover); }
+
+/* The questions asked before doing something: the extension's own window, not the browser's. */
+#ask-dialog { width: min(460px, calc(100vw - 32px)); padding: 22px 24px 18px; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 18px 50px #0812102e; }
+#ask-dialog::backdrop { background: #08191266; }
+#ask-dialog h2 { margin: 0 0 10px; font: 500 21px Georgia, serif; color: var(--text-strong); overflow-wrap: anywhere; }
+#ask-text p { margin: 0 0 10px; color: var(--text-muted); overflow-wrap: anywhere; }
+#ask-text .path { font-family: ui-monospace, Consolas, monospace; font-size: 14px; color: var(--text); }
+#ask-dialog .editor-actions { margin-top: 18px; }
+#ask-ok { color: white; background: var(--accent-solid); border-color: var(--accent-solid); font-weight: 600; }
+#ask-ok:hover { background: var(--accent-solid-hover); }
+#ask-ok.danger { background: var(--danger); border-color: var(--danger); }
+#ask-ok.danger:hover { background: var(--danger); filter: brightness(.92); }
 .reader-bar .folder-chip { margin-left: 0; }
 
 /* Tags: neutral pills, so that they never compete with the folder colors. */

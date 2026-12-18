@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { answerQuestions } from "./dialogs.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
@@ -237,7 +238,7 @@ test("conversations are archived, updated in place, and managed from the archive
   page.URL.revokeObjectURL = () => {};
   page.HTMLAnchorElement.prototype.click = function () { downloads.push({ name: this.download, blob: blobs.get(this.href) }); };
   let confirmed = "";
-  page.confirm = question => { confirmed = question; return true; };
+  answerQuestions(page, question => { confirmed = question; return true; });
   page.eval(bundles["library/library"]);
   const doc = page.document;
   const until = async (check, label) => {
@@ -353,7 +354,7 @@ test("the backup folder mirrors the library, survives a restart and restores it"
     Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File });
     page.URL.createObjectURL = () => "blob:x";
     page.URL.revokeObjectURL = () => {};
-    page.confirm = () => true;
+    answerQuestions(page);
     page.showDirectoryPicker = async () => root;
     page.eval(bundles["library/library"]);
     return page;
@@ -595,7 +596,7 @@ test("where folders cannot be picked, the copy goes to Downloads and restores fr
     if (withDownloads) page.chrome = { downloads };
     page.URL.createObjectURL = () => "blob:x";
     page.URL.revokeObjectURL = () => {};
-    page.confirm = () => true;
+    answerQuestions(page);
     page.eval(bundles["library/library"]);
     return { page, doc: page.document };
   };

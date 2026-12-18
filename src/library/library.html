@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Mes archives · Conversation Archivist</title>
+    <title>Mes archives · Brinfolio</title>
     <script type="module" src="./library.ts"></script>
   </head>
   <body>
@@ -181,6 +181,14 @@
           <button id="folder-save" type="submit">Créer</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="ask-dialog" aria-labelledby="ask-title" aria-describedby="ask-text">
+      <h2 id="ask-title"></h2>
+      <div id="ask-text"></div>
+      <div class="editor-actions">
+        <button id="ask-cancel" type="button">Annuler</button>
+        <button id="ask-ok" type="button">OK</button>
+      </div>
     </dialog>
     <div id="move-menu" role="menu" aria-label="Ranger dans" hidden></div>
     <datalist id="known-tags"></datalist>

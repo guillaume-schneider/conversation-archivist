@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { answerQuestions } from "./dialogs.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -257,7 +258,7 @@ test("browsers share the central base: copies, updates, conflicts and deletions 
     const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
     t.after(() => page.close());
     context(page, "src/library/library.html");
-    page.confirm = () => true;
+    answerQuestions(page);
     page.eval(bundles["library/library"]);
     const doc = page.document;
     return {

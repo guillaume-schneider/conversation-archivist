@@ -1,4 +1,4 @@
-# Conversation Archivist — retire la base centrale des navigateurs.
+# Brinfolio — retire la base centrale des navigateurs.
 # Le dossier des archives et ses fichiers restent sur le disque.
 $ErrorActionPreference = "Stop"
 $name = "com.conversation_archivist.host"

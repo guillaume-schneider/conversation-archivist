@@ -603,7 +603,7 @@ for (const site of Object.keys(sites)) test("« Répondre » sends a message int
   modelMenu.querySelector(".diagnose").click();
   await until(() => /^Diagnostic enregistré/.test(status()), () => "diagnosed: " + status());
   const report = await page.saved.at(-1).text();
-  assert.match(report, new RegExp("Diagnostic Conversation Archivist — " + site));
+  assert.match(report, new RegExp("Diagnostic Brinfolio — " + site));
   assert.match(report, /== Commandes/);
   assert.match(report, /ouverte par l’extension/);
   assert.match(report, /== Boutons autour du champ\n  (button|div)/, "the buttons by the composer, where send and stop are");
@@ -717,6 +717,40 @@ for (const site of Object.keys(sites)) test("a new " + sites[site].name + " conv
   await until(() => root.querySelectorAll("main article").length === 4, "four messages");
 });
 
+test("a reply goes on being followed and archived once its reader is left, and the page warns before it is closed", async t => {
+  const setup = setUp(t, { site: "gemini", turns: [], reply: "Voici ma réponse.", address: "?new=gemini&tag=" + encodeURIComponent("idées") });
+  const { windows } = setup;
+  const page = setup.open();
+  const doc = page.document;
+  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector("main.composing"), "composer shown");
+  byId(doc, "relay-text").value = "Une question";
+  press(page, byId(doc, "relay-text"));
+  await until(() => windows.length === 1, "window opened");
+  const leaving = new page.Event("beforeunload", { cancelable: true });
+  page.dispatchEvent(leaving);
+  assert.equal(leaving.defaultPrevented, true, "closing the page while a reply is followed is asked first");
+
+  // Back to the list before the reply came: it is archived all the same, where it was meant to go.
+  doc.getElementById("back").click();
+  await until(() => !doc.getElementById("list-view").hidden, "list shown");
+  // Listed at once, before it is saved: its line says how it goes.
+  await until(() => doc.querySelector(".archive.starting"), "the new conversation is listed while under way");
+  const line = doc.querySelector(".archive.starting");
+  assert.equal(line.querySelector(".title").textContent, "Une question");
+  assert.match(line.querySelector(".refresh-status").textContent, /Gemini|Envoi|Ouverture|Enregistrement/);
+  assert.equal(doc.getElementById("empty").hidden, true, "not « no archives » while one is under way");
+  await until(() => /Réponse de Gemini archivée/.test(doc.getElementById("status").textContent), () => "archived behind: " + doc.getElementById("status").textContent);
+  await until(() => !doc.querySelector(".archive.starting") && doc.querySelectorAll(".archive").length === 1, "the archive in place of its line under way");
+  const key = "gemini:" + sites.gemini.chat.split("/").pop();
+  const stored = (await setup.toWorker({ type: "ARCHIVIST_LIBRARY_READ", key })).archive;
+  assert.equal(stored.messages.length, 2);
+  assert.deepEqual(stored.tags, ["idées"], "filed as chosen");
+  await until(() => !windows[0].open, "its window closed once done");
+  const later = new page.Event("beforeunload", { cancelable: true });
+  page.dispatchEvent(later);
+  assert.equal(later.defaultPrevented, false, "nothing followed: the page closes freely");
+});
+
 test("the first question's page switches site without losing what was typed or where it goes", async t => {
   const setup = setUp(t, { site: "claude", turns: [], reply: "Bien sûr.", address: "?new=claude&tag=" + encodeURIComponent("idées") });
   const page = setup.open();
@@ -822,6 +856,9 @@ test("a page the extension opens behind acts as seen, and the person's own tabs 
     Object.defineProperty(window.Document.prototype, "hidden", { configurable: true, get: () => hidden });
     window.requestAnimationFrame = () => 1;
     window.cancelAnimationFrame = () => {};
+    // No idle time in a page not drawn for ten seconds.
+    window.requestIdleCallback = () => 1;
+    window.cancelIdleCallback = () => {};
     // The browser's observer, silent as in a page it does not draw.
     window.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
     window.eval(bundles["content/page-visible"]);
@@ -843,6 +880,18 @@ test("a page the extension opens behind acts as seen, and the person's own tabs 
   behind.cancelAnimationFrame(behind.requestAnimationFrame(() => { cancelled = false; }));
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(cancelled, true);
+  // A part built once the page is idle (Angular's deferred parts): it comes all the same.
+  const idle = await new Promise(resolve => { behind.requestIdleCallback(resolve); setTimeout(() => resolve("never"), 1000); });
+  assert.equal(typeof idle.timeRemaining(), "number", "idle work still comes, on a timer");
+  let idleCancelled = true;
+  behind.cancelIdleCallback(behind.requestIdleCallback(() => { idleCancelled = false; }));
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(idleCancelled, true);
+  // The diagnosis hears from it.
+  let said;
+  behind.document.addEventListener("archivist-diagnose-reply", event => { said = event.detail; });
+  behind.document.dispatchEvent(new behind.CustomEvent("archivist-diagnose"));
+  assert.match(said ?? "", /^actif, page non dessinée.*1 moment\(s\) d’inactivité simulés$/);
   // A part built once it shows (Gemini's model picker): its observer is told all the same.
   const told = [];
   const watcher = new behind.IntersectionObserver(entries => told.push(...entries.map(entry => entry.isIntersecting)));
@@ -858,6 +907,45 @@ test("a page the extension opens behind acts as seen, and the person's own tabs 
   assert.equal(own.IntersectionObserver.name, "", "its observer the browser's own");
   assert.equal(own.sessionStorage.getItem("archivist-relay"), null);
   own.close();
+});
+
+test("in the hidden window it opened, the site's timers are no chain the browser would wake once a minute", async () => {
+  const window = new JSDOM("<!doctype html><title>Site</title>", { url: "https://gemini.google.com/app#archivist-relay", runScripts: "outside-only" }).window;
+  Object.defineProperty(window.Document.prototype, "visibilityState", { configurable: true, get: () => "hidden" });
+  Object.defineProperty(window.Document.prototype, "hidden", { configurable: true, get: () => true });
+  window.requestAnimationFrame = () => 1;
+  window.cancelAnimationFrame = () => {};
+  window.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
+  window.MessageChannel = class extends MessageChannel {
+    constructor() {
+      super();
+      const port = this.port1;
+      Object.defineProperty(port, "onmessage", { set(listener) { port.on("message", listener); port.unref(); } });
+      this.port2.unref();
+    }
+  };
+  // The browser's timers, noting whether each was set from inside another: a chain.
+  let inTimer = false;
+  const chained = [];
+  window.setTimeout = (fn, ms) => {
+    chained.push(inTimer);
+    return setTimeout(() => { inTimer = true; try { fn(); } finally { inTimer = false; } }, ms);
+  };
+  window.clearTimeout = id => clearTimeout(id);
+  window.eval(bundles["content/page-visible"]);
+
+  const done = await new Promise(resolve => window.setTimeout(() => window.setTimeout(() => resolve("second"), 5), 5));
+  assert.equal(done, "second");
+  let ticks = 0;
+  await new Promise(resolve => {
+    const id = window.setInterval(() => { if (++ticks === 3) { window.clearInterval(id); resolve(); } }, 5);
+  });
+  assert.ok(chained.length >= 5 && chained.every(each => !each), "each set from a posted message, never from the timer before it");
+  let ran = false;
+  window.clearTimeout(window.setTimeout(() => { ran = true; }, 5));
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(ran, false, "cancelled, even before the browser's timer is set");
+  window.close();
 });
 
 test("the extension's waits keep their pace in the hidden window it opened, as ordinary timers elsewhere", async () => {

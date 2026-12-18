@@ -91,7 +91,8 @@
  * A new conversation: no summary yet; the site, the question and where it will be filed,
  * in the middle of the page. The first message turns it into a thread like the others.
  */
-main.composing { grid-template-columns: minmax(0, 1fr); }
+/* No summary yet (a conversation started from here): its column alone, not the summary's place. */
+main.composing, main:not(:has(> aside)) { grid-template-columns: minmax(0, 1fr); }
 main.composing .thread { display: flex; flex-direction: column; justify-content: center; min-height: calc(100dvh - 240px); max-width: 760px; }
 main.composing .heading { text-align: center; }
 main.composing .heading h1 { margin: 18px 0 6px; text-wrap: balance; }

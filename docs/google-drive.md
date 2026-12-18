@@ -7,7 +7,7 @@ Google n’autorise aucune application à utiliser l’API Drive sans être déc
 ## 1. Créer le projet
 
 1. Ouvrir https://console.cloud.google.com/projectcreate.
-2. Nom : `Conversation Archivist`, puis **Créer**.
+2. Nom : `Brinfolio`, puis **Créer**.
 3. Vérifier en haut de la page que ce projet est sélectionné.
 
 ## 2. Activer l’API Google Drive
@@ -17,7 +17,7 @@ Ouvrir https://console.cloud.google.com/apis/library/drive.googleapis.com, puis 
 ## 3. Configurer l’écran de connexion (Google Auth Platform)
 
 1. Ouvrir https://console.cloud.google.com/auth/overview, puis **Commencer**.
-2. Informations sur l’application : nom `Conversation Archivist`, e-mail d’assistance.
+2. Informations sur l’application : nom `Brinfolio`, e-mail d’assistance.
 3. Cible : **Externe**.
 4. Coordonnées : votre adresse.
 5. Accepter les conditions, puis **Créer**.
@@ -37,7 +37,7 @@ Menu **Branding** (ou « Personnalisation de la marque ») :
 
 | Champ | Valeur |
 |---|---|
-| Nom de l’application | `Conversation Archivist` |
+| Nom de l’application | `Brinfolio` |
 | E-mail d’assistance utilisateur | votre adresse |
 | Logo | facultatif ; le laisser vide évite une vérification de la marque |
 | Page d’accueil de l’application | l’adresse de la page publique, ci-dessous |
@@ -48,7 +48,7 @@ Menu **Branding** (ou « Personnalisation de la marque ») :
 
 Puis **Enregistrer**.
 
-**Des pages publiques sans publier le projet.** Google doit pouvoir ouvrir ces deux adresses, mais elles n’ont pas besoin du code. Créer un petit dépôt public à part, par exemple `conversation-archivist-site`, avec seulement une page d’accueil et les règles de confidentialité (le contenu de `PRIVACY.md`, son contact renseigné), et y activer GitHub Pages (Settings › Pages › branche `main`). Les adresses deviennent `https://<compte>.github.io/conversation-archivist-site/` et `…/privacy.html`. Le dépôt du projet reste privé. Une page Google Sites ou Notion publique convient aussi.
+**Des pages publiques sans publier le projet.** Google doit pouvoir ouvrir ces deux adresses, mais elles n’ont pas besoin du code. Créer un petit dépôt public à part, par exemple `brinfolio-site`, avec seulement une page d’accueil et les règles de confidentialité (le contenu de `PRIVACY.md`, son contact renseigné), et y activer GitHub Pages (Settings › Pages › branche `main`). Les adresses deviennent `https://<compte>.github.io/brinfolio-site/` et `…/privacy.html`. Le dépôt du projet reste privé. Une page Google Sites ou Notion publique convient aussi.
 
 **Pas encore de pages ?** Rester en mode test (étape 6, variante) : il ne demande ni page d’accueil ni règles de confidentialité.
 
@@ -61,7 +61,7 @@ Menu **Audience**, puis **Publier l’application**, et confirmer « En producti
 ## 7. Créer l’ID client
 
 1. Menu **Clients**, puis **Créer un client**.
-2. Type : **Application Web**. Nom : `Conversation Archivist`.
+2. Type : **Application Web**. Nom : `Brinfolio`.
 3. **URI de redirection autorisés** : un par identifiant d’extension, de la forme
 
    ```

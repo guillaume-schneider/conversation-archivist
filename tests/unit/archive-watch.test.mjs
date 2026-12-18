@@ -77,7 +77,7 @@ test("an archived conversation's new messages show on the extension's icon until
   // The conversation goes on: once the page is still, the icon counts the new messages.
   panel.insertAdjacentHTML("beforeend", turn(3));
   await until(() => badge.text === "2", "new turn counted");
-  assert.equal(badge.title, "Conversation Archivist · 2 nouveaux messages à archiver");
+  assert.equal(badge.title, "Brinfolio · 2 nouveaux messages à archiver");
   assert.equal((await send({ type: "ARCHIVIST_ANALYZE" })).unarchived, 2);
 
   // A reply edited in place counts too.
@@ -88,5 +88,5 @@ test("an archived conversation's new messages show on the extension's icon until
   assert.equal((await send({ type: "ARCHIVIST_EXPORT", options: { ...options, mode: "complete" } })).error, undefined);
   await until(() => badge.text === "", "cleared once archived");
   assert.equal((await send({ type: "ARCHIVIST_ANALYZE" })).unarchived, 0);
-  assert.equal(badge.title, "Conversation Archivist");
+  assert.equal(badge.title, "Brinfolio");
 });

@@ -12,4 +12,17 @@
 - [ ] **Format IA d'un dossier ou d'un tag entier.** Un seul fichier regrouperait plusieurs conversations, pour les donner à une IA comme contexte : « tout mon projet X ». C'est le prolongement naturel du Format IA actuel.
 - [ ] **Reprendre une conversation archivée sur un autre site.** On ouvrirait une nouvelle conversation (par exemple sur Claude) avec l'archive (par exemple ChatGPT) en Format IA comme premier message, pour continuer ailleurs avec tout le contexte.
 
+## Nouvelles sources
+
+- [ ] **Importer les sessions d'agents en ligne de commande.** Claude Code (`~/.claude/projects/…`) et Codex CLI (`~/.codex/sessions/…`) gardent leurs sessions en JSONL sur le disque. Le programme local de la base centrale pourrait les lire et les importer, sans dépendre d'une page web. Le lecteur replierait les appels d'outils, diffs et sorties de commandes pour laisser voir la demande, les décisions et le résultat.
+- [ ] **Agents dans le navigateur.** Un adaptateur de plus pour Codex sur chatgpt.com et les agents du même genre, sur le modèle de ChatGPT, Claude et Gemini.
+- [ ] **Plus tard : conversations entre humains, par les exports officiels.** Importer l'export de discussion WhatsApp ou les données téléchargées de TikTok et Discord, plutôt que lire leurs pages : ces sites combattent le scraping, et les messages des autres personnes posent une question de vie privée (à refléter dans PRIVACY.md).
+
 Priorité : les deux points des archives (Format IA d'un dossier, reprise sur un autre site) sont ceux qui ajoutent le plus de valeur nouvelle.
+
+## Identité
+
+- [ ] **Redessiner le logo en SVG.** Courbes propres, une seule boucle au lieu de deux, puis icônes régénérées depuis ce fichier. Détails et défauts relevés dans [docs/produit/identite.md](docs/produit/identite.md).
+- [ ] **Variante 16 px de l'icône.** En petit, le logo actuel ressemble à une flamme et le fil disparaît.
+- [ ] **Vérifier les marques et réserver les domaines.** INPI, EUIPO et USPTO en classe 9 ; brinfolio.com et .app étaient libres le 18 décembre 2026.
+- [ ] **Renommer les dossiers de copie en Brinfolio**, avec une migration : retrouver ou déplacer l'ancien dossier « Conversation Archivist », et sur Drive chercher la base sans dépendre de son nom.
