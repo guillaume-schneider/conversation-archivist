@@ -597,6 +597,8 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 #brins-empty { color: var(--text-muted); }
 
 /* « Format IA » / « Composer un folio »: what the list shows, gathered into one text (gather-dialog.ts). */
+#tag-ai { padding: 2px 10px; color: var(--accent); font-size: 13px; font-weight: 600; background: none; border: 1px solid var(--border); border-radius: 12px; }
+#tag-ai:hover:enabled { background: var(--hover); }
 #gather { margin-left: auto; flex: none; padding: 7px 13px; color: var(--accent); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; font-weight: 600; }
 #gather:hover:enabled { background: var(--hover); }
 .gather { width: min(1040px, calc(100vw - 32px)); max-height: calc(100vh - 40px); padding: 22px 24px 18px; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 18px 50px #0812102e; }

@@ -104,7 +104,7 @@ test("several conversations in one text for an AI, each between its own tags", (
   assert.equal(ai.exportForAi(one).startsWith("---\ntitre: "), true, "one conversation's format unchanged");
 });
 
-test("« Format IA » gathers the conversations shown, « Composer un folio » the brins shown", async t => {
+test("« Format IA », with the folder's exports, gathers its conversations; « Composer un folio » the brins shown", async t => {
   const { page, doc, toWorker, start } = library(t);
   const save = async archive => assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive, dropped: [] })).error, undefined);
   await save(archiveOf("claude:host", { brins: [
@@ -114,18 +114,22 @@ test("« Format IA » gathers the conversations shown, « Composer un folio » t
   await save({ ...archiveOf("claude:other"), conversation: { ...archiveOf("claude:other").conversation, title: "Autre" } });
   let copied = "";
   Object.defineProperty(page.navigator, "clipboard", { value: { writeText: async text => { copied = text; } } });
+  page.history.replaceState(null, "", "?folder=none");
   start();
   const gather = doc.getElementById("gather");
-  await until(() => doc.querySelectorAll(".archive").length === 2 && !gather.hidden, "button shown with the list");
-  assert.equal(gather.textContent, "Format IA");
+  const formatAi = doc.getElementById("folder-ai");
+  await until(() => doc.querySelectorAll(".archive").length === 2 && !formatAi.hidden, "in the folder's heading");
+  assert.equal(formatAi.textContent, "Format IA");
+  assert.equal(doc.getElementById("tag-ai").hidden, true, "once only");
+  assert.equal(gather.hidden, true, "no folio of conversations");
 
   // The conversations shown: both, then only what the search finds.
   const dialog = doc.getElementById("gather-dialog");
   const items = () => [...dialog.querySelectorAll(".gather-items input")];
   const preview = () => dialog.querySelector(".gather-preview").textContent;
-  gather.click();
+  formatAi.click();
   await until(() => dialog.open && items().length === 2, "dialog with both conversations");
-  assert.match(dialog.querySelector("h2").textContent, /Format IA · Toutes les archives/);
+  assert.equal(dialog.querySelector("h2").textContent, "Format IA · Archives sans dossier");
   assert.equal(preview().match(/<conversation /g).length, 2);
   assert.match(dialog.querySelector(".gather-preview-head").textContent, /^2 sur 2 · ≈ \d+ tokens$/);
   items()[1].click();
@@ -145,8 +149,8 @@ test("« Format IA » gathers the conversations shown, « Composer un folio » t
   await until(() => doc.querySelectorAll("#brin-list .brin-row").length === 2 && gather.textContent === "Composer un folio", "brins view");
   gather.click();
   await until(() => dialog.open && items().length === 2, "folio dialog");
-  assert.equal(dialog.querySelector(".gather-name input").value, "Folio");
-  assert.match(preview(), /^---\nfolio: "Folio"\nbrins: 2\n/);
+  assert.equal(dialog.querySelector(".gather-name input").value, "Archives sans dossier");
+  assert.match(preview(), /^---\nfolio: "Archives sans dossier"\nbrins: 2\n/);
   assert.match(preview(), /<brin source="Claude · Hébergement · message 2"/, "its message number");
   assert.ok(preview().indexOf("contrainte") < preview().indexOf("Sans étiquette"));
   const title = dialog.querySelector(".gather-name input");
@@ -181,4 +185,22 @@ test("a folio of one label is named after it", async t => {
   await until(() => dialog.open, "dialog");
   assert.equal(dialog.querySelector(".gather-name input").value, "Contrainte");
   assert.equal(dialog.querySelectorAll(".gather-items input").length, 1);
+  assert.equal(doc.getElementById("folder-head").hidden, true);
+  assert.equal(doc.getElementById("tag-ai").hidden, true, "all archives: no « Format IA »");
+});
+
+test("on a tag's line, « Format IA » gathers the tagged conversations", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  const save = async archive => assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive, dropped: [] })).error, undefined);
+  await save({ ...archiveOf("claude:host"), tags: ["prod"] });
+  await save({ ...archiveOf("claude:other"), conversation: { ...archiveOf("claude:other").conversation, title: "Autre" } });
+  page.history.replaceState(null, "", "?tag=prod");
+  start();
+  const formatAi = doc.getElementById("tag-ai");
+  await until(() => doc.querySelectorAll(".archive").length === 1 && !formatAi.hidden, "on the tag's line");
+  formatAi.click();
+  const dialog = doc.getElementById("gather-dialog");
+  await until(() => dialog.open, "dialog");
+  assert.equal(dialog.querySelector("h2").textContent, "Format IA · #prod");
+  assert.match(dialog.querySelector(".gather-preview").textContent, /^---\ntag: "#prod"\nconversations: 1\n/);
 });

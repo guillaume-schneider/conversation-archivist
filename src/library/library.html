@@ -44,8 +44,9 @@
             <h2 id="folder-title"></h2>
             <button id="folder-edit" type="button">Modifier</button>
             <button id="folder-export" type="button" title="Toutes les archives du dossier dans un seul ZIP, restaurable">Exporter le dossier (ZIP)</button>
+            <button id="folder-ai" type="button" class="ai-export" title="Les conversations affichées en un seul texte qu’une IA lit bien : à copier, enregistrer ou donner à une nouvelle conversation">Format IA</button>
           </div>
-          <p id="tag-filter" hidden>Archives avec <span class="tag-filter-name"></span> <button id="tag-clear" type="button">Retirer le filtre</button></p>
+          <p id="tag-filter" hidden>Archives avec <span class="tag-filter-name"></span> <button id="tag-clear" type="button">Retirer le filtre</button> <button id="tag-ai" type="button" class="ai-export" title="Les conversations affichées en un seul texte qu’une IA lit bien : à copier, enregistrer ou donner à une nouvelle conversation">Format IA</button></p>
           <div id="view-tabs" class="view-tabs" role="tablist" aria-label="Afficher" hidden>
             <button id="view-archives" type="button" role="tab" aria-controls="archives">Conversations <span class="count"></span></button>
             <button id="view-brins" type="button" role="tab" aria-controls="brin-list">Brins <span class="count"></span></button>
@@ -53,7 +54,7 @@
           <div class="search-bar">
             <input id="search" type="search" placeholder="Rechercher dans toutes les archives" aria-label="Rechercher dans toutes les archives" autocomplete="off" />
             <span id="search-count" aria-live="polite"></span>
-            <button id="gather" type="button" hidden></button>
+            <button id="gather" type="button" title="Les brins affichés en un seul texte, groupés par étiquette : à copier, enregistrer ou donner à une nouvelle conversation" hidden>Composer un folio</button>
           </div>
           <div id="label-filter" class="label-filter" role="group" aria-label="Filtrer par étiquette" hidden></div>
           <ul id="archives"></ul>
