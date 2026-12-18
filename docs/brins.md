@@ -1,0 +1,112 @@
+# Brins et folios — plan de mise en œuvre
+
+Le vocabulaire et le modèle en couches sont décrits dans [connaissance.md](produit/connaissance.md#vocabulaire). Ce document dit comment les construire dans le code, dans quel ordre, et où en est chaque étape.
+
+**Principe.** Tout se construit dans l’extension avant de toucher aux sites. Les brins vivent dans l’archive. Le lecteur des archives sert à les retenir, et la zone de saisie du relais (« Répondre », « Nouvelle conversation ») sert à les réinsérer. La surcouche dans ChatGPT, Claude et Gemini vient après, avec le même modèle.
+
+| Étape | Contenu | État |
+|---|---|---|
+| 0 | Vocabulaire dans la doc produit, ce plan, schéma | Fait |
+| 1 | Modèle, stockage et synchronisation | Fait |
+| 2 | Retenir dans le lecteur | À faire |
+| 3 | Retrouver les brins d’un dossier | À faire |
+| 4 | Insérer un brin dans le relais | À faire |
+| 5 | Format IA d’un dossier, folio d’un dossier | À faire |
+| 6 | Brins dans les exports | À faire |
+
+## Étape 1 — Modèle, stockage et synchronisation
+
+**Le brin** (`Brin`, [schema.ts](../src/shared/schema.ts)) est rangé dans l’archive dont il vient, dans `StoredArchive.brins`, comme les tags. Il suit donc l’archive dans la base centrale, Google Drive, la sauvegarde et les ZIP, sans nouveau fichier.
+
+```ts
+interface Brin {
+  id: string;                  // UUID
+  messageId: string;           // le message d’où il vient
+  quote: { exact, prefix, suffix };  // pour retrouver le passage
+  markdown: string;            // copie exacte, structure comprise
+  note?: string;
+  labels?: string[];           // étiquettes libres, distinctes des tags d’archive
+  createdAt: string;
+  updatedAt: string;
+  deleted?: true;              // pierre tombale, vidée de son texte
+}
+```
+
+**Retrouver le passage** ([shared/brins.ts](../src/shared/brins.ts)). `quoteOf` relève le texte exact et 32 caractères de chaque côté. `findQuote` le retrouve sans tenir compte des espaces et des retours à la ligne. Si les mêmes mots reviennent, il choisit l’endroit dont le contexte correspond le mieux. `locateBrin` donne l’état du brin dans son archive :
+
+- `found` : dans son message ;
+- `moved` : dans un autre message, parce que l’identifiant du message a changé (les identifiants calculés d’après la position changent quand le fil grandit) ;
+- `changed` : son message n’a plus le passage, parce qu’il a été modifié ou retiré du fil. Le texte d’origine est cherché dans `revisions` ;
+- `missing` : ni le message ni le passage ne sont plus là.
+
+Dans les deux derniers cas, le brin reste lisible par sa copie.
+
+**Modifier** ([library/brins.ts](../src/library/brins.ts)). `keepBrin`, `editBrin` et `deleteBrin` passent par `updateArchive` : une seule transaction, et la date de l’archive avance pour que la synchro emporte le changement. Une suppression laisse une pierre tombale (identifiant, message, dates, `deleted`), sans rien du texte.
+
+**Fusion.** Les brins de deux versions sont réunis un par un. Pour un même brin, la modification la plus récente l’emporte, et une suppression l’emporte à égalité. C’est la règle des dossiers, désormais commune ([shared/records.ts](../src/shared/records.ts)). Elle s’applique à trois endroits :
+
+- **`saveArchive`** ([store.ts](../src/library/store.ts)) réunit les brins de la version enregistrée et ceux de la version écrite, dans la même transaction. Une capture, une réponse du relais, une synchro ou un import réécrivent l’archive à partir d’une version lue plus tôt : sans cela, un brin retenu entre-temps serait perdu. Ce point unique couvre tous les chemins.
+- **`mergeArchive`** ([merge.ts](../src/library/merge.ts)) réunit les brins des deux versions qu’il fusionne. Une capture de la page n’en porte aucun ; une autre version enregistrée, lors d’une synchro, peut en porter.
+- **Lecture d’un fichier** (`restoreArchive`, `mergeVersions`). Les brins venus de la base ou d’un ZIP, qui ont pu être modifiés à la main, passent par `parseBrins` : tout ce qui est mal formé est écarté, les textes sont coupés à leur limite.
+
+**Limites.** 50 000 caractères pour le passage et sa copie, 10 000 pour la note, 20 étiquettes de 40 caractères.
+
+**Tests.** [brins.test.mjs](../tests/unit/brins.test.mjs) couvre le repérage, l’état, la fusion, la lecture de fichiers et la réécriture de l’archive. [central.test.mjs](../tests/unit/central.test.mjs) vérifie que deux navigateurs qui retiennent chacun un brin entre deux synchros les retrouvent tous les deux.
+
+**Mise en garde.** Une version de l’extension antérieure aux brins ne connaît pas ce champ. Si elle reste chargée dans un autre navigateur et synchronise la même base, elle réécrit les archives sans leurs brins. Recharger l’extension dans tous les navigateurs avant de s’en servir.
+
+**Pierres tombales.** Elles ne sont jamais purgées pour l’instant. Elles sont petites ; une purge demandera de savoir que tous les navigateurs les ont vues.
+
+## Étape 2 — Retenir dans le lecteur
+
+Le lecteur est la page de l’archive, construite dans un shadow root ([library.ts](../src/library/library.ts), `openReader`). Chaque message y est un `<article id=…>`.
+
+- **Retenir.** Sélectionner du texte dans un message fait apparaître un bouton « Retenir » près de la sélection, avec un raccourci clavier. La sélection se lit avec `root.getSelection()` (Chrome) ou `getComposedRanges`. Le passage est relevé sur le texte affiché de la section du message (`quoteOf`), la copie est le HTML sélectionné converti en Markdown (`htmlToMarkdown`). Le brin est enregistré tout de suite.
+- **Compléter.** Une petite fenêtre ancrée à la sélection propose la note et les étiquettes, avec « Annuler ». Échap la ferme et rend le focus au texte. Les étiquettes déjà utilisées sont proposées ; le nettoyage est celui des tags (« Contrainte » = « contrainte »).
+- **Surligner.** L’API CSS Custom Highlight surligne sans modifier la page : la recherche du lecteur, son sommaire et le code des images lisent cette page et ne sont pas dérangés, et deux brins peuvent se chevaucher. À vérifier d’abord dans le shadow root ; sinon, entourer le passage de `<mark>`.
+- **Repère en marge.** Un repère par message porteur de brins, avec leur nombre. Un clic les liste ; chacun se modifie ou se supprime. Le repère se commande au clavier, porte un nom accessible et ne dépend pas de la couleur.
+- **États.** Un brin `moved` est surligné à sa nouvelle place. Un brin `changed` ou `missing` apparaît dans la liste du repère (ou en fin de fil) avec sa copie et la mention « source modifiée ».
+
+Risque à mesurer : `findQuote` compare avec `message.text`, alors que la sélection est relevée sur le texte affiché. Les espaces ne comptent pas, mais un rendu particulier (formules, code) pourrait différer. Tester sur les fixtures des trois sites.
+
+## Étape 3 — Retrouver les brins d’un dossier
+
+Une vue « Brins » dans la page Archives, limitée au dossier affiché (le dossier sert de projet), filtrable par étiquette. Chaque brin montre sa copie, sa note, ses étiquettes et sa source (titre, logo du site, date). Un clic ouvre le lecteur sur le message (`openReader(key, "", messageId)`) et fait clignoter le passage. Ensuite, la recherche de la page trouve aussi les notes et les étiquettes.
+
+Pour ne pas lire toutes les archives à chaque affichage, le résumé (`ArchiveSummary`) gagnera le nombre de brins, et les étiquettes en usage.
+
+## Étape 4 — Insérer un brin dans le relais
+
+Un bouton « Insérer un brin » à côté du champ de « Répondre » et de « Nouvelle conversation ». Il ouvre une liste avec recherche, limitée au dossier courant, et un aperçu. Le brin s’insère là où se trouve le curseur :
+
+```
+> L’offre gratuite limite à 100 Go par mois.
+Note : largement assez, on est à 5 Go.
+(Source : « Choix de l’hébergeur », ChatGPT, 3 déc. 2026)
+```
+
+L’envoi reste manuel. C’est le premier parcours d’essai de la doc produit (retenir dans une archive Claude, insérer dans une question à Gemini), sans nouvelle intégration de site.
+
+## Étape 5 — Format IA d’un dossier, folio d’un dossier
+
+- **Format IA d’un dossier ou d’un tag.** [ai-exporter.ts](../src/export/ai-exporter.ts) produit une conversation ; les réunir sous un en-tête commun, avec un aperçu et l’estimation en tokens.
+- **Folio du dossier.** Un aperçu des brins regroupés par étiquette, chacun avec sa case à cocher, et l’estimation en tokens. Trois sorties : « Copier » (Format IA), « Enregistrer (.md) », « Nouvelle conversation avec ce folio », qui ouvre la page de première question avec le folio comme brouillon. Cette dernière règle aussi « reprendre une conversation sur un autre site ».
+
+```
+<folio titre="Site vitrine" date="2026-12-18">
+<brin étiquettes="contrainte" source="ChatGPT · Choix de l’hébergeur · message 12">
+<citation>L’offre gratuite limite à 100 Go par mois.</citation>
+<note>Largement assez : on est à 5 Go.</note>
+</brin>
+</folio>
+```
+
+Ce premier folio n’est pas enregistré : il est calculé à partir des brins du dossier. Les folios enregistrés (ordre choisi, texte libre, plusieurs dossiers) viendront ensuite, dans un `folios.json` qui voyagera comme `folders.json` (même fusion, même synchro).
+
+## Étape 6 — Brins dans les exports
+
+Les brins entrent dans l’export Markdown (une section en fin de conversation) et dans le ZIP, qui les porte déjà par `conversation.json`. L’export HTML autonome viendra plus tard : [reader.ts](../src/export/reader.ts) doit y rester autonome, sans imports.
+
+## Plus tard
+
+Relations entre brins (remplace, contredit, précise, répond à), champs donnés à une étiquette, folios enregistrés, surcouche dans les sites, propositions automatiques de brins.

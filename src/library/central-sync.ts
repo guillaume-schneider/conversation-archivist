@@ -1,6 +1,7 @@
 import { exportJson } from "../export/json-exporter";
 import { assetPath } from "../export/offline-assets";
 import { sanitizeHtml } from "../normalization/html-sanitizer";
+import { parseBrins } from "../shared/brins";
 import type { ArchivedAttachment, ArchiveSummary, MessageRevision, StoredArchive } from "../shared/schema";
 import { connectBase, type SharedBase } from "./base";
 import type { CentralEntry } from "./central";
@@ -242,6 +243,9 @@ async function absorbCopies(list: () => Promise<string[]>, root: FolderHandle, r
 async function mergeVersions(key: string, mine: StoredArchive, theirs: StoredArchive, dir: FolderHandle): Promise<boolean> {
   // The base's file may have been edited by hand: render nothing it could have slipped in.
   for (const item of [...theirs.messages, ...(theirs.artifacts ?? [])]) if (item.html) item.html = sanitizeHtml(item.html);
+  const brins = parseBrins(theirs.brins);
+  if (brins) theirs.brins = brins;
+  else delete theirs.brins;
   const [older, newer] = mine.updatedAt <= theirs.updatedAt ? [mine, theirs] : [theirs, mine];
   // Later than both versions, so that neither side reads the merge as older than what it has.
   const now = new Date(Math.max(Date.now(), Date.parse(newer.updatedAt) + 1, Date.parse(older.updatedAt) + 1)).toISOString();

@@ -7,10 +7,20 @@
 - [ ] **Prévenir quand la réponse est arrivée**, quand on est sur un autre onglet. Une notification demanderait la permission « notifications » ; changer le titre de l'onglet suffirait peut-être.
 - [ ] **Joindre une image ou un fichier à une question.** Le champ n'accepte que du texte ; le relais pourrait coller une image dans le site comme il y colle le texte.
 
+## Brins et folios
+
+Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, synchronisation.
+
+- [ ] **Retenir dans le lecteur** : sélection, note, étiquettes, surlignage, repère en marge.
+- [ ] **Vue « Brins »** d'un dossier, filtrable par étiquette.
+- [ ] **Insérer un brin** dans « Répondre » et « Nouvelle conversation ».
+- [ ] **Folio d'un dossier** : aperçu, Format IA, .md, nouvelle conversation avec le folio.
+- [ ] **Brins dans les exports** Markdown, puis HTML.
+
 ## Archives
 
-- [ ] **Format IA d'un dossier ou d'un tag entier.** Un seul fichier regrouperait plusieurs conversations, pour les donner à une IA comme contexte : « tout mon projet X ». C'est le prolongement naturel du Format IA actuel.
-- [ ] **Reprendre une conversation archivée sur un autre site.** On ouvrirait une nouvelle conversation (par exemple sur Claude) avec l'archive (par exemple ChatGPT) en Format IA comme premier message, pour continuer ailleurs avec tout le contexte.
+- [ ] **Format IA d'un dossier ou d'un tag entier.** Un seul fichier regrouperait plusieurs conversations, pour les donner à une IA comme contexte : « tout mon projet X ». C'est le prolongement naturel du Format IA actuel.  Prévu à l’étape 5 des [brins](docs/brins.md).
+- [ ] **Reprendre une conversation archivée sur un autre site.** On ouvrirait une nouvelle conversation (par exemple sur Claude) avec l'archive (par exemple ChatGPT) en Format IA comme premier message, pour continuer ailleurs avec tout le contexte. Prévu à l’étape 5 des [brins](docs/brins.md), par « Nouvelle conversation avec ce folio ».
 
 ## Nouvelles sources
 

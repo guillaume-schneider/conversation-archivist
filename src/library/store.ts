@@ -1,3 +1,4 @@
+import { mergeBrins } from "../shared/brins";
 import type { ArchiveSummary, StoredArchive } from "../shared/schema";
 
 /**
@@ -108,12 +109,25 @@ export async function readFiles(key: string): Promise<Map<string, StoredFile>> {
   return new Map(files.map(file => [file.id, file]));
 }
 
-/** Saves the archive with its summary and deletes the files of `dropped` attachments. */
+/**
+ * Saves the archive with its summary and deletes the files of `dropped` attachments.
+ *
+ * The archive was built from a version read earlier (a capture, a reply of the relay, a sync,
+ * an import): brins kept since, in this page or another, are in the stored version only. They
+ * are merged in here, in the same transaction, so that no rewrite of the archive loses one.
+ */
 export function saveArchive(archive: StoredArchive, dropped: string[] = []): Promise<ArchiveSummary> {
-  const summary = summarize(archive);
   return transact(["summaries", "archives", "files"], "readwrite", tx => {
-    tx.objectStore("archives").put(archive);
-    tx.objectStore("summaries").put(summary);
+    let summary: ArchiveSummary;
+    const archives = tx.objectStore("archives");
+    const request = archives.get(archive.key);
+    request.onsuccess = () => {
+      const brins = mergeBrins((request.result as StoredArchive | undefined)?.brins, archive.brins);
+      if (brins) archive.brins = brins;
+      summary = summarize(archive);
+      archives.put(archive);
+      tx.objectStore("summaries").put(summary);
+    };
     for (const id of dropped) tx.objectStore("files").delete([archive.key, id]);
     return () => summary;
   });

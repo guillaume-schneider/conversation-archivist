@@ -1,5 +1,6 @@
 import type { ArchiveSummary } from "../shared/schema";
 import type { FolderHandle } from "./folder";
+import { later, mergeRecords } from "../shared/records";
 import { getSetting, setSetting, updateArchive, updateSetting } from "./store";
 
 /**
@@ -68,14 +69,8 @@ function checkFree(records: ArchiveFolder[], name: string, id?: string): void {
   if (taken) throw new Error("Un dossier s’appelle déjà « " + name + " ».");
 }
 
-/** Later than `previous`, so that the change wins over it in every browser. */
-function after(previous?: string): string {
-  const now = Date.now();
-  return new Date(previous ? Math.max(now, Date.parse(previous) + 1) : now).toISOString();
-}
-
 export async function createFolder(name: string, color: FolderColor): Promise<ArchiveFolder> {
-  const folder: ArchiveFolder = { id: crypto.randomUUID(), name: cleanName(name), color, updatedAt: after() };
+  const folder: ArchiveFolder = { id: crypto.randomUUID(), name: cleanName(name), color, updatedAt: later() };
   await updateSetting<ArchiveFolder[]>(KEY, records => {
     checkFree(records ?? [], folder.name);
     return [...(records ?? []), folder];
@@ -89,7 +84,7 @@ export async function editFolder(id: string, change: { name?: string; color?: Fo
     if (folder.id !== id || folder.deleted) return folder;
     const name = change.name === undefined ? folder.name : cleanName(change.name);
     checkFree(records ?? [], name, id);
-    edited = { ...folder, name, color: change.color ?? folder.color, updatedAt: after(folder.updatedAt) };
+    edited = { ...folder, name, color: change.color ?? folder.color, updatedAt: later(folder.updatedAt) };
     return edited;
   }));
   if (!edited) throw new Error("Ce dossier n’existe plus.");
@@ -99,7 +94,7 @@ export async function editFolder(id: string, change: { name?: string; color?: Fo
 /** Removes the folder; its archives are no longer filed, and stay. */
 export async function deleteFolder(id: string): Promise<void> {
   await updateSetting<ArchiveFolder[]>(KEY, records => (records ?? []).map(folder =>
-    folder.id === id ? { id, name: folder.name, color: folder.color, updatedAt: after(folder.updatedAt), deleted: true } : folder));
+    folder.id === id ? { id, name: folder.name, color: folder.color, updatedAt: later(folder.updatedAt), deleted: true } : folder));
 }
 
 /** Files the archive in `folderId`, or in none. */
@@ -119,14 +114,7 @@ export function folderOf(item: { folderId?: string }, folders: ArchiveFolder[]):
 
 /** Two lists of folder records as one: the later change of each folder wins, a deletion on a tie. */
 export function mergeFolders(mine: ArchiveFolder[], theirs: ArchiveFolder[]): ArchiveFolder[] {
-  const byId = new Map(mine.map(folder => [folder.id, folder]));
-  for (const folder of theirs) {
-    const here = byId.get(folder.id);
-    if (!here || folder.updatedAt > here.updatedAt || (folder.updatedAt === here.updatedAt && folder.deleted && !here.deleted)) {
-      byId.set(folder.id, folder);
-    }
-  }
-  return [...byId.values()];
+  return mergeRecords(mine, theirs);
 }
 
 /** Folder records read from a file: anything else in it is dropped. */

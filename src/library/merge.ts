@@ -9,6 +9,7 @@ import type {
   MessageRevision,
   StoredArchive
 } from "../shared/schema";
+import { mergeBrins } from "../shared/brins";
 import { stableId } from "../shared/utils";
 
 export interface MergeResult {
@@ -154,6 +155,8 @@ export function mergeArchive(
   pending.forEach(addNew);
 
   const messages = out.map(({ message }, index) => ({ ...message, index }));
+  // Kept by the person, not by the site: a capture carries none, another stored version may.
+  const brins = mergeBrins(previous?.brins, (capture as Partial<StoredArchive>).brins);
   const archive: Omit<StoredArchive, "diagnostics"> = {
     schemaVersion: capture.schemaVersion,
     provider: capture.provider,
@@ -168,7 +171,8 @@ export function mergeArchive(
     revisions,
     // Filed and tagged by the user, not by the site: a capture keeps the folder and the tags.
     ...(previous?.folderId ? { folderId: previous.folderId } : {}),
-    ...(previous?.tags?.length ? { tags: previous.tags } : {})
+    ...(previous?.tags?.length ? { tags: previous.tags } : {}),
+    ...(brins ? { brins } : {})
   };
   const kept = new Set(archive.attachments.map(item => item.id));
   const dropped = (previous?.attachments ?? []).filter(item => !kept.has(item.id)).map(item => item.id);

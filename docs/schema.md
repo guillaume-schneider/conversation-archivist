@@ -23,3 +23,12 @@ Chaque message conserve simultanement:
 - avertissements locaux
 
 Les champs inconnus ne sont pas inventes. Les URL non accessibles restent absentes et un avertissement est ajoute.
+
+## Archive de la bibliothèque
+
+Une conversation gardée dans les archives (`StoredArchive`) ajoute à `ConversationArchive` :
+
+- `key`, `createdAt`, `updatedAt`
+- `revisions` : textes remplacés (réponse modifiée, branche abandonnée)
+- `folderId` et `tags`, choisis par la personne
+- `brins` : passages retenus, avec leur source, leur copie exacte, une note et des étiquettes facultatives. Un brin supprimé reste comme pierre tombale (`deleted: true`, sans texte) pour que la synchro le supprime partout. [Brins et folios](brins.md)

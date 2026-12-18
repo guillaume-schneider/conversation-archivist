@@ -119,6 +119,37 @@ export interface MessageRevision {
   reason: "edited" | "superseded";
 }
 
+/**
+ * The passage a brin was taken from: its exact text, and a little of the text around it to
+ * tell it apart when the same words come back in the message (see shared/brins.ts).
+ */
+export interface BrinQuote {
+  exact: string;
+  prefix: string;
+  suffix: string;
+}
+
+/**
+ * A brin (« strand » in English): a passage the person kept from a message, with its source.
+ * The unit of what Brinfolio gathers; a note and labels are optional, added when they serve.
+ * A deleted brin stays as a tombstone (`deleted`, emptied) so that a sync does not bring it back.
+ */
+export interface Brin {
+  id: string;
+  /** The message it was taken from, in this archive. */
+  messageId: string;
+  quote: BrinQuote;
+  /** An exact copy of the passage, structure kept (lists, tables, code): it outlives a change of the message. */
+  markdown: string;
+  /** Why it matters, in the person's words. */
+  note?: string;
+  /** Free labels, such as « contrainte » or « à revoir »: not the archive's tags. */
+  labels?: string[];
+  createdAt: string;
+  updatedAt: string;
+  deleted?: true;
+}
+
 /** A conversation kept in the extension's library and updated as the conversation goes on. */
 export interface StoredArchive extends ConversationArchive {
   key: string;
@@ -129,6 +160,8 @@ export interface StoredArchive extends ConversationArchive {
   folderId?: string;
   /** Tags the user gave it (see library/tags.ts), without « # ». */
   tags?: string[];
+  /** Passages the person kept from it, tombstones included (see shared/brins.ts). */
+  brins?: Brin[];
 }
 
 export interface ArchiveSummary {

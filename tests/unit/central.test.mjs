@@ -330,14 +330,17 @@ test("browsers share the central base: copies, updates, conflicts and deletions 
   assert.equal(read.archive.messages.length, 4, "pulled before the update reads it");
 
   // Both change it apart: Chrome sees a new turn with an image, Brave an edited reply with
-  // another. The two are merged, each image taken from the side that had it.
-  await chrome.save("2026-12-18T11:00:00.000Z", ["R0", "R1", "R2"], { images: [[0, png("A")], [2, png("B")]] });
+  // another, and each keeps a brin. The two are merged, each image taken from the side that
+  // had it, and both brins kept.
+  const brin = (id, at) => ({ id, messageId: "gemini-assistant-t0", quote: { exact: "R0", prefix: "", suffix: "" }, markdown: "R0", note: id, createdAt: at, updatedAt: at });
+  await chrome.save("2026-12-18T11:00:00.000Z", ["R0", "R1", "R2"], { images: [[0, png("A")], [2, png("B")]], brins: [brin("chrome", "2026-12-18T11:00:00.000Z")] });
   await until(() => version() === "2026-12-18T11:00:00.000Z", "Chrome's version pushed");
-  await brave.save("2026-12-18T12:00:00.000Z", ["R0", "Autre R1"], { images: [[0, png("A")], [1, png("C")]] });
+  await brave.save("2026-12-18T12:00:00.000Z", ["R0", "Autre R1"], { images: [[0, png("A")], [1, png("C")]], brins: [brin("brave", "2026-12-18T12:00:00.000Z")] });
   await until(() => version() > "2026-12-18T12:00:00.000Z", "merged version pushed");
   const merged = stored();
   assert.deepEqual(merged.messages.filter(m => m.role === "assistant").map(m => m.text), ["R0", "Autre R1", "R2"]);
   assert.deepEqual(merged.revisions.map(r => [r.text, r.reason]), [["R1", "edited"]]);
+  assert.deepEqual(merged.brins.map(item => item.id), ["chrome", "brave"]);
   const imageOf = n => merged.attachments.find(item => item.messageId === "gemini-assistant-t" + n);
   assert.equal(asset(imageOf(0).localPath.slice(7)), "image A");
   assert.equal(asset(imageOf(1).localPath.slice(7)), "image C");
