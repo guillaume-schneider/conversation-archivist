@@ -127,7 +127,7 @@ L’envoi reste manuel. C’est le premier parcours d’essai de la doc produit 
 - **Sections par première étiquette**, dans l’ordre où elles apparaissent (la liste montre les plus récents d’abord), « Sans étiquette » à la fin. Les autres étiquettes restent sur chaque brin.
 - **Numéro de message** : `BrinRow` porte `messageNumber`, calculé d’après le message où le passage est retrouvé ; absent si le passage n’y est plus.
 - **Nouvelle conversation** : le texte attend sous une ligne vide où se place le curseur, pour la question. Cette ligne nomme aussi la conversation en cours dans la liste, jusqu’à son archivage.
-- **Format IA de plusieurs conversations** : un en-tête (`dossier:`, `tag:` ou `archives:`, nombre, date), puis chaque conversation dans `<conversation titre=… plateforme=… url=… créée=… mise_à_jour=… tags=…>`. Le Format IA d’une seule conversation ne change pas. Reprendre une conversation sur un autre site passe par là : la chercher, n’y laisser qu’elle, « Nouvelle conversation ».
+- **Format IA de plusieurs conversations** : un en-tête (`dossier:`, `tag:` ou `archives:`, nombre, date), puis chaque conversation dans `<conversation titre=… plateforme=… url=… créée=… mise_à_jour=… tags=…>`. Le Format IA d’une seule conversation ne change pas. Reprendre une conversation sur un autre site a ensuite eu son bouton dans le lecteur, « Reprendre ailleurs » : la même page de première question, sur un autre site que le sien, avec une phrase d’introduction en première ligne, le curseur à sa fin.
 
 Ce premier folio n’est pas enregistré : il est calculé à partir des brins affichés. Les folios enregistrés (ordre choisi, texte libre, plusieurs dossiers) viendront ensuite, dans un `folios.json` qui voyagera comme `folders.json` (même fusion, même synchro).
 

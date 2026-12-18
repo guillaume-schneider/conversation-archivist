@@ -1992,9 +1992,13 @@ async function openComposer(provider: ArchiveSummary["provider"], folder: string
   thread.append(composePlaceRow(folder, tag));
   relayText.value = draft;
   relayText.focus();
-  // A gathered text (a folio, …) waits under an empty first line: the question goes there.
-  if (draft.startsWith("\n\n")) relayText.setSelectionRange(0, 0);
+  // A gathered text (a folio, …) waits under its first line: the question goes there.
+  if (composeCaret !== undefined && draft) relayText.setSelectionRange(composeCaret, composeCaret);
+  composeCaret = undefined;
 }
+
+/** Where the caret goes in the draft of the next first question's page, when one was given. */
+let composeCaret: number | undefined;
 
 /** Where the new conversation will be filed: a folder and a tag, as the list showed them. */
 function composePlaceRow(folder: string, tag: string): HTMLElement {
@@ -2533,15 +2537,21 @@ byId("new-conversation").addEventListener("click", () => startConversation());
 
 /**
  * Opens the page for a first question, its field holding `draft` when given (a folio, …) under
- * an empty first line, for the question: that line also names the conversation until archived.
+ * a first line for the question, the caret at its end: that line also names the conversation
+ * until archived. The site used last, the folder and tag shown, unless `place` says otherwise.
  */
-function startConversation(draft?: string): void {
-  if (draft !== undefined) relayText.value = "\n\n" + draft;
+function startConversation(draft?: string, lead = "", place: { provider?: ArchiveSummary["provider"]; folder?: string } = {}): void {
+  if (draft !== undefined) {
+    relayText.value = lead + "\n\n" + draft;
+    composeCaret = lead.length;
+  }
   const sorted = [...relayProviders].sort((a, b) => providers[a].localeCompare(providers[b]));
   const last = localStorage.getItem(LAST_SITE) as ArchiveSummary["provider"] | null;
-  const params = new URLSearchParams({ new: last && relayProviders.has(last) ? last : sorted[0]! });
-  if (shownFolder() && shownFolder() !== "none") params.set("folder", shownFolder());
-  if (shownTag()) params.set("tag", shownTag());
+  const provider = place.provider && relayProviders.has(place.provider) ? place.provider : last && relayProviders.has(last) ? last : sorted[0]!;
+  const params = new URLSearchParams({ new: provider });
+  const folder = place.folder ?? (shownFolder() !== "none" ? shownFolder() : "");
+  if (folder) params.set("folder", folder);
+  if (shownTag() && !("folder" in place)) params.set("tag", shownTag());
   history.pushState(null, "", "?" + params.toString());
   void route();
 }
@@ -2633,12 +2643,33 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       filed = summary;
       showChip(byId("reader-folder"), folderOf(summary, folders));
     }));
-    actions.replaceChildren(move, exporter);
+    const resume = document.createElement("button");
+    resume.type = "button";
+    resume.className = "resume";
+    resume.textContent = "Reprendre ailleurs";
+    resume.title = "Ouvre une nouvelle conversation, sur un autre site, avec celle-ci au format IA comme premier message, pour la continuer avec tout son contexte";
+    resume.hidden = relayProviders.size === 0;
+    resume.addEventListener("click", () => void resumeElsewhere(key, filed.folderId));
+    actions.replaceChildren(resume, move, exporter);
     allArchives = await listArchives();
     tagEditor(byId("reader-tags"), archive);
   } catch (error) {
     root.textContent = error instanceof Error ? error.message : String(error);
   }
+}
+
+/**
+ * « Reprendre ailleurs »: a new conversation whose first message is this one in « Format IA »,
+ * on the site used last unless that is this conversation's own, filed in the same folder.
+ */
+async function resumeElsewhere(key: string, folder: string | undefined): Promise<void> {
+  const archive = await readArchive(key);
+  if (!archive) return;
+  const last = localStorage.getItem(LAST_SITE) as ArchiveSummary["provider"] | null;
+  const others = [...relayProviders].filter(each => each !== archive.provider).sort((a, b) => providers[a].localeCompare(providers[b]));
+  const provider = last && last !== archive.provider && relayProviders.has(last) ? last : others[0] ?? archive.provider;
+  const lead = "Voici une conversation que j’ai eue avec " + providers[archive.provider] + ". Reprenons-la là où elle s’est arrêtée.";
+  startConversation(exportForAi(archive), lead, { provider, folder: folder ?? "" });
 }
 
 function closeReader(): void {

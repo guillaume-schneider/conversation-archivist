@@ -206,7 +206,7 @@ button:disabled { opacity: .6; cursor: default; }
 }
 #reader-title { color: var(--text-muted); font-size: 14px; }
 body:has(#reader:not([hidden])) > .masthead { max-width: none; }
-.reader-actions { margin-left: auto; }
+.reader-actions { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 @media (max-width: 780px) {
   .reader-bar { position: static; flex-wrap: wrap; gap: 8px; }
   #reader-title { display: none; }

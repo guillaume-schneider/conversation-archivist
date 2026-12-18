@@ -210,3 +210,26 @@ test("on a tag's line, « Format IA » gathers the tagged conversations", async 
   assert.equal(dialog.querySelector("h2").textContent, "Format IA · #prod");
   assert.match(dialog.querySelector(".gather-preview").textContent, /^---\ntag: "#prod"\nconversations: 1\n/);
 });
+
+test("« Reprendre ailleurs » opens a new conversation on another site with this one in « Format IA »", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: { ...archiveOf("claude:host"), folderId: "f9" }, dropped: [] })).error, undefined);
+  page.localStorage.setItem("archivist.relay.site", "claude");
+  page.history.replaceState(null, "", "?key=claude%3Ahost");
+  start();
+  const resume = () => doc.querySelector("#reader .reader-actions .resume");
+  await until(() => resume(), "in the reader's actions");
+  assert.equal(resume().textContent, "Reprendre ailleurs");
+  resume().click();
+  const host = doc.getElementById("reader-content");
+  await until(() => host.shadowRoot?.getElementById("relay-text")?.value, "composer with the conversation");
+  const params = new URL(page.location.href).searchParams;
+  assert.equal(params.get("new"), "chatgpt", "not on its own site, though used last");
+  assert.equal(params.get("folder"), "f9", "in its folder");
+  const field = host.shadowRoot.getElementById("relay-text");
+  const lead = "Voici une conversation que j’ai eue avec Claude. Reprenons-la là où elle s’est arrêtée.";
+  assert.ok(field.value.startsWith(lead + "\n\n---\ntitre: \"Hébergement\"\n"));
+  assert.match(field.value, /<message n="2" role="assistant">/);
+  assert.equal(field.selectionStart, lead.length, "the caret after the first line, to change it");
+});
+

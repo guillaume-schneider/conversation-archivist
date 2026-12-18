@@ -23,7 +23,7 @@ Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, s
 ## Archives
 
 - [x] **Format IA d'un dossier ou d'un tag entier.** « Format IA » dans l’en-tête du dossier, sur la ligne du tag, ou au-dessus de la liste pour toutes : ses conversations en un seul texte, à copier, enregistrer ou donner à une nouvelle conversation.
-- [ ] **Reprendre une conversation archivée sur un autre site.** On ouvrirait une nouvelle conversation (par exemple sur Claude) avec l'archive (par exemple ChatGPT) en Format IA comme premier message, pour continuer ailleurs avec tout le contexte. Possible depuis la liste : chercher la conversation, « Format IA », « Nouvelle conversation ». Reste un bouton direct dans le lecteur.
+- [x] **Reprendre une conversation archivée sur un autre site.** On ouvrirait une nouvelle conversation (par exemple sur Claude) avec l'archive (par exemple ChatGPT) en Format IA comme premier message, pour continuer ailleurs avec tout le contexte. « Reprendre ailleurs » dans le lecteur : la page de première question sur un autre site, avec la conversation au format IA sous une phrase d'introduction à modifier, rangée dans le même dossier.
 
 ## Nouvelles sources
 
@@ -31,7 +31,7 @@ Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, s
 - [ ] **Agents dans le navigateur.** Un adaptateur de plus pour Codex sur chatgpt.com et les agents du même genre, sur le modèle de ChatGPT, Claude et Gemini.
 - [ ] **Plus tard : conversations entre humains, par les exports officiels.** Importer l'export de discussion WhatsApp ou les données téléchargées de TikTok et Discord, plutôt que lire leurs pages : ces sites combattent le scraping, et les messages des autres personnes posent une question de vie privée (à refléter dans PRIVACY.md).
 
-Priorité : un bouton « Reprendre ailleurs » dans le lecteur, maintenant que le reste existe.
+Priorité : essayer tout cela dans Chrome sur de vraies archives.
 
 ## Identité
 
