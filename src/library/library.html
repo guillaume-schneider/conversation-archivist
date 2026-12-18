@@ -46,11 +46,18 @@
             <button id="folder-export" type="button" title="Toutes les archives du dossier dans un seul ZIP, restaurable">Exporter le dossier (ZIP)</button>
           </div>
           <p id="tag-filter" hidden>Archives avec <span class="tag-filter-name"></span> <button id="tag-clear" type="button">Retirer le filtre</button></p>
+          <div id="view-tabs" class="view-tabs" role="tablist" aria-label="Afficher" hidden>
+            <button id="view-archives" type="button" role="tab" aria-controls="archives">Conversations <span class="count"></span></button>
+            <button id="view-brins" type="button" role="tab" aria-controls="brin-list">Brins <span class="count"></span></button>
+          </div>
           <div class="search-bar">
             <input id="search" type="search" placeholder="Rechercher dans toutes les archives" aria-label="Rechercher dans toutes les archives" autocomplete="off" />
             <span id="search-count" aria-live="polite"></span>
           </div>
+          <div id="label-filter" class="label-filter" role="group" aria-label="Filtrer par étiquette" hidden></div>
           <ul id="archives"></ul>
+          <ul id="brin-list" class="brin-list" hidden></ul>
+          <p id="brins-empty" hidden></p>
           <p id="folder-empty" hidden></p>
           <section id="empty" hidden>
             <h2>Aucune conversation archivée</h2>

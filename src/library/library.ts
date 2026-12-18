@@ -31,7 +31,8 @@ import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, t
 import type { RelayChoices, RelayModel } from "../content/relay";
 import readerStyles from "../export/reader.css?raw";
 import relayStyles from "./relay.css?raw";
-import { endBrins, showBrins } from "./brin-reader";
+import { endBrins, flashBrin, showBrins } from "./brin-reader";
+import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
 import { listArchives, readArchive, readFiles, renameArchive, type StoredFile } from "./store";
 import { cleanTag, deleteTag, hasTag, MAX_TAGS, renameTag, sameTag, setTags, tagCounts } from "./tags";
@@ -671,7 +672,12 @@ async function route(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const key = params.get("key");
   if (params.has("settings")) await openSettings();
-  else if (key) await openReader(key, params.get("q") ?? "", params.get("m") ?? "");
+  else if (key) {
+    await openReader(key, params.get("q") ?? "", params.get("m") ?? "");
+    // Opened from the « Brins » view: on the brin's passage.
+    const brin = params.get("brin");
+    if (brin) flashBrin(brin);
+  }
   else if (params.has("new")) await openComposer(params.get("new") as ArchiveSummary["provider"], params.get("folder") ?? "", params.get("tag") ?? "");
   else {
     endRelay();
@@ -715,6 +721,12 @@ async function renderList(): Promise<void> {
     : folder
     ? "Aucune archive dans « " + folder.name + " ». Glissez-en une sur le dossier, ou utilisez « Ranger »."
     : "Toutes les archives sont rangées dans un dossier.";
+  const view = shownView();
+  renderTabs(view, archives.length, archives.reduce((sum, item) => sum + (item.brinCount ?? 0), 0), all.some(item => item.brinCount));
+  list.hidden = view === "brins";
+  byId("brin-list").hidden = view !== "brins";
+  byId("label-filter").hidden = byId("brins-empty").hidden = true;
+  if (view === "brins") return renderBrinView(archives, folder ? "« " + folder.name + " »" : shown === "none" ? "les archives sans dossier" : "");
   const terms = searchTerms(search.value);
   if (!terms.length) {
     byId("search-count").textContent = "";
@@ -729,6 +741,83 @@ async function renderList(): Promise<void> {
     : "Aucune archive ne contient « " + query.trim() + " ».";
   const byKey = new Map(archives.map(summary => [summary.key, summary]));
   list.replaceChildren(...matches.map(match => row(byKey.get(match.key)!, match)));
+}
+
+/* The « Brins » view: the brins of the archives shown, filtered by a label. See brin-list.ts. */
+
+/** "brins" for the « Brins » view, "" for the conversations. */
+function shownView(): "brins" | "" {
+  return new URLSearchParams(location.search).get("view") === "brins" ? "brins" : "";
+}
+
+/** The label the « Brins » view is filtered by, "" for none. */
+function shownLabel(): string {
+  return cleanLabel(new URLSearchParams(location.search).get("label") ?? "");
+}
+
+function showView(view: "brins" | "", label = ""): void {
+  showList(shownFolder(), shownTag(), false, view, label);
+}
+
+byId("view-archives").addEventListener("click", () => showView(""));
+byId("view-brins").addEventListener("click", () => showView("brins"));
+byId("view-tabs").addEventListener("keydown", event => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  const other = shownView() === "brins" ? "view-archives" : "view-brins";
+  byId(other).click();
+  byId(other).focus();
+});
+
+/** The tabs, with their counts: shown once some archive has brins, or while the view is open. */
+function renderTabs(view: "brins" | "", archives: number, brins: number, anyBrin: boolean): void {
+  byId("view-tabs").hidden = !anyBrin && view !== "brins";
+  for (const [id, value, count] of [["view-archives", "", archives], ["view-brins", "brins", brins]] as const) {
+    const tab = byId(id);
+    tab.setAttribute("aria-selected", String(view === value));
+    tab.tabIndex = view === value ? 0 : -1;
+    tab.querySelector(".count")!.textContent = String(count);
+  }
+}
+
+let brinRender = 0;
+
+async function renderBrinView(archives: ArchiveSummary[], scope: string): Promise<void> {
+  const current = ++brinRender;
+  byId("folder-empty").hidden = true;
+  const label = shownLabel();
+  const placeholder = "Rechercher dans les brins" + (scope ? " de " + scope : "");
+  search.placeholder = placeholder;
+  search.setAttribute("aria-label", placeholder);
+  const query = search.value;
+  let rows: BrinRow[];
+  try {
+    rows = await collectBrins(archives);
+  } catch (error) {
+    status.textContent = "Brins illisibles : " + (error instanceof Error ? error.message : String(error));
+    return;
+  }
+  if (current !== brinRender || query !== search.value || shownView() !== "brins") return;
+  search.parentElement!.hidden = rows.length === 0;
+  const filter = byId("label-filter");
+  const choose = (chosen: string) => showView("brins", chosen);
+  const chips = labelBar(rows, label, choose);
+  filter.replaceChildren(...chips);
+  filter.hidden = chips.length === 0;
+  const terms = searchTerms(query);
+  const shownRows = filterBrins(rows, label, terms);
+  byId("brin-list").replaceChildren(...shownRows.map(row => brinItem(row, { open: openBrin, filter: choose })));
+  byId("search-count").textContent = !terms.length ? ""
+    : shownRows.length ? brinCountText(shownRows.length, label) : "Aucun brin ne contient « " + query.trim() + " ».";
+  const empty = byId("brins-empty");
+  empty.hidden = shownRows.length > 0 || terms.length > 0;
+  empty.textContent = rows.length
+    ? "Aucun brin « " + label + " » ici."
+    : "Aucun brin ici. Dans la lecture d’une conversation, sélectionnez un passage et choisissez « Retenir ».";
+}
+
+function openBrin(row: BrinRow): void {
+  history.pushState(null, "", "?" + new URLSearchParams({ key: row.summary.key, brin: row.brin.id }).toString());
+  void route();
 }
 
 /** A conversation started from here, not archived yet: at the top of the list meanwhile. */
@@ -943,11 +1032,16 @@ function showFolder(scope: string): void {
   showList(scope, shownTag());
 }
 
-/** Lists the archives of a folder scope (see shownFolder) carrying a tag ("" for any). */
-function showList(scope: string, tag: string, replace = false): void {
+/**
+ * Lists the archives of a folder scope (see shownFolder) carrying a tag ("" for any), as
+ * conversations or as brins (the view stays as it is unless given).
+ */
+function showList(scope: string, tag: string, replace = false, view = shownView(), label = view ? shownLabel() : ""): void {
   const params = new URLSearchParams();
   if (scope) params.set("folder", scope);
   if (tag) params.set("tag", tag);
+  if (view) params.set("view", view);
+  if (view && label) params.set("label", label);
   const address = params.size ? "?" + params.toString() : location.pathname;
   if (replace) history.replaceState(null, "", address);
   else history.pushState(null, "", address);

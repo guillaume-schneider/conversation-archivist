@@ -9,7 +9,7 @@ Le vocabulaire et le modèle en couches sont décrits dans [connaissance.md](pro
 | 0 | Vocabulaire dans la doc produit, ce plan, schéma | Fait |
 | 1 | Modèle, stockage et synchronisation | Fait |
 | 2 | Retenir dans le lecteur | Fait |
-| 3 | Retrouver les brins d’un dossier | À faire |
+| 3 | Retrouver les brins d’un dossier | Fait |
 | 4 | Insérer un brin dans le relais | À faire |
 | 5 | Format IA d’un dossier, folio d’un dossier | À faire |
 | 6 | Brins dans les exports | À faire |
@@ -80,6 +80,10 @@ Le lecteur est la page de l’archive, construite dans un shadow root ([library.
 Risque à mesurer : `findQuote` compare avec `message.text`, alors que la sélection est relevée sur le texte affiché. Les espaces ne comptent pas, mais un rendu particulier (formules, code) pourrait différer. Tester sur les fixtures des trois sites.
 
 ## Étape 3 — Retrouver les brins d’un dossier
+
+**Fait** dans [brin-list.ts](../src/library/brin-list.ts), testé par [brins-view.test.mjs](../tests/unit/brins-view.test.mjs). Deux onglets, « Conversations » et « Brins », sous l’en-tête du dossier ; ils n’apparaissent qu’une fois qu’une archive porte des brins. La vue suit le dossier et le tag affichés (adresse `?view=brins&label=…`), seules les archives dont le résumé compte des brins sont lues. Les étiquettes en haut filtrent, chacune dans sa première orthographe, comme les tags. La recherche de la page cherche dans les brins quand l’onglet est ouvert. Ouvrir un brin passe par `?key=…&brin=…` : le lecteur s’ouvre et le passage clignote. Un brin dont le passage a changé le dit.
+
+Le plan d’origine :
 
 Une vue « Brins » dans la page Archives, limitée au dossier affiché (le dossier sert de projet), filtrable par étiquette. Chaque brin montre sa copie, sa note, ses étiquettes et sa source (titre, logo du site, date). Un clic ouvre le lecteur sur le message (`openReader(key, "", messageId)`) et fait clignoter le passage. Ensuite, la recherche de la page trouve aussi les notes et les étiquettes.
 
