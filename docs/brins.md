@@ -11,7 +11,7 @@ Le vocabulaire et le modèle en couches sont décrits dans [connaissance.md](pro
 | 2 | Retenir dans le lecteur | Fait |
 | 3 | Retrouver les brins d’un dossier | Fait |
 | 4 | Insérer un brin dans le relais | Fait |
-| 5 | Format IA d’un dossier, folio d’un dossier | À faire |
+| 5 | Format IA d’un dossier, folio d’un dossier | Fait |
 | 6 | Brins dans les exports | À faire |
 
 ## Étape 1 — Modèle, stockage et synchronisation
@@ -120,7 +120,16 @@ L’envoi reste manuel. C’est le premier parcours d’essai de la doc produit 
 </folio>
 ```
 
-Ce premier folio n’est pas enregistré : il est calculé à partir des brins du dossier. Les folios enregistrés (ordre choisi, texte libre, plusieurs dossiers) viendront ensuite, dans un `folios.json` qui voyagera comme `folders.json` (même fusion, même synchro).
+**Fait** dans [folio-exporter.ts](../src/export/folio-exporter.ts), `exportManyForAi` d’[ai-exporter.ts](../src/export/ai-exporter.ts) et [gather-dialog.ts](../src/library/gather-dialog.ts), testé par [folio.test.mjs](../tests/unit/folio.test.mjs). Écarts au plan :
+
+- **Un seul bouton, selon l’onglet**, à droite de la recherche : « Format IA » sous « Conversations », « Composer un folio » sous « Brins ». Il prend ce que la liste affiche : dossier, tag, étiquette et recherche compris. Une même fenêtre pour les deux : cases à cocher, aperçu exact du texte (coupé à 30 000 caractères, le texte entier part quand même), estimation en tokens, « Copier », « Enregistrer », « Nouvelle conversation ».
+- **Deux formats de folio** : « Pour une IA » (balisé, ci-dessus, avec un en-tête YAML et une phrase qui dit que les citations sont des passages retenus et les notes celles de l’utilisateur) et « Lisible » (Markdown : `#` titre, `##` par étiquette, citations en `>`, note, source). Le titre se change ; par défaut l’étiquette filtrée, sinon le dossier ou le tag, sinon « Folio ».
+- **Sections par première étiquette**, dans l’ordre où elles apparaissent (la liste montre les plus récents d’abord), « Sans étiquette » à la fin. Les autres étiquettes restent sur chaque brin.
+- **Numéro de message** : `BrinRow` porte `messageNumber`, calculé d’après le message où le passage est retrouvé ; absent si le passage n’y est plus.
+- **Nouvelle conversation** : le texte attend sous une ligne vide où se place le curseur, pour la question. Cette ligne nomme aussi la conversation en cours dans la liste, jusqu’à son archivage.
+- **Format IA de plusieurs conversations** : un en-tête (`dossier:`, `tag:` ou `archives:`, nombre, date), puis chaque conversation dans `<conversation titre=… plateforme=… url=… créée=… mise_à_jour=… tags=…>`. Le Format IA d’une seule conversation ne change pas. Reprendre une conversation sur un autre site passe par là : la chercher, n’y laisser qu’elle, « Nouvelle conversation ».
+
+Ce premier folio n’est pas enregistré : il est calculé à partir des brins affichés. Les folios enregistrés (ordre choisi, texte libre, plusieurs dossiers) viendront ensuite, dans un `folios.json` qui voyagera comme `folders.json` (même fusion, même synchro).
 
 ## Étape 6 — Brins dans les exports
 

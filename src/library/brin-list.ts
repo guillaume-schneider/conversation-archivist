@@ -15,6 +15,8 @@ export interface BrinRow {
   summary: ArchiveSummary;
   brin: Brin;
   place: BrinPlace["status"];
+  /** The number of the message its passage is in (from 1), when it is still in the thread. */
+  messageNumber?: number;
 }
 
 const providers = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
@@ -26,7 +28,12 @@ export async function collectBrins(summaries: ArchiveSummary[]): Promise<BrinRow
     if (!summary.brinCount) continue;
     const archive = await readArchive(summary.key);
     if (!archive) continue;
-    for (const brin of liveBrins(archive)) rows.push({ summary, brin, place: locateBrin(brin, archive).status });
+    const numbers = new Map(archive.messages.map((message, index) => [message.id, index + 1]));
+    for (const brin of liveBrins(archive)) {
+      const place = locateBrin(brin, archive);
+      const number = "messageId" in place ? numbers.get(place.messageId) : undefined;
+      rows.push({ summary, brin, place: place.status, ...(number ? { messageNumber: number } : {}) });
+    }
   }
   return rows.sort((a, b) => b.brin.createdAt.localeCompare(a.brin.createdAt));
 }

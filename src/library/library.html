@@ -53,6 +53,7 @@
           <div class="search-bar">
             <input id="search" type="search" placeholder="Rechercher dans toutes les archives" aria-label="Rechercher dans toutes les archives" autocomplete="off" />
             <span id="search-count" aria-live="polite"></span>
+            <button id="gather" type="button" hidden></button>
           </div>
           <div id="label-filter" class="label-filter" role="group" aria-label="Filtrer par étiquette" hidden></div>
           <ul id="archives"></ul>
@@ -197,6 +198,7 @@
         <button id="ask-ok" type="button">OK</button>
       </div>
     </dialog>
+    <dialog id="gather-dialog" class="gather"></dialog>
     <div id="move-menu" role="menu" aria-label="Ranger dans" hidden></div>
     <datalist id="known-tags"></datalist>
 

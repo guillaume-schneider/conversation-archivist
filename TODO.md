@@ -9,19 +9,20 @@
 
 ## Brins et folios
 
-Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, synchronisation, retenir dans le lecteur, vue « Brins », insérer un brin dans le relais.
+Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, synchronisation, retenir dans le lecteur, vue « Brins », insérer un brin dans le relais, folio et Format IA de plusieurs conversations.
 
 - [x] **Retenir dans le lecteur** : sélection, note, étiquettes, surlignage, repère en marge.
 - [ ] **Essayer dans Chrome** sur de vraies archives des trois sites : sélection dans le shadow root, passages avec formules ou code, position du bouton et de la fenêtre.
 - [x] **Vue « Brins »** d'un dossier, filtrable par étiquette.
 - [x] **Insérer un brin** dans « Répondre » et « Nouvelle conversation ».
-- [ ] **Folio d'un dossier** : aperçu, Format IA, .md, nouvelle conversation avec le folio.
+- [x] **Folio d'un dossier** : aperçu, Format IA, .md, nouvelle conversation avec le folio.
+- [ ] **Folios enregistrés** (`folios.json`) : ordre choisi, texte libre, plusieurs dossiers.
 - [ ] **Brins dans les exports** Markdown, puis HTML.
 
 ## Archives
 
-- [ ] **Format IA d'un dossier ou d'un tag entier.** Un seul fichier regrouperait plusieurs conversations, pour les donner à une IA comme contexte : « tout mon projet X ». C'est le prolongement naturel du Format IA actuel.  Prévu à l’étape 5 des [brins](docs/brins.md).
-- [ ] **Reprendre une conversation archivée sur un autre site.** On ouvrirait une nouvelle conversation (par exemple sur Claude) avec l'archive (par exemple ChatGPT) en Format IA comme premier message, pour continuer ailleurs avec tout le contexte. Prévu à l’étape 5 des [brins](docs/brins.md), par « Nouvelle conversation avec ce folio ».
+- [x] **Format IA d'un dossier ou d'un tag entier.** « Format IA » à droite de la recherche : les conversations affichées en un seul texte, à copier, enregistrer ou donner à une nouvelle conversation.
+- [ ] **Reprendre une conversation archivée sur un autre site.** On ouvrirait une nouvelle conversation (par exemple sur Claude) avec l'archive (par exemple ChatGPT) en Format IA comme premier message, pour continuer ailleurs avec tout le contexte. Possible depuis la liste : chercher la conversation, « Format IA », « Nouvelle conversation ». Reste un bouton direct dans le lecteur.
 
 ## Nouvelles sources
 
@@ -29,7 +30,7 @@ Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, s
 - [ ] **Agents dans le navigateur.** Un adaptateur de plus pour Codex sur chatgpt.com et les agents du même genre, sur le modèle de ChatGPT, Claude et Gemini.
 - [ ] **Plus tard : conversations entre humains, par les exports officiels.** Importer l'export de discussion WhatsApp ou les données téléchargées de TikTok et Discord, plutôt que lire leurs pages : ces sites combattent le scraping, et les messages des autres personnes posent une question de vie privée (à refléter dans PRIVACY.md).
 
-Priorité : les deux points des archives (Format IA d'un dossier, reprise sur un autre site) sont ceux qui ajoutent le plus de valeur nouvelle.
+Priorité : un bouton « Reprendre ailleurs » dans le lecteur, maintenant que le reste existe.
 
 ## Identité
 

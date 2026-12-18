@@ -3,7 +3,8 @@ import { archiveBaseName, safeFilename } from "../export/filename";
 import { activateReader } from "../export/reader";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
-import { estimateTokens, exportForAi } from "../export/ai-exporter";
+import { estimateTokens, exportForAi, exportManyForAi } from "../export/ai-exporter";
+import { folioForAi, folioMarkdown, type FolioEntry } from "../export/folio-exporter";
 import { offlineHtml, type Asset } from "../export/offline-assets";
 import { exportZip, textEntry, writeStoredZip, zipEntries, type ZipEntry } from "../export/zip-exporter";
 import { formatBytes, formatDate, plural } from "../shared/format";
@@ -33,6 +34,7 @@ import readerStyles from "../export/reader.css?raw";
 import relayStyles from "./relay.css?raw";
 import { endBrins, flashBrin, showBrins } from "./brin-reader";
 import { setUpPicker } from "./brin-picker";
+import { openGather } from "./gather-dialog";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
 import { listArchives, readArchive, readFiles, renameArchive, type StoredFile } from "./store";
@@ -733,11 +735,16 @@ async function renderList(): Promise<void> {
   list.hidden = view === "brins";
   byId("brin-list").hidden = view !== "brins";
   byId("label-filter").hidden = byId("brins-empty").hidden = true;
+  shownSummaries = [];
+  shownBrins = [];
+  showGather(view);
   if (view === "brins") return renderBrinView(archives, folder ? "« " + folder.name + " »" : shown === "none" ? "les archives sans dossier" : "");
   const terms = searchTerms(search.value);
   if (!terms.length) {
     byId("search-count").textContent = "";
     list.replaceChildren(...pending, ...archives.map(summary => row(summary)));
+    shownSummaries = archives;
+    showGather(view);
     return;
   }
   const query = search.value;
@@ -748,6 +755,109 @@ async function renderList(): Promise<void> {
     : "Aucune archive ne contient « " + query.trim() + " ».";
   const byKey = new Map(archives.map(summary => [summary.key, summary]));
   list.replaceChildren(...matches.map(match => row(byKey.get(match.key)!, match)));
+  shownSummaries = matches.map(match => byKey.get(match.key)!);
+  showGather(view);
+}
+
+/* « Format IA » of the conversations shown, « Composer un folio » of the brins shown: one text
+   from what the list shows, in one window (see gather-dialog.ts). */
+
+/** The conversations the list shows, in its order. */
+let shownSummaries: ArchiveSummary[] = [];
+/** The brins the « Brins » view shows, in its order. */
+let shownBrins: BrinRow[] = [];
+const gather = byId("gather") as HTMLButtonElement;
+
+function showGather(view: "brins" | ""): void {
+  const count = view === "brins" ? shownBrins.length : shownSummaries.length;
+  gather.hidden = count === 0;
+  gather.textContent = view === "brins" ? "Composer un folio" : "Format IA";
+  gather.title = view === "brins"
+    ? "Les brins affichés en un seul texte, groupés par étiquette : à copier, enregistrer ou donner à une nouvelle conversation"
+    : "Les conversations affichées en un seul texte pour une IA : à copier, enregistrer ou donner à une nouvelle conversation";
+}
+
+/** What the list shows, in words: « Projet X », #tag, … */
+function shownScope(): { kind: "dossier" | "tag" | "archives"; name: string } {
+  const shown = shownFolder();
+  const folder = folders.find(item => item.id === shown);
+  const tag = shownTag();
+  const place = folder ? folder.name : shown === "none" ? "Archives sans dossier" : "";
+  if (tag) return { kind: "tag", name: "#" + tag + (place ? " · " + place : "") };
+  return place ? { kind: folder ? "dossier" : "archives", name: place } : { kind: "archives", name: "Toutes les archives" };
+}
+
+gather.addEventListener("click", () => void openGatherDialog());
+
+async function openGatherDialog(): Promise<void> {
+  const dialog = byId("gather-dialog") as HTMLDialogElement;
+  const scope = shownScope();
+  const query = search.value.trim();
+  const saveText = (name: string, text: string) => save(name, "text/markdown", text);
+  const copy = (text: string) => navigator.clipboard.writeText(text);
+  if (shownView() === "brins") {
+    const rows = shownBrins;
+    const label = shownLabel();
+    const entry = (row: BrinRow): FolioEntry => ({
+      brin: row.brin, title: row.summary.title, provider: row.summary.provider,
+      ...(row.messageNumber ? { messageNumber: row.messageNumber } : {})
+    });
+    const rowsById = new Map(rows.map(row => [row.brin.id, row]));
+    const title = label ? label.charAt(0).toLocaleUpperCase("fr") + label.slice(1) : scope.kind === "archives" && !shownFolder() ? "Folio" : scope.name;
+    openGather(dialog, {
+      heading: "Composer un folio",
+      intro: "Les brins affichés" + (label ? " « " + label + " »" : "") + (query ? " qui contiennent « " + query + " »" : "")
+        + ", groupés par étiquette, avec la source de chacun. Décochez ceux à laisser de côté.",
+      items: rows.map(row => ({
+        id: row.brin.id,
+        label: shorten(row.brin.quote.exact, 140),
+        detail: providers[row.summary.provider] + " · " + row.summary.title + (row.brin.labels?.length ? " · " + row.brin.labels.map(each => "#" + each).join(" ") : "")
+      })),
+      folio: { title },
+      text: choice => {
+        const folio = { title: choice.title, entries: choice.ids.map(id => entry(rowsById.get(id)!)) };
+        return choice.format === "ai" ? folioForAi(folio) : folioMarkdown(folio);
+      },
+      fileName: choice => safeFilename(choice.title, "folio") + (choice.format === "ai" ? ".folio.ia.md" : ".folio.md"),
+      copy, save: saveText,
+      start: startConversation
+    });
+    return;
+  }
+  const summaries = shownSummaries;
+  gather.disabled = true;
+  const label = gather.textContent;
+  gather.textContent = "Préparation…";
+  let archives: StoredArchive[];
+  try {
+    archives = (await Promise.all(summaries.map(summary => readArchive(summary.key)))).filter((archive): archive is StoredArchive => !!archive);
+  } catch (error) {
+    status.textContent = "Archives illisibles : " + (error instanceof Error ? error.message : String(error));
+    return;
+  } finally {
+    gather.disabled = false;
+    gather.textContent = label;
+  }
+  const byKey = new Map(archives.map(archive => [archive.key, archive]));
+  openGather(dialog, {
+    heading: "Format IA · " + scope.name,
+    intro: "Les conversations affichées" + (query ? " qui contiennent « " + query + " »" : "")
+      + ", en un seul texte qu’une IA lit bien : chacune entre ses balises, avec son titre et ses dates. Décochez celles à laisser de côté.",
+    items: summaries.filter(summary => byKey.has(summary.key)).map(summary => ({
+      id: summary.key,
+      label: summary.title,
+      detail: providers[summary.provider] + " · " + plural(summary.messageCount, "message") + " · " + formatDate(summary.updatedAt)
+    })),
+    text: choice => exportManyForAi(scope, choice.ids.map(key => byKey.get(key)!)),
+    fileName: () => safeFilename(scope.name, "archives") + ".ia.md",
+    copy, save: saveText,
+    start: startConversation
+  });
+}
+
+function shorten(text: string, length: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > length ? flat.slice(0, length - 1).trimEnd() + "…" : flat;
 }
 
 /* The « Brins » view: the brins of the archives shown, filtered by a label. See brin-list.ts. */
@@ -814,6 +924,8 @@ async function renderBrinView(archives: ArchiveSummary[], scope: string): Promis
   const terms = searchTerms(query);
   const shownRows = filterBrins(rows, label, terms);
   byId("brin-list").replaceChildren(...shownRows.map(row => brinItem(row, { open: openBrin, filter: choose })));
+  shownBrins = shownRows;
+  showGather("brins");
   byId("search-count").textContent = !terms.length ? ""
     : shownRows.length ? brinCountText(shownRows.length, label) : "Aucun brin ne contient « " + query.trim() + " ».";
   const empty = byId("brins-empty");
@@ -1873,6 +1985,8 @@ async function openComposer(provider: ArchiveSummary["provider"], folder: string
   thread.append(composePlaceRow(folder, tag));
   relayText.value = draft;
   relayText.focus();
+  // A gathered text (a folio, …) waits under an empty first line: the question goes there.
+  if (draft.startsWith("\n\n")) relayText.setSelectionRange(0, 0);
 }
 
 /** Where the new conversation will be filed: a folder and a tag, as the list showed them. */
@@ -2408,7 +2522,14 @@ relayText.addEventListener("keydown", event => {
 });
 /* « + Nouvelle conversation »: straight to the page for the first question, on the site used last. */
 const LAST_SITE = "archivist.relay.site";
-byId("new-conversation").addEventListener("click", () => {
+byId("new-conversation").addEventListener("click", () => startConversation());
+
+/**
+ * Opens the page for a first question, its field holding `draft` when given (a folio, …) under
+ * an empty first line, for the question: that line also names the conversation until archived.
+ */
+function startConversation(draft?: string): void {
+  if (draft !== undefined) relayText.value = "\n\n" + draft;
   const sorted = [...relayProviders].sort((a, b) => providers[a].localeCompare(providers[b]));
   const last = localStorage.getItem(LAST_SITE) as ArchiveSummary["provider"] | null;
   const params = new URLSearchParams({ new: last && relayProviders.has(last) ? last : sorted[0]! });
@@ -2416,7 +2537,7 @@ byId("new-conversation").addEventListener("click", () => {
   if (shownTag()) params.set("tag", shownTag());
   history.pushState(null, "", "?" + params.toString());
   void route();
-});
+}
 byId("relay-stop").addEventListener("click", () => relay?.stop());
 byId("relay-open").addEventListener("click", () => expandRelay(true, { focus: true }));
 byId("relay-close").addEventListener("click", () => expandRelay(false, { focus: true }));

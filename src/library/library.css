@@ -595,3 +595,37 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 .brin-go:hover svg { transform: translateX(3px); }
 .brin-source .brin-changed { color: var(--warning); }
 #brins-empty { color: var(--text-muted); }
+
+/* « Format IA » / « Composer un folio »: what the list shows, gathered into one text (gather-dialog.ts). */
+#gather { margin-left: auto; flex: none; padding: 7px 13px; color: var(--accent); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; font-weight: 600; }
+#gather:hover:enabled { background: var(--hover); }
+.gather { width: min(1040px, calc(100vw - 32px)); max-height: calc(100vh - 40px); padding: 22px 24px 18px; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 18px 50px #0812102e; }
+.gather[open] { display: flex; flex-direction: column; }
+.gather::backdrop { background: #08191266; }
+.gather h2 { margin: 0 0 6px; font: 500 21px Georgia, serif; color: var(--text-strong); overflow-wrap: anywhere; }
+.gather-intro { margin: 0 0 12px; color: var(--text-muted); }
+.gather-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-bottom: 12px; }
+.gather-name { display: flex; align-items: center; gap: 8px; flex: 1 1 320px; font-weight: 600; }
+.gather-name input { flex: 1; padding: 7px 10px; font: inherit; font-weight: 400; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
+.gather-formats { display: flex; gap: 14px; }
+.gather-formats label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.gather-body { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 1.6fr); gap: 16px; min-height: 0; flex: 1; }
+.gather-side { display: flex; flex-direction: column; min-height: 0; }
+.gather-all { align-self: flex-start; margin-bottom: 6px; padding: 3px 9px; color: var(--accent); background: none; border: 1px solid var(--border); border-radius: 5px; font-size: 13px; }
+.gather-items { margin: 0; padding: 0; list-style: none; overflow: auto; max-height: 52vh; border: 1px solid var(--border); border-radius: 8px; }
+.gather-items li + li { border-top: 1px solid var(--border); }
+.gather-items label { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; cursor: pointer; }
+.gather-items label:hover { background: var(--hover); }
+.gather-items input { margin-top: 3px; flex: none; }
+.gather-words { display: grid; gap: 2px; min-width: 0; }
+.gather-label { color: var(--text-strong); overflow-wrap: anywhere; }
+.gather-detail { color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
+.gather-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.gather-preview-head { margin: 0 0 6px; color: var(--text-muted); font-size: 14px; }
+.gather-preview { flex: 1; margin: 0; max-height: 52vh; overflow: auto; padding: 10px 12px; font: 12.5px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--hover); border: 1px solid var(--border); border-radius: 8px; }
+.gather-status { min-height: 1.4em; margin: 8px 0 0; color: var(--text-muted); font-size: 14px; }
+.gather .editor-actions { margin-top: 6px; }
+.gather .editor-actions .primary { color: white; background: var(--accent-solid); border-color: var(--accent-solid); font-weight: 600; }
+.gather .editor-actions .primary:hover:enabled { background: var(--accent-solid-hover); }
+.gather .editor-actions button:disabled { opacity: .5; }
+@media (max-width: 720px) { .gather-body { grid-template-columns: 1fr; } }

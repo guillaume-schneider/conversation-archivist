@@ -8,20 +8,52 @@ import type { ArchivedArtifact, ArchivedMessage, ArchivedSource, ConversationArc
  * only by name (their addresses expire and their bytes would cost thousands of tokens).
  */
 
-const providerNames: Record<Provider, string> = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+export const providerNames: Record<Provider, string> = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
 const roleNames: Record<ArchivedMessage["role"], string> = {
   user: "utilisateur", assistant: "assistant", system: "système", tool: "outil", unknown: "inconnu"
 };
 
 export function exportForAi(archive: ConversationArchive): string {
+  return [header(archive), "", "<conversation>", messagesForAi(archive), "</conversation>", ""].join("\n");
+}
+
+function messagesForAi(archive: ConversationArchive): string {
   const sources = groupBy(archive.sources, source => source.messageId);
   const artifacts = groupBy(archive.artifacts, artifact => artifact.messageId ?? "");
   const files = groupBy(archive.attachments, attachment => attachment.messageId ?? "");
-  const body = archive.messages.map((message, index) => renderMessage(
+  return archive.messages.map((message, index) => renderMessage(
     message, index + 1, sources.get(message.id) ?? [], artifacts.get(message.id) ?? [],
     (files.get(message.id) ?? []).map(file => file.filename ?? file.mimeType ?? "fichier")
-  ));
-  return [header(archive), "", "<conversation>", body.join("\n\n"), "</conversation>", ""].join("\n");
+  )).join("\n\n");
+}
+
+/**
+ * Several conversations in one text (a folder, a tag): a short header naming what they are,
+ * then each conversation between its own tags, its title and dates as attributes, so that a
+ * model tells them apart and never takes one's messages for another's.
+ */
+export function exportManyForAi(scope: { kind: "dossier" | "tag" | "archives"; name: string }, archives: ConversationArchive[], now = new Date().toISOString()): string {
+  const head = [
+    "---",
+    scope.kind + ": " + yamlString(scope.name),
+    "conversations: " + archives.length,
+    "exporté: " + day(now),
+    "---"
+  ].join("\n");
+  const blocks = archives.map(archive => {
+    const { conversation } = archive;
+    const tags = (archive as { tags?: string[] }).tags ?? [];
+    const attributes = [
+      `titre="${attribute(conversation.title)}"`,
+      `plateforme="${providerNames[archive.provider]}"`,
+      `url="${attribute(conversation.url)}"`,
+      conversation.createdAt ? `créée="${day(conversation.createdAt)}"` : "",
+      `mise_à_jour="${day(conversation.updatedAt ?? (archive as { updatedAt?: string }).updatedAt ?? conversation.exportedAt)}"`,
+      tags.length ? `tags="${attribute(tags.join(", "))}"` : ""
+    ].filter(Boolean);
+    return `<conversation ${attributes.join(" ")}>\n${messagesForAi(archive)}\n</conversation>`;
+  });
+  return [head, "", blocks.join("\n\n"), ""].join("\n");
 }
 
 /** A rough token count (about 3.5 characters a token for French and English text). */
@@ -76,7 +108,7 @@ function renderSource(source: ArchivedSource, index: number): string {
 }
 
 /** Images by their description only: `![schéma](blob:…)` becomes `[image : schéma]`. */
-function plainImages(markdown: string): string {
+export function plainImages(markdown: string): string {
   return markdown.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt: string) => `[image${alt.trim() ? " : " + alt.trim() : ""}]`);
 }
 
@@ -95,14 +127,14 @@ function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
   return groups;
 }
 
-function day(iso: string): string {
+export function day(iso: string): string {
   return iso.slice(0, 10);
 }
 
-function yamlString(value: string): string {
+export function yamlString(value: string): string {
   return JSON.stringify(value);
 }
 
-function attribute(value: string): string {
+export function attribute(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 }
