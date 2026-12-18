@@ -112,3 +112,25 @@ main:not(.composing) .compose-only { display: none; }
 .compose-place label { display: inline-flex; align-items: center; gap: 8px; }
 .compose-place select, .compose-place input { padding: 5px 9px; font: inherit; font-size: 14px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
 .compose-place input { width: 14ch; }
+
+/* « Insérer un brin »: the brins of the folder in use, to put in the draft. */
+.relay-brins-wrap { position: relative; min-width: 0; }
+#relay-brins-open { padding: 5px 10px; font: inherit; font-size: 13px; color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+#relay-brins-open[hidden] { display: none; }
+#relay-brins-open:hover:not(:disabled), #relay-brins-open[aria-expanded="true"] { color: var(--text); background: var(--hover); }
+.brin-picker { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 10; display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(440px, 86vw); max-height: 60dvh; padding: 8px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 12px 32px color-mix(in oklch, var(--text) 18%, transparent); }
+.brin-picker[hidden] { display: none; }
+.brin-picker-head { display: flex; gap: 6px; margin-bottom: 6px; }
+.brin-search { flex: 1; min-width: 0; padding: 6px 10px; font: inherit; font-size: 14px; color: var(--text); background: var(--bg); border: 1px solid var(--border-strong); border-radius: 8px; }
+.brin-scope { padding: 4px 10px; font: inherit; font-size: 12px; color: var(--accent); white-space: nowrap; background: var(--accent-wash); border: 1px solid transparent; border-radius: 999px; cursor: pointer; }
+.brin-scope[aria-pressed="false"] { color: var(--text-muted); background: none; border-color: var(--border); }
+.brin-scope[hidden] { display: none; }
+.brin-choices { display: grid; gap: 4px; overflow: auto; }
+.brin-choice { display: grid; gap: 4px; padding: 8px 10px; font: inherit; font-size: 13px; color: var(--text); text-align: left; background: none; border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
+.brin-choice:hover, .brin-choice:focus-visible { background: var(--hover); border-color: var(--border); outline: none; }
+.brin-choice .brin-copy { max-height: 5.6em; overflow: hidden; padding-left: 8px; border-left: 3px solid var(--warning-line); }
+.brin-choice .brin-copy > * { margin: 0 0 4px; }
+.brin-choice .brin-copy ul, .brin-choice .brin-copy ol { padding-left: 1.2em; }
+.brin-choice .brin-note { color: var(--text-strong); }
+.brin-choice .brin-source { font-size: 12px; color: var(--text-muted); }
+.brin-none { margin: 6px 4px; font-size: 13px; color: var(--text-muted); }

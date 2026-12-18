@@ -32,6 +32,7 @@ import type { RelayChoices, RelayModel } from "../content/relay";
 import readerStyles from "../export/reader.css?raw";
 import relayStyles from "./relay.css?raw";
 import { endBrins, flashBrin, showBrins } from "./brin-reader";
+import { setUpPicker } from "./brin-picker";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
 import { listArchives, readArchive, readFiles, renameArchive, type StoredFile } from "./store";
@@ -81,6 +82,12 @@ const RELAY_OPEN = "archivist.relay.open";
 let relayExpanded: boolean | undefined;
 const relayForm = byId("relay") as HTMLFormElement;
 const relayText = byId("relay-text") as HTMLTextAreaElement;
+/** The folder of the archive the relay answers in; for a new conversation, the one chosen on its page. */
+let relayFolder = "";
+const brinPicker = setUpPicker(byId("relay-brins-open") as HTMLButtonElement, byId("relay-brins"), relayText, {
+  folder: () => composeControls?.folder.value ?? relayFolder,
+  folderName: id => folders.find(folder => folder.id === id)?.name
+});
 const relayStatus = byId("relay-status");
 
 /** The list's address (its folder), to come back to from the reader. */
@@ -1923,6 +1930,7 @@ function setUpRelay(archive: StoredArchive): void {
     return;
   }
   relay ??= new RelaySession({ key: archive.key, url: archive.conversation.url, provider: archive.provider });
+  relayFolder = archive.folderId ?? "";
   const name = providers[archive.provider];
   mountRelay(readerRoot(), "Répondre à " + name + "…", "Envoyé dans la vraie conversation, ouverte dans une fenêtre en arrière-plan.", "Répondre à " + name);
 }
@@ -1944,6 +1952,8 @@ function mountRelay(root: ShadowRoot, placeholder: string, hint: string, label: 
   relayForm.dataset.hint = hint;
   showModelLabel();
   closeModels();
+  brinPicker.close();
+  void brinPicker.refresh();
   // Unfolded if asked, or as left in this conversation, or else as the person last chose.
   expandRelay(open ?? relayExpanded ?? relayOpenByDefault(), { remember: false });
   if (!relay?.sending) showRelayState(hint);
@@ -1988,6 +1998,8 @@ function endRelay(): void {
   relay = undefined;
   relayExpanded = undefined;
   modelCache = undefined;
+  relayFolder = "";
+  brinPicker.close();
   relayForm.hidden = true;
 }
 

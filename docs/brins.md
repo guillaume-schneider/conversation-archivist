@@ -10,7 +10,7 @@ Le vocabulaire et le modèle en couches sont décrits dans [connaissance.md](pro
 | 1 | Modèle, stockage et synchronisation | Fait |
 | 2 | Retenir dans le lecteur | Fait |
 | 3 | Retrouver les brins d’un dossier | Fait |
-| 4 | Insérer un brin dans le relais | À faire |
+| 4 | Insérer un brin dans le relais | Fait |
 | 5 | Format IA d’un dossier, folio d’un dossier | À faire |
 | 6 | Brins dans les exports | À faire |
 
@@ -90,6 +90,10 @@ Une vue « Brins » dans la page Archives, limitée au dossier affiché (le doss
 Pour ne pas lire toutes les archives à chaque affichage, le résumé (`ArchiveSummary`) gagnera le nombre de brins, et les étiquettes en usage.
 
 ## Étape 4 — Insérer un brin dans le relais
+
+**Fait** dans [brin-picker.ts](../src/library/brin-picker.ts), testé par [brins-relay.test.mjs](../tests/unit/brins-relay.test.mjs). Le bouton n’apparaît qu’une fois un premier brin retenu. Le panneau cherche d’abord dans le dossier de l’archive (ou celui choisi sur la page de première question) ; une pastille passe à tous les dossiers. Chaque choix montre la copie mise en forme (les liens n’y sont que du texte, pour ne pas quitter la page), la note et la source. Le brin s’insère au curseur, ou à la place de la sélection, comme un paragraphe à part, suivi d’une ligne vide pour continuer à écrire. La date de la source est celle où le brin a été retenu.
+
+Le plan d’origine :
 
 Un bouton « Insérer un brin » à côté du champ de « Répondre » et de « Nouvelle conversation ». Il ouvre une liste avec recherche, limitée au dossier courant, et un aperçu. Le brin s’insère là où se trouve le curseur :
 
