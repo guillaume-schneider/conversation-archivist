@@ -114,6 +114,7 @@ test("a passage is kept from the reader, noted, labelled, marked and deleted", a
   // The panel offers a note and labels; suggestions come from the library.
   const panel = () => article.querySelector(".brin-panel");
   assert.equal(panel().getAttribute("aria-label"), "Brin retenu");
+  assert.equal(panel().querySelector(".brin-copy").innerHTML, "<p><strong>100 Go</strong> par mois</p>", "the copy is shown formatted");
   panel().querySelector("textarea").value = "Assez pour nous : on est à 5 Go.";
   const labels = panel().querySelector("input");
   labels.value = "contrainte, À revoir, Contrainte";

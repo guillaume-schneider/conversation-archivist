@@ -66,10 +66,20 @@ mark.brin.flash { outline: 2px solid var(--focus); outline-offset: 1px; }
   border-left: 3px solid var(--warning-line);
   background: var(--sunken);
   color: var(--text);
-  white-space: pre-wrap;
-  max-height: 9em;
+  max-height: 12em;
   overflow: auto;
 }
+.brin-copy > :first-child { margin-top: 0; }
+.brin-copy > :last-child { margin-bottom: 0; }
+.brin-copy p, .brin-copy ul, .brin-copy ol, .brin-copy pre, .brin-copy table { margin: 0 0 8px; }
+.brin-copy ul, .brin-copy ol { padding-left: 1.3em; }
+.brin-copy h3, .brin-copy h4, .brin-copy h5, .brin-copy h6 { margin: 0 0 6px; font-size: 1em; }
+.brin-copy pre { padding: 6px 8px; border-radius: 6px; background: var(--bg); overflow: auto; white-space: pre; }
+.brin-copy code { font-size: 0.92em; }
+.brin-copy table { border-collapse: collapse; font-size: 13px; }
+.brin-copy th, .brin-copy td { padding: 3px 6px; border: 1px solid var(--border); text-align: left; }
+.brin-copy blockquote { margin: 0 0 8px; padding-left: 8px; border-left: 2px solid var(--border-strong); }
+.brin-copy a { color: var(--accent); }
 .brin-panel label { display: block; margin: 8px 0 4px; font-size: 12px; color: var(--text-muted); }
 .brin-panel textarea, .brin-panel input {
   box-sizing: border-box;

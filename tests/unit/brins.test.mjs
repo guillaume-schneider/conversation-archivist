@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { JSDOM } from "jsdom";
 import { build } from "vite";
 
 const modules = {};
@@ -14,7 +15,7 @@ const bundle = async name => {
 before(async () => {
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
-  for (const name of ["shared/brins", "library/merge", "library/brins", "library/store"]) {
+  for (const name of ["shared/brins", "shared/markdown-render", "library/merge", "library/brins", "library/store"]) {
     modules[name] = await import("data:text/javascript;base64," + Buffer.from(await bundle(name)).toString("base64"));
   }
 });
@@ -173,4 +174,26 @@ test("brins are kept, edited and deleted in the library, and no rewrite of the a
   assert.equal(stored.brins.length, 1);
   assert.equal(stored.brins[0].deleted, true);
   assert.deepEqual(await listBrins(key), []);
+});
+
+test("a brin's copy is formatted again from its Markdown, without letting markup in", () => {
+  const { renderMarkdown } = modules["shared/markdown-render"];
+  const doc = new JSDOM("").window.document;
+  const html = markdown => {
+    const box = doc.createElement("div");
+    box.append(renderMarkdown(markdown, doc));
+    return box.innerHTML;
+  };
+  assert.equal(html("**Un cerveau en plein chantier :** À l’adolescence, le _système_ `limbique`"),
+    "<p><strong>Un cerveau en plein chantier :</strong> À l’adolescence, le <em>système</em> <code>limbique</code></p>");
+  assert.equal(html("- un\n- **deux**\n\n1. premier\n2. second"), "<ul><li>un</li><li><strong>deux</strong></li></ul><ol><li>premier</li><li>second</li></ol>");
+  assert.equal(html("# Titre\nligne un\nligne deux"), "<h3>Titre</h3><p>ligne un<br>ligne deux</p>");
+  assert.equal(html("```js\nconst a = 1 < 2;\n```"), '<pre><code data-language="js">const a = 1 &lt; 2;</code></pre>');
+  assert.equal(html("| A | B |\n| --- | --- |\n| 1 | **2** |"), "<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td><strong>2</strong></td></tr></tbody></table>");
+  assert.equal(html("> cité"), "<blockquote><p>cité</p></blockquote>");
+  assert.equal(html("[site](https://exemple.fr) et [piège](javascript:alert(1)) ![schéma](blob:x)"),
+    '<p><a href="https://exemple.fr" target="_blank" rel="noopener noreferrer">site</a> et piège [image : schéma]</p>');
+  assert.equal(html("[Lyon](https://fr.wikipedia.org/wiki/Lyon_(ville)) !"), '<p><a href="https://fr.wikipedia.org/wiki/Lyon_(ville)" target="_blank" rel="noopener noreferrer">Lyon</a> !</p>');
+  assert.equal(html("snake_case_name et 2 * 3 * 4 \\*pas italique\\*"), "<p>snake_case_name et 2 * 3 * 4 *pas italique*</p>");
+  assert.equal(html("<img src=x onerror=alert(1)> **gras non fermé"), "<p>&lt;img src=x onerror=alert(1)&gt; **gras non fermé</p>");
 });

@@ -1,4 +1,5 @@
 import { htmlToMarkdown } from "../normalization/markdown-converter";
+import { renderMarkdown } from "../shared/markdown-render";
 import { findQuote, liveBrins, normalizeLabels, quoteOf, type BrinInput } from "../shared/brins";
 import type { Brin, StoredArchive } from "../shared/schema";
 import { deleteBrin, editBrin, keepBrin } from "./brins";
@@ -357,9 +358,11 @@ function button(text: string, className: string, action: () => void): HTMLButton
   return element;
 }
 
-function quoteBlock(brin: Brin, limit = Infinity): HTMLElement {
+/** The brin's copy, formatted as it was in the message. Long ones scroll inside the panel. */
+function quoteBlock(brin: Brin): HTMLElement {
   const block = document.createElement("blockquote");
-  block.textContent = brin.markdown.length > limit ? brin.markdown.slice(0, limit).trimEnd() + "…" : brin.markdown;
+  block.className = "brin-copy";
+  block.append(renderMarkdown(brin.markdown));
   return block;
 }
 
@@ -375,7 +378,7 @@ function openList(home: HTMLElement, list: Entry[], returnTo: HTMLElement): void
     const item = document.createElement("div");
     item.className = "brin-item";
     if (changed) item.append(paragraph(CHANGED, "brin-changed"));
-    item.append(quoteBlock(brin, 300));
+    item.append(quoteBlock(brin));
     if (brin.note) item.append(paragraph(brin.note, "brin-note"));
     if (brin.labels?.length) item.append(labelList(brin.labels));
     const actions = document.createElement("div");
@@ -421,7 +424,7 @@ function openEditor(brin: Brin, home: HTMLElement, { fresh = false, changed = fa
   title.textContent = fresh ? "Brin retenu" : "Brin";
   element.append(title);
   if (changed) element.append(paragraph(CHANGED, "brin-changed"));
-  element.append(quoteBlock(brin, 1200));
+  element.append(quoteBlock(brin));
 
   const noteId = "brin-note-" + brin.id;
   const labelsId = "brin-labels-" + brin.id;
