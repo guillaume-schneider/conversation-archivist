@@ -9,7 +9,7 @@
 
 ## Brins et folios
 
-Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, synchronisation, retenir dans le lecteur, vue « Brins », insérer un brin dans le relais, folio et Format IA de plusieurs conversations.
+Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, synchronisation, retenir dans le lecteur, vue « Brins », insérer un brin dans le relais, folio et Format IA de plusieurs conversations, brins dans les exports.
 
 - [x] **Retenir dans le lecteur** : sélection, note, étiquettes, surlignage, repère en marge.
 - [ ] **Essayer dans Chrome** sur de vraies archives des trois sites : sélection dans le shadow root, passages avec formules ou code, position du bouton et de la fenêtre.
@@ -17,7 +17,8 @@ Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, s
 - [x] **Insérer un brin** dans « Répondre » et « Nouvelle conversation ».
 - [x] **Folio d'un dossier** : aperçu, Format IA, .md, nouvelle conversation avec le folio.
 - [ ] **Folios enregistrés** (`folios.json`) : ordre choisi, texte libre, plusieurs dossiers.
-- [ ] **Brins dans les exports** Markdown, puis HTML.
+- [x] **Brins dans les exports** Markdown et HTML : une section « Brins » après les messages.
+- [ ] **Surligner les brins dans la page HTML exportée**, pas seulement les lister à la fin.
 
 ## Archives
 

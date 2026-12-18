@@ -12,7 +12,7 @@ Le vocabulaire et le modèle en couches sont décrits dans [connaissance.md](pro
 | 3 | Retrouver les brins d’un dossier | Fait |
 | 4 | Insérer un brin dans le relais | Fait |
 | 5 | Format IA d’un dossier, folio d’un dossier | Fait |
-| 6 | Brins dans les exports | À faire |
+| 6 | Brins dans les exports | Fait |
 
 ## Étape 1 — Modèle, stockage et synchronisation
 
@@ -134,6 +134,14 @@ Ce premier folio n’est pas enregistré : il est calculé à partir des brins a
 ## Étape 6 — Brins dans les exports
 
 Les brins entrent dans l’export Markdown (une section en fin de conversation) et dans le ZIP, qui les porte déjà par `conversation.json`. L’export HTML autonome viendra plus tard : [reader.ts](../src/export/reader.ts) doit y rester autonome, sans imports.
+
+**Fait** dans [brins-export.ts](../src/export/brins-export.ts), testé par [brins.test.mjs](../tests/unit/brins.test.mjs). Écarts au plan :
+
+- **HTML aussi, sans attendre** : la page exportée (fichier HTML, `conversation.html` du ZIP et des dossiers de copie) a une section « Brins (n) » après les messages, dépliée. Rien n’est ajouté à [reader.ts](../src/export/reader.ts) : c’est du HTML fixe, avec pour chaque brin un lien vers son message (`#id`). Les passages ne sont pas surlignés dans le fil de la page exportée.
+- **Le lecteur de l’extension retire cette section** : il construit sa page avec le même `offlineHtml` et surligne déjà les brins dans le fil.
+- **Ordre** : celui du fil (numéro du message, puis position du passage), les brins dont le passage a changé à la fin, avec la mention « le passage a changé depuis ».
+- **Markdown** : `## Brins` après les messages ; la copie mise en forme en citation, la note, puis « — Message n · #étiquettes · retenu le AAAA-MM-JJ ».
+- **JSON et ZIP** : `conversation.json` portait déjà les brins, suppressions comprises (elles servent à la fusion quand on réimporte le ZIP).
 
 ## Plus tard
 

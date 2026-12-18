@@ -15,7 +15,7 @@ const bundle = async name => {
 before(async () => {
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
-  for (const name of ["shared/brins", "shared/markdown-render", "library/merge", "library/brins", "library/store"]) {
+  for (const name of ["shared/brins", "shared/markdown-render", "library/merge", "library/brins", "library/store", "export/markdown-exporter", "export/html-exporter"]) {
     modules[name] = await import("data:text/javascript;base64," + Buffer.from(await bundle(name)).toString("base64"));
   }
 });
@@ -196,4 +196,41 @@ test("a brin's copy is formatted again from its Markdown, without letting markup
   assert.equal(html("[Lyon](https://fr.wikipedia.org/wiki/Lyon_(ville)) !"), '<p><a href="https://fr.wikipedia.org/wiki/Lyon_(ville)" target="_blank" rel="noopener noreferrer">Lyon</a> !</p>');
   assert.equal(html("snake_case_name et 2 * 3 * 4 \\*pas italique\\*"), "<p>snake_case_name et 2 * 3 * 4 *pas italique*</p>");
   assert.equal(html("<img src=x onerror=alert(1)> **gras non fermé"), "<p>&lt;img src=x onerror=alert(1)&gt; **gras non fermé</p>");
+});
+
+test("the exports list the brins after the messages, in the thread's order", () => {
+  const { exportMarkdown } = modules["export/markdown-exporter"];
+  const { exportHtml } = modules["export/html-exporter"];
+  const brin = (id, messageId, exact, createdAt, extra = {}) => ({ id, messageId, quote: { exact, prefix: "", suffix: "" }, markdown: exact, createdAt, updatedAt: createdAt, ...extra });
+  const archive = archiveOf("claude:host", [
+    message("u1", "user", "Quelle offre <choisir> ?"),
+    message("a1", "assistant", "L’offre gratuite limite à 100 Go par mois. L’offre Pro à 1 To.")
+  ], { brins: [
+    brin("b1", "a1", "1 To", "2026-12-18T11:00:00.000Z", { labels: ["idée"] }),
+    brin("b2", "a1", "100 Go par mois", "2026-12-18T12:00:00.000Z", { labels: ["contrainte", "à revoir"], note: "Assez pour <nous>" }),
+    brin("b3", "u1", "<choisir>", "2026-12-18T13:00:00.000Z"),
+    brin("b4", "a1", "1 Po par jour", "2026-12-18T14:00:00.000Z"),
+    { ...brin("b5", "a1", "L’offre Pro", "2026-12-18T15:00:00.000Z"), deleted: true }
+  ] });
+  const markdown = exportMarkdown(archive);
+  const section = markdown.slice(markdown.indexOf("## Brins"));
+  assert.ok(markdown.indexOf("## Brins") > markdown.lastIndexOf("### "), "after the messages");
+  assert.equal(section,
+    "## Brins\n\n> <choisir>\n\n— Message 1 · retenu le 2026-12-18\n\n" +
+    "> 100 Go par mois\n\n**Note :** Assez pour <nous>\n\n— Message 2 · #contrainte #à revoir · retenu le 2026-12-18\n\n" +
+    "> 1 To\n\n— Message 2 · #idée · retenu le 2026-12-18\n\n" +
+    "> 1 Po par jour\n\n— retenu le 2026-12-18 · le passage a changé depuis\n\n");
+  assert.equal(exportMarkdown(archiveOf("claude:plain", [message("u1", "user", "Bonjour")])).includes("## Brins"), false);
+
+  const html = exportHtml(archive);
+  const doc = new JSDOM(html).window.document;
+  const items = [...doc.querySelectorAll(".brins-export li")];
+  assert.equal(doc.querySelector(".brins-export summary").textContent, "Brins (4)");
+  assert.deepEqual(items.map(item => item.querySelector("blockquote").textContent), ["<choisir>", "100 Go par mois", "1 To", "1 Po par jour"], "escaped, in order");
+  assert.equal(items[1].querySelector(".brin-note").textContent, "Assez pour <nous>");
+  assert.equal(items[1].querySelector(".brin-meta a").getAttribute("href"), "#a1");
+  assert.deepEqual([...items[1].querySelectorAll(".brin-label")].map(label => label.textContent), ["contrainte", "à revoir"]);
+  assert.match(items[3].querySelector(".brin-meta").textContent, /le passage a changé depuis/);
+  assert.equal(items[3].querySelector("a"), null);
+  assert.ok(html.indexOf('<details class="brins-export"') > html.indexOf('id="a1"'), "after the messages");
 });

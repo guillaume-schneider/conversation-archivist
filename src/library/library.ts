@@ -2579,6 +2579,8 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     }));
     // The archive's own page, isolated in a shadow root so its styles stay inside it.
     const parsed = new DOMParser().parseFromString(page, "text/html");
+    // The exported page lists its brins at the end: here they are marked in the thread instead.
+    parsed.querySelector(".brins-export")?.remove();
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
     activateReader(root);
     showBrins(root, archive);

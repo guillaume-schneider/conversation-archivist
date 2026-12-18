@@ -1,4 +1,5 @@
 import type { ConversationArchive, ArchivedMessage } from "../shared/schema";
+import { brinsMarkdown } from "./brins-export";
 
 /** The tags of a library archive, as a line of the header. */
 function tagLine(archive: ConversationArchive): string[] {
@@ -17,7 +18,8 @@ export function exportMarkdown(archive: ConversationArchive): string {
     "",
     "## Messages",
     "",
-    ...archive.messages.flatMap(renderMessage)
+    ...archive.messages.flatMap(renderMessage),
+    ...brinsMarkdown(archive)
   ];
   if (archive.sources.length > 0) {
     lines.push("## Sources", "");

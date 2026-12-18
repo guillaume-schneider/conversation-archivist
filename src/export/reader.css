@@ -158,6 +158,11 @@ blockquote { border-left: 3px solid var(--accent-line); margin-left: 0; padding-
 article img { max-width: 100%; max-height: 460px; object-fit: contain; border-radius: 10px; cursor: zoom-in; }
 summary { cursor: pointer; font-weight: 600; }
 details { border-top: 1px solid var(--border); padding: 18px 0; }
+.brins-export ol { display: grid; gap: 14px; margin: 12px 0 0; padding-left: 22px; }
+.brins-export blockquote { margin: 0; }
+.brins-export p { margin: 6px 0 0; }
+.brins-export .brin-meta { color: var(--text-muted); font-size: .9em; }
+.brins-export .brin-label { padding: 0 6px; border: 1px solid var(--border); border-radius: 9px; }
 dialog { background: #10251e; color: white; border: none; padding: 10px; border-radius: 12px; }
 dialog::backdrop { background: #081912da; }
 dialog button { display: block; margin: 0 0 8px auto; }

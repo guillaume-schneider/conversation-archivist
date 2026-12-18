@@ -1,6 +1,7 @@
 ﻿import { providerIcon } from "../shared/provider-icons";
 import type { ConversationArchive } from "../shared/schema";
 import { escapeHtml } from "../shared/utils";
+import { brinsHtml } from "./brins-export";
 import { activateReader } from "./reader";
 import styles from "./reader.css?raw";
 
@@ -81,6 +82,7 @@ export function exportHtml(archive: ConversationArchive): string {
 
   </div>
   ${messages}
+  ${brinsHtml(archive)}
   ${sources ? `<details><summary>Sources (${archive.sources.length})</summary><ol>${sources}</ol></details>` : ""}
   <dialog aria-label="Image agrandie"><button>Fermer ×</button></dialog>
 </div>

@@ -136,6 +136,7 @@ test("the « Brins » view lists the brins shown, by label and search, and opens
   const host = doc.getElementById("reader-content");
   await until(() => host.shadowRoot?.querySelector('mark.brin[data-brin="b1"].flash'), "passage shown");
   assert.equal(new URL(page.location.href).searchParams.get("brin"), "b1");
+  assert.equal(host.shadowRoot.querySelector(".brins-export"), null, "the export's list of brins is not in the reader");
   assert.equal(host.shadowRoot.querySelector(".brin-arrival").textContent, "Votre brin · Assez pour nous", "a label says which passage");
 
   // A brin whose passage changed opens its message's list, with its copy.
