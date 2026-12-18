@@ -1643,12 +1643,76 @@ async function openModels(): Promise<void> {
   menu.replaceChildren(
     ...(power && models.length ? [modelNote("Modèle", "group-title")] : []),
     ...models.map(model => choiceButton(model, model.label === current, () => void chooseModel(session, model.label))),
-    ...(power ? [modelNote("Puissance", "group-title"),
-      ...power.levels.map((level, index) => choiceButton(level, level.label === power.current, () => void choosePower(session, level.label, index), "power"))] : []),
     ...seen,
-    diagnoseEntry()
+    diagnoseEntry(),
+    // Last, held at the bottom by the chip while a long list of models scrolls above it.
+    ...(power ? [powerSlider(session, power)] : [])
   );
-  menu.querySelector<HTMLElement>('[aria-checked="true"], button')?.focus();
+  menu.querySelector<HTMLElement>('[aria-checked="true"], input, button')?.focus();
+}
+
+/**
+ * How hard the model thinks, as a slider: the level's name above, every level named under its
+ * notch (each one a button), its description below. Set on the site once let go, the menu
+ * staying open meanwhile.
+ */
+function powerSlider(session: RelaySession, power: NonNullable<RelayChoices["power"]>): HTMLElement {
+  const { levels } = power;
+  const box = document.createElement("div");
+  box.className = "power";
+  box.style.setProperty("--steps", String(levels.length));
+  const head = document.createElement("div");
+  head.className = "power-head";
+  const name = modelNote("", "power-name");
+  head.append(modelNote("Puissance", "power-title"), name);
+  const range = document.createElement("input");
+  range.type = "range";
+  range.min = "0";
+  range.max = String(Math.max(0, levels.length - 1));
+  range.step = "1";
+  range.setAttribute("aria-label", "Puissance");
+  const notches = document.createElement("div");
+  notches.className = "power-levels";
+  const detail = modelNote("", "power-detail");
+  const show = (index: number): void => {
+    const level = levels[index];
+    if (!level) return;
+    range.value = String(index);
+    range.setAttribute("aria-valuetext", level.label);
+    range.style.setProperty("--fill", (levels.length > 1 ? (index / (levels.length - 1)) * 100 : 100) + "%");
+    name.textContent = level.label;
+    detail.textContent = level.detail ?? "";
+    notches.querySelectorAll("button").forEach((notch, at) => {
+      notch.classList.toggle("reached", at <= index);
+      notch.setAttribute("aria-pressed", String(at === index));
+    });
+  };
+  const current = (): number => Math.max(0, levels.findIndex(level => level.label === modelCache?.power?.current));
+  const commit = async (index: number): Promise<void> => {
+    const level = levels[index];
+    if (!level || level.label === modelCache?.power?.current) return;
+    box.classList.add("busy");
+    range.disabled = true;
+    await choosePower(session, level.label, index, { keepOpen: true });
+    range.disabled = false;
+    box.classList.remove("busy");
+    show(current());
+  };
+  notches.append(...levels.map((level, index) => {
+    const notch = document.createElement("button");
+    notch.type = "button";
+    notch.dataset.kind = "power";
+    notch.tabIndex = -1; // the slider takes the keyboard
+    notch.append(modelNote(level.label, "model-name"));
+    if (level.detail) notch.title = level.detail;
+    notch.addEventListener("click", () => { show(index); void commit(index); });
+    return notch;
+  }));
+  range.addEventListener("input", () => show(Number(range.value)));
+  range.addEventListener("change", () => void commit(Number(range.value)));
+  box.append(head, range, notches, detail);
+  show(current());
+  return box;
 }
 
 /** The model menu's last entry: what to do when the site no longer shows what it used to. */
@@ -1700,8 +1764,8 @@ async function chooseModel(session: RelaySession, label: string): Promise<void> 
   relayText.focus();
 }
 
-async function choosePower(session: RelaySession, label: string, index: number): Promise<void> {
-  closeModels();
+async function choosePower(session: RelaySession, label: string, index: number, { keepOpen = false } = {}): Promise<void> {
+  if (!keepOpen) closeModels();
   if (modelCache?.session === session && modelCache.power?.current === label) return;
   showRelayState("Changement de puissance sur le site…", { busy: true });
   try {
@@ -1713,12 +1777,13 @@ async function choosePower(session: RelaySession, label: string, index: number):
   } catch (error) {
     if (relay === session) showRelayState("Échec : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
   }
-  relayText.focus();
+  if (!keepOpen) relayText.focus();
 }
 
 byId("relay-model").addEventListener("click", () => void openModels());
 byId("relay-models").addEventListener("keydown", event => {
-  const items = [...modelMenu().querySelectorAll<HTMLElement>("button")];
+  // The entries and the slider, in order; the slider's own arrows (left, right) move it.
+  const items = [...modelMenu().querySelectorAll<HTMLElement>("button:not([data-kind='power']), input")];
   const at = items.indexOf(readerRoot().activeElement as HTMLElement);
   if (event.key === "Escape") {
     event.preventDefault();

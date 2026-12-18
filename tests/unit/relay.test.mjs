@@ -558,13 +558,19 @@ for (const site of Object.keys(sites)) test("« Répondre » sends a message int
   assert.equal(windows.length, 1, "the window opened to read them");
   assert.deepEqual(names("model"), models, "models only: no header, plan links, offers, submenus or power levels");
   assert.deepEqual(names("power"), levels, "the power levels, each by its name");
-  assert.deepEqual([...modelMenu.querySelectorAll(".group-title")].map(title => title.textContent), ["Modèle", "Puissance"]);
+  assert.deepEqual([...modelMenu.querySelectorAll(".group-title, .power-title")].map(title => title.textContent), ["Modèle", "Puissance"]);
   if (sites[site].details) {
     assert.deepEqual(entries("model").map(item => item.querySelector(".model-detail")?.textContent ?? ""), sites[site].details);
   }
-  assert.deepEqual(modelMenu.querySelectorAll('[aria-checked="true"] .model-name').length, 2);
+  assert.deepEqual(modelMenu.querySelectorAll('[aria-checked="true"] .model-name').length, 1);
   assert.equal(modelMenu.querySelector('[data-kind="model"][aria-checked="true"] .model-name').textContent, models[0]);
-  assert.equal(modelMenu.querySelector('[data-kind="power"][aria-checked="true"] .model-name').textContent, levels[start]);
+  // The power as a slider: on the site's level, named above, every level under its notch.
+  const slider = modelMenu.querySelector(".power input[type='range']");
+  assert.equal(slider.max, String(levels.length - 1));
+  assert.equal(slider.value, String(start));
+  assert.equal(slider.getAttribute("aria-valuetext"), levels[start]);
+  assert.equal(modelMenu.querySelector(".power-name").textContent, levels[start]);
+  assert.equal(modelMenu.querySelector('.power-levels [aria-pressed="true"]').textContent, levels[start]);
   assert.equal(chip.textContent, models[0] + " · " + levels[start] + " ▾");
   const siteWindow = tabs.get(windows[0].tab).window;
   assert.equal(siteWindow.document.querySelector("[role='menu']"), null, "the site's menu closed again");
@@ -575,11 +581,21 @@ for (const site of Object.keys(sites)) test("« Répondre » sends a message int
   assert.equal(siteWindow.model(), models[1], "chosen in the site's own menu");
   assert.equal(chip.textContent, models[1] + " · " + levels[start] + " ▾");
   chip.click();
-  entries("power").at(-1).click();
+  // Slid to the end: named as it moves, set on the site once let go, the menu staying open.
+  const moved = modelMenu.querySelector(".power input[type='range']");
+  moved.value = String(levels.length - 1);
+  moved.dispatchEvent(new page.Event("input", { bubbles: true }));
+  assert.equal(modelMenu.querySelector(".power-name").textContent, levels.at(-1), "named as it moves");
+  assert.equal(siteWindow.power(), levels[start], "not set before it is let go");
+  moved.dispatchEvent(new page.Event("change", { bubbles: true }));
   await until(() => /^Puissance : /.test(status()), () => "power chosen: " + status());
   assert.equal(siteWindow.power(), levels.at(-1), "set on the site");
   assert.equal(siteWindow.document.querySelector("[role='menu']"), null, "and its menu closed");
+  assert.equal(modelMenu.hidden, false, "the extension's menu stays open");
+  assert.equal(moved.disabled, false);
   assert.equal(chip.textContent, models[1] + " · " + levels.at(-1) + " ▾");
+  modelMenu.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(modelMenu.hidden, true);
 
   // « Diagnostiquer le site… »: what the extension finds there, into a file, without the conversation's words.
   chip.click();
