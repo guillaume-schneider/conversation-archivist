@@ -1,0 +1,32 @@
+/* Theme tokens: one value per role, light and dark (OKLCH). Defined once in src/shared/tokens.css;
+   reader.css carries a copy so that exported pages stand alone (a test keeps them equal). */
+:root, :host {
+  --bg: light-dark(oklch(0.982 0.007 95), oklch(0.175 0.008 155));
+  --surface: light-dark(oklch(1 0 0), oklch(0.235 0.011 155));
+  --sunken: light-dark(oklch(0.962 0.008 95), oklch(0.2 0.009 155));
+  --hover: light-dark(oklch(0.945 0.014 155), oklch(0.265 0.014 155));
+  --selected: light-dark(oklch(0.925 0.028 165), oklch(0.3 0.032 165));
+  --border: light-dark(oklch(0.9 0.01 155), oklch(0.315 0.012 155));
+  --border-strong: light-dark(oklch(0.81 0.016 155), oklch(0.4 0.015 155));
+  --text-faint: light-dark(oklch(0.62 0.018 155), oklch(0.6 0.015 155));
+  --text-muted: light-dark(oklch(0.5 0.022 155), oklch(0.76 0.014 155));
+  --text: light-dark(oklch(0.3 0.03 155), oklch(0.925 0.01 155));
+  --text-strong: light-dark(oklch(0.25 0.035 155), oklch(0.965 0.008 155));
+  --accent: light-dark(oklch(0.45 0.085 165), oklch(0.8 0.09 165));
+  --accent-line: light-dark(oklch(0.56 0.08 165), oklch(0.64 0.09 165));
+  --accent-solid: light-dark(oklch(0.45 0.085 165), oklch(0.52 0.095 165));
+  --accent-solid-hover: light-dark(oklch(0.39 0.075 165), oklch(0.58 0.095 165));
+  --accent-wash: light-dark(oklch(0.935 0.03 165), oklch(0.29 0.04 165));
+  --focus: light-dark(oklch(0.56 0.15 50), oklch(0.76 0.13 55));
+  --danger: light-dark(oklch(0.48 0.14 28), oklch(0.76 0.12 28));
+  --danger-line: light-dark(oklch(0.84 0.05 28), oklch(0.42 0.08 28));
+  --danger-wash: light-dark(oklch(0.96 0.02 28), oklch(0.27 0.04 28));
+  --warning: light-dark(oklch(0.5 0.1 65), oklch(0.82 0.11 75));
+  --warning-line: light-dark(oklch(0.62 0.12 65), oklch(0.7 0.12 70));
+  --warning-wash: light-dark(oklch(0.96 0.03 80), oklch(0.28 0.04 75));
+  --info: light-dark(oklch(0.45 0.09 245), oklch(0.82 0.07 245));
+  --info-line: light-dark(oklch(0.56 0.1 245), oklch(0.68 0.09 245));
+  --info-wash: light-dark(oklch(0.95 0.02 245), oklch(0.28 0.04 245));
+  --highlight: light-dark(oklch(0.9 0.1 95), oklch(0.45 0.08 95));
+  --brand: light-dark(oklch(0.33 0.05 165), oklch(0.28 0.04 165));
+}

@@ -47,7 +47,8 @@ function occurrences(folded: string, term: string): number[] {
 
 export function searchArchive(archive: StoredArchive, terms: string[]): ArchiveMatch | undefined {
   if (!terms.length) return undefined;
-  const title = fold(archive.conversation.title).folded;
+  // Tags count as part of the title: « yaml » or « #yaml » finds an archive tagged yaml.
+  const title = fold([archive.conversation.title, ...(archive.tags ?? []).map(tag => "#" + tag)].join(" ")).folded;
   const seen = new Set<string>();
   const messages = archive.messages.map(message => {
     const { folded, source } = fold(message.text);

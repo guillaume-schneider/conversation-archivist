@@ -1,10 +1,11 @@
 import "./library.css";
-import { archiveBaseName } from "../export/filename";
+import { archiveBaseName, safeFilename } from "../export/filename";
 import { activateReader } from "../export/reader";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
+import { estimateTokens, exportForAi } from "../export/ai-exporter";
 import { offlineHtml, type Asset } from "../export/offline-assets";
-import { exportZip } from "../export/zip-exporter";
+import { exportZip, textEntry, writeStoredZip, zipEntries, type ZipEntry } from "../export/zip-exporter";
 import { formatBytes, formatDate, plural } from "../shared/format";
 import { providerIcon } from "../shared/provider-icons";
 import type { ArchiveSummary, StoredArchive } from "../shared/schema";
@@ -16,11 +17,17 @@ import {
 } from "./folder";
 import { syncBackup } from "./backup";
 import { centralFailure } from "./central";
+import {
+  colorLabels, createFolder, deleteFolder, editFolder, folderColors, folderOf, listFolders, moveArchive, serializeFolders,
+  type ArchiveFolder, type FolderColor
+} from "./folders";
 import { checkText, RefreshSession, refreshText } from "./refresh";
+import { RelaySession, relayProviders, type RelayProgress } from "./relay";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
 import { listArchives, readArchive, readFiles, renameArchive, type StoredFile } from "./store";
+import { cleanTag, deleteTag, hasTag, MAX_TAGS, renameTag, sameTag, setTags, tagCounts } from "./tags";
 
-type Format = "zip" | "markdown" | "html" | "json";
+type Format = "zip" | "markdown" | "ai" | "ai-copy" | "html" | "json";
 
 const providers = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
 const list = byId("archives");
@@ -48,9 +55,16 @@ function confirmation(text: string): void {
 }
 const reader = byId("reader");
 let readerUrls: string[] = [];
+/* « Répondre » in the reader: see sendRelay. */
+let relay: RelaySession | undefined;
+const relayForm = byId("relay") as HTMLFormElement;
+const relayText = byId("relay-text") as HTMLTextAreaElement;
+const relayStatus = byId("relay-status");
 
+/** The list's address (its folder), to come back to from the reader. */
+let listAddress = "";
 byId("back").addEventListener("click", () => {
-  history.pushState(null, "", location.pathname);
+  history.pushState(null, "", location.pathname + listAddress);
   void route();
 });
 addEventListener("popstate", () => void route());
@@ -213,7 +227,7 @@ async function renderBackup(): Promise<void> {
 
   const shown = (state.state === "ready" || central) && pendingCount ? "pending" : state.state;
   section.dataset.state = shown;
-  byId("backup-title").firstChild!.textContent = central ? "Base centrale " : "Dossier de sauvegarde ";
+  byId("backup-title").firstChild!.textContent = central ? "Base centrale " : "Sauvegarde ";
   byId("backup-state").textContent = stateLabels[shown];
   byId("backup-status").textContent = backupStatus(state);
   renderCentralSetup(central);
@@ -260,26 +274,47 @@ async function route(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const key = params.get("key");
   if (key) await openReader(key, params.get("q") ?? "", params.get("m") ?? "");
+  else if (params.has("new")) await openComposer(params.get("new") as ArchiveSummary["provider"], params.get("folder") ?? "", params.get("tag") ?? "");
   else {
+    endRelay();
     closeReader();
     await renderList();
   }
 }
 
 async function renderList(): Promise<void> {
-  let archives: ArchiveSummary[];
+  let all: ArchiveSummary[];
   try {
-    archives = await listArchives();
+    [all, folders] = await Promise.all([listArchives(), listFolders()]);
   } catch (error) {
     status.textContent = "Archives illisibles : " + (error instanceof Error ? error.message : String(error));
     return;
   }
-  const total = archives.reduce((sum, item) => sum + item.sizeBytes, 0);
-  byId("total").textContent = archives.length
-    ? plural(archives.length, "conversation") + " · " + formatBytes(total)
+  listAddress = location.search;
+  const total = all.reduce((sum, item) => sum + item.sizeBytes, 0);
+  byId("total").textContent = all.length
+    ? plural(all.length, "conversation") + " · " + formatBytes(total)
     : "";
-  byId("empty").hidden = archives.length > 0;
+  byId("empty").hidden = all.length > 0;
+  allArchives = all;
+  renderFolders(all);
+  renderTags();
+  const archives = all.filter(inScope);
+  const shown = shownFolder();
+  const folder = folders.find(item => item.id === shown);
+  const tag = shownTag();
+  const placeholder = tag ? "Rechercher dans les archives #" + tag
+    : folder ? "Rechercher dans « " + folder.name + " »" : shown === "none" ? "Rechercher dans les archives sans dossier" : "Rechercher dans toutes les archives";
+  search.placeholder = placeholder;
+  search.setAttribute("aria-label", placeholder);
   search.parentElement!.hidden = archives.length === 0;
+  const folderEmpty = byId("folder-empty");
+  folderEmpty.hidden = !all.length || archives.length > 0;
+  folderEmpty.textContent = tag
+    ? "Aucune archive " + (folder ? "de « " + folder.name + " » " : shown === "none" ? "sans dossier " : "") + "n’a le tag #" + tag + "."
+    : folder
+    ? "Aucune archive dans « " + folder.name + " ». Glissez-en une sur le dossier, ou utilisez « Ranger »."
+    : "Toutes les archives sont rangées dans un dossier.";
   const terms = searchTerms(search.value);
   if (!terms.length) {
     byId("search-count").textContent = "";
@@ -357,8 +392,21 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   const find = <T extends Element>(selector: string) => item.querySelector(selector) as T;
   find(".provider").innerHTML = providerIcon(summary.provider);
   find(".provider").append(providers[summary.provider]);
+  const folder = folderOf(summary, folders);
+  showChip(find(".folder-chip"), shownFolder() === folder?.id ? undefined : folder);
+  if (folder) item.dataset.color = folder.color;
+  const move = find<HTMLButtonElement>(".move");
+  move.addEventListener("click", () => openMoveMenu(move, summary, () => void renderList()));
+  item.draggable = true;
+  item.addEventListener("dragstart", event => {
+    event.dataTransfer?.setData(DRAG_TYPE, summary.key);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+    item.classList.add("dragging");
+  });
+  item.addEventListener("dragend", () => item.classList.remove("dragging"));
   find(".provider").setAttribute("data-provider", summary.provider);
   find(".title").textContent = summary.title;
+  tagEditor(find(".tags"), summary, item);
   const resources = [
     plural(summary.messageCount, "message"),
     summary.imageCount ? plural(summary.imageCount, "image") : "",
@@ -379,8 +427,7 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   find(".title").addEventListener("click", open);
   find(".rename").addEventListener("click", () => renameInPlace(find(".title"), find(".rename"), summary.key, summary.title, () => void renderList()));
   find(".open").addEventListener("click", open);
-  const download = find<HTMLButtonElement>(".download");
-  download.addEventListener("click", () => void runExport(summary.key, find<HTMLSelectElement>("select").value as Format, download));
+  wireExporter(find(".export"), summary.key);
   find(".delete").addEventListener("click", () => void remove(summary));
   item.dataset.key = summary.key;
   find(".refresh").addEventListener("click", () => void runSession("update", [summary]));
@@ -432,6 +479,570 @@ function renameInPlace(title: HTMLElement, button: HTMLElement, key: string, cur
   field.addEventListener("blur", () => void finish(true));
 }
 
+/* Folders: the sidebar, the editor, the « Ranger » menu, drag and drop. See folders.ts. */
+let folders: ArchiveFolder[] = [];
+const DRAG_TYPE = "application/x-archivist-key";
+
+/** The folder shown: a folder id, "none" for the archives in no folder, "" for all of them. */
+function shownFolder(): string {
+  const value = new URLSearchParams(location.search).get("folder") ?? "";
+  return value === "none" || folders.some(folder => folder.id === value) ? value : "";
+}
+
+function inScope(summary: ArchiveSummary): boolean {
+  const tag = shownTag();
+  if (tag && !hasTag(summary, tag)) return false;
+  const shown = shownFolder();
+  if (!shown) return true;
+  const folder = folderOf(summary, folders);
+  return shown === "none" ? !folder : folder?.id === shown;
+}
+
+function showFolder(scope: string): void {
+  showList(scope, shownTag());
+}
+
+/** Lists the archives of a folder scope (see shownFolder) carrying a tag ("" for any). */
+function showList(scope: string, tag: string, replace = false): void {
+  const params = new URLSearchParams();
+  if (scope) params.set("folder", scope);
+  if (tag) params.set("tag", tag);
+  const address = params.size ? "?" + params.toString() : location.pathname;
+  if (replace) history.replaceState(null, "", address);
+  else history.pushState(null, "", address);
+  void route();
+}
+
+function showChip(chip: HTMLElement, folder: ArchiveFolder | undefined): void {
+  chip.hidden = !folder;
+  if (!folder) return;
+  chip.dataset.color = folder.color;
+  chip.querySelector(".name")!.textContent = folder.name;
+}
+
+function renderFolders(archives: ArchiveSummary[]): void {
+  const counts = new Map<string, number>();
+  let unfiled = 0;
+  for (const summary of archives) {
+    const folder = folderOf(summary, folders);
+    if (folder) counts.set(folder.id, (counts.get(folder.id) ?? 0) + 1);
+    else unfiled++;
+  }
+  const shown = shownFolder();
+  const entry = (scope: string, label: string, count: number, folder?: ArchiveFolder) => {
+    const item = document.createElement("li");
+    item.className = "folder-item" + (scope === "" ? " all" : scope === "none" ? " none" : "");
+    if (folder) item.dataset.color = folder.color;
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "folder-link";
+    link.dataset.folder = scope;
+    if (scope === shown) link.setAttribute("aria-current", "true");
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = label;
+    const number = document.createElement("span");
+    number.className = "count";
+    number.textContent = String(count);
+    link.append(dot, name, number);
+    link.addEventListener("click", () => showFolder(scope));
+    if (scope) dropTarget(link, scope === "none" ? undefined : scope);
+    item.append(link);
+    if (folder) {
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "folder-more";
+      edit.textContent = "⋯";
+      edit.title = "Renommer, changer la couleur ou supprimer";
+      edit.setAttribute("aria-label", "Modifier le dossier « " + folder.name + " »");
+      edit.addEventListener("click", () => openEditor(folder));
+      item.append(edit);
+    }
+    return item;
+  };
+  byId("folder-list").replaceChildren(
+    entry("", "Toutes les archives", archives.length),
+    entry("none", "Sans dossier", unfiled),
+    ...folders.map(folder => entry(folder.id, folder.name, counts.get(folder.id) ?? 0, folder))
+  );
+  const folder = folders.find(item => item.id === shown);
+  const head = byId("folder-head");
+  head.hidden = !shown;
+  head.dataset.color = folder?.color ?? "";
+  byId("folder-title").textContent = folder ? folder.name : "Sans dossier";
+  byId("folder-edit").hidden = byId("folder-export").hidden = !folder;
+}
+
+function dropTarget(element: HTMLElement, folderId: string | undefined): void {
+  element.addEventListener("dragover", event => {
+    if (!event.dataTransfer?.types.includes(DRAG_TYPE)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    element.classList.add("drop-target");
+  });
+  element.addEventListener("dragleave", () => element.classList.remove("drop-target"));
+  element.addEventListener("drop", event => {
+    element.classList.remove("drop-target");
+    const key = event.dataTransfer?.getData(DRAG_TYPE);
+    if (!key) return;
+    event.preventDefault();
+    void fileArchive(key, folderId).then(() => renderList());
+  });
+}
+
+/** Files an archive, says so, and sends the change on to the backup. */
+async function fileArchive(key: string, folderId: string | undefined): Promise<ArchiveSummary | undefined> {
+  try {
+    const summary = await moveArchive(key, folderId);
+    if (!summary) throw new Error("Cette archive n’existe plus.");
+    const folder = folderOf(summary, folders);
+    confirmation(folder ? "« " + summary.title + " » rangée dans « " + folder.name + " »." : "« " + summary.title + " » n’est plus dans un dossier.");
+    void backgroundSync();
+    return summary;
+  } catch (error) {
+    status.textContent = "Rangement impossible : " + (error instanceof Error ? error.message : String(error));
+    return undefined;
+  }
+}
+
+/* Tags: on each archive (row and reader), and listed in the sidebar to filter by. See tags.ts. */
+let allArchives: ArchiveSummary[] = [];
+
+/** The tag the list is filtered by, "" for none. */
+function shownTag(): string {
+  return cleanTag(new URLSearchParams(location.search).get("tag") ?? "");
+}
+
+function showTag(tag: string): void {
+  showList(shownFolder(), tag);
+}
+
+function knownTags(): string[] {
+  return tagCounts(allArchives).map(tag => tag.name);
+}
+
+/** The sidebar's tags with their counts, and the names offered while typing a tag. */
+function renderTags(): void {
+  const tags = tagCounts(allArchives);
+  const shown = shownTag();
+  byId("tag-section").hidden = tags.length === 0;
+  byId("tag-list").replaceChildren(...tags.map(({ name, count }) => {
+    const item = document.createElement("li");
+    item.className = "tag-item";
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "tag-link";
+    if (sameTag(name, shown)) link.setAttribute("aria-current", "true");
+    const label = document.createElement("span");
+    label.className = "name";
+    label.textContent = "#" + name;
+    const number = document.createElement("span");
+    number.className = "count";
+    number.textContent = String(count);
+    link.append(label, number);
+    link.addEventListener("click", () => showTag(sameTag(name, shown) ? "" : name));
+    const rename = document.createElement("button");
+    rename.type = "button";
+    rename.className = "tag-rename";
+    rename.innerHTML = pencil;
+    rename.title = "Renommer ce tag sur toutes les archives";
+    rename.setAttribute("aria-label", "Renommer le tag #" + name);
+    rename.addEventListener("click", () => renameTagInPlace(item, link, name));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "tag-delete";
+    remove.textContent = "×";
+    remove.title = "Retirer ce tag de toutes les archives";
+    remove.setAttribute("aria-label", "Supprimer le tag #" + name);
+    remove.addEventListener("click", () => void removeTag(name, count));
+    item.append(link, rename, remove);
+    return item;
+  }));
+  const options = tags.map(({ name }) => {
+    const option = document.createElement("option");
+    option.value = name;
+    return option;
+  });
+  byId("known-tags").replaceChildren(...options);
+  const filter = byId("tag-filter");
+  filter.hidden = !shown;
+  filter.querySelector(".tag-filter-name")!.textContent = "#" + shown;
+}
+
+function renameTagInPlace(item: HTMLElement, link: HTMLElement, name: string): void {
+  const field = document.createElement("input");
+  field.className = "tag-field";
+  field.value = name;
+  field.maxLength = 40;
+  field.setAttribute("aria-label", "Nouveau nom du tag #" + name);
+  item.classList.add("editing");
+  link.hidden = true;
+  link.after(field);
+  field.focus();
+  field.select();
+  let settled = false;
+  const finish = async (save: boolean) => {
+    if (settled) return;
+    settled = true;
+    const to = cleanTag(field.value);
+    field.remove();
+    item.classList.remove("editing");
+    link.hidden = false;
+    if (!save || to === name) return;
+    try {
+      const changed = await renameTag(name, to);
+      confirmation("Tag #" + name + " renommé #" + to + " sur " + plural(changed, "archive") + ".");
+      if (sameTag(shownTag(), name)) showList(shownFolder(), to, true);
+      else await renderList();
+      void backgroundSync();
+    } catch (error) {
+      status.textContent = "Renommage impossible : " + (error instanceof Error ? error.message : String(error));
+    }
+  };
+  field.addEventListener("keydown", event => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    void finish(event.key === "Enter");
+  });
+  field.addEventListener("blur", () => void finish(true));
+}
+
+async function removeTag(name: string, count: number): Promise<void> {
+  if (!confirm("Retirer le tag #" + name + " de " + plural(count, "archive") + " ? Les archives restent.")) return;
+  try {
+    const changed = await deleteTag(name);
+    confirmation("Tag #" + name + " retiré de " + plural(changed, "archive") + ".");
+    if (sameTag(shownTag(), name)) showList(shownFolder(), "", true);
+    else await renderList();
+    void backgroundSync();
+  } catch (error) {
+    status.textContent = "Suppression impossible : " + (error instanceof Error ? error.message : String(error));
+  }
+}
+
+/**
+ * The tags of an archive in `box`: each one filters the list, × takes it off, « + Tag » opens a
+ * field where Enter or a comma adds what was typed. `row`, when given, stops being draggable
+ * while the field is open, so text can be selected in it.
+ */
+function tagEditor(box: HTMLElement, archive: { key: string; tags?: string[] }, row?: HTMLElement): void {
+  let tags = archive.tags ?? [];
+  const save = async (next: string[]): Promise<boolean> => {
+    try {
+      const summary = await setTags(archive.key, next, knownTags());
+      if (!summary) throw new Error("Cette archive n’existe plus.");
+      tags = summary.tags ?? [];
+      allArchives = allArchives.map(item => item.key === summary.key ? summary : item);
+      renderTags();
+      void backgroundSync();
+      return true;
+    } catch (error) {
+      status.textContent = "Tags impossibles à enregistrer : " + (error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  };
+  const draw = (typing = false) => {
+    box.replaceChildren(...tags.map(tag => {
+      const pill = document.createElement("span");
+      pill.className = "tag";
+      const name = document.createElement("button");
+      name.type = "button";
+      name.className = "tag-name";
+      name.textContent = "#" + tag;
+      name.title = "Voir les archives avec ce tag";
+      name.addEventListener("click", () => showTag(tag));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "tag-remove";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", "Retirer le tag #" + tag);
+      remove.addEventListener("click", () => void save(tags.filter(each => each !== tag)).then(() => draw()));
+      pill.append(name, remove);
+      return pill;
+    }));
+    if (tags.length >= MAX_TAGS) return;
+    if (typing) return type();
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "tag-add";
+    add.textContent = "+ Tag";
+    add.title = "Ajouter un tag à cette archive";
+    add.addEventListener("click", () => type());
+    box.append(add);
+  };
+  const type = () => {
+    box.querySelector(".tag-add")?.remove();
+    const field = document.createElement("input");
+    field.className = "tag-input";
+    field.maxLength = 40;
+    field.placeholder = "nouveau tag";
+    field.setAttribute("list", "known-tags");
+    field.setAttribute("aria-label", "Ajouter un tag");
+    box.append(field);
+    if (row) row.draggable = false;
+    field.focus();
+    let busy = false;
+    const close = () => {
+      if (row) row.draggable = true;
+      draw();
+    };
+    const add = async (keepTyping: boolean) => {
+      const tag = cleanTag(field.value);
+      if (busy) return;
+      if (!tag || hasTag({ tags }, tag)) {
+        if (keepTyping) field.value = "";
+        else close();
+        return;
+      }
+      busy = true;
+      const saved = await save([...tags, tag]);
+      if (row) row.draggable = !keepTyping;
+      draw(keepTyping && saved);
+    };
+    field.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === ",") {
+        event.preventDefault();
+        void add(true);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        busy = true;
+        close();
+      } else if (event.key === "Backspace" && !field.value && tags.length) {
+        event.preventDefault();
+        busy = true;
+        void save(tags.slice(0, -1)).then(() => draw(true));
+      }
+    });
+    field.addEventListener("input", () => {
+      if (!field.value.includes(",")) return;
+      field.value = field.value.replace(/,/g, "");
+      void add(true);
+    });
+    field.addEventListener("blur", () => {
+      if (!busy) void add(false);
+    });
+  };
+  draw();
+}
+
+/* The « Ranger » menu: one for the page, opened under the button that asked for it. */
+const moveMenu = byId("move-menu");
+let closeMoveMenu: (() => void) | undefined;
+
+function openMoveMenu(button: HTMLButtonElement, archive: { key: string; folderId?: string }, moved: (summary: ArchiveSummary) => void): void {
+  const reopen = closeMoveMenu && moveMenu.dataset.key === archive.key;
+  closeMoveMenu?.();
+  if (reopen) return;
+  const current = folderOf(archive, folders)?.id;
+  const choose = async (folderId: string | undefined) => {
+    closeMoveMenu?.();
+    const summary = await fileArchive(archive.key, folderId);
+    if (summary) moved(summary);
+  };
+  const item = (label: string, checked: boolean, act: () => void, color?: FolderColor) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.setAttribute("role", checked === undefined ? "menuitem" : "menuitemradio");
+    option.setAttribute("aria-checked", String(checked));
+    if (color) option.dataset.color = color;
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.setAttribute("aria-hidden", "true");
+    option.append(dot, label);
+    option.addEventListener("click", act);
+    return option;
+  };
+  const create = document.createElement("button");
+  create.type = "button";
+  create.className = "create";
+  create.setAttribute("role", "menuitem");
+  create.textContent = "+ Nouveau dossier…";
+  create.addEventListener("click", () => {
+    closeMoveMenu?.();
+    openEditor(undefined, folder => choose(folder.id));
+  });
+  moveMenu.replaceChildren(
+    item("Sans dossier", !current, () => void choose(undefined)),
+    ...folders.map(folder => item(folder.name, folder.id === current, () => void choose(folder.id), folder.color)),
+    create
+  );
+  moveMenu.dataset.key = archive.key;
+  moveMenu.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+  const box = button.getBoundingClientRect();
+  const width = moveMenu.offsetWidth || 220;
+  moveMenu.style.top = Math.round(box.bottom + 4) + "px";
+  moveMenu.style.left = Math.round(Math.max(8, Math.min(box.left, innerWidth - width - 8))) + "px";
+  const options = Array.from(moveMenu.querySelectorAll<HTMLButtonElement>("button"));
+  (options.find(option => option.getAttribute("aria-checked") === "true") ?? options[0])?.focus();
+
+  const outside = (event: Event) => {
+    if (!moveMenu.contains(event.target as Node) && event.target !== button) closeMoveMenu?.();
+  };
+  const keys = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      closeMoveMenu?.();
+      button.focus();
+      return;
+    }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const at = options.indexOf(document.activeElement as HTMLButtonElement);
+    options[(at + step + options.length) % options.length]?.focus();
+  };
+  const away = () => closeMoveMenu?.();
+  document.addEventListener("pointerdown", outside, true);
+  moveMenu.addEventListener("keydown", keys);
+  addEventListener("scroll", away, { capture: true, once: true });
+  addEventListener("resize", away, { once: true });
+  closeMoveMenu = () => {
+    moveMenu.hidden = true;
+    delete moveMenu.dataset.key;
+    button.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outside, true);
+    moveMenu.removeEventListener("keydown", keys);
+    removeEventListener("scroll", away, { capture: true });
+    removeEventListener("resize", away);
+    closeMoveMenu = undefined;
+  };
+}
+
+/* The folder editor: a name and a color, for a new folder or one to change. */
+const editor = byId("folder-editor") as HTMLDialogElement;
+const nameField = byId("folder-name") as HTMLInputElement;
+let editing: ArchiveFolder | undefined;
+let created: ((folder: ArchiveFolder) => void) | undefined;
+
+byId("swatches").replaceChildren(...folderColors.map(color => {
+  const label = document.createElement("label");
+  label.className = "swatch";
+  label.dataset.color = color;
+  label.title = colorLabels[color];
+  const input = document.createElement("input");
+  input.type = "radio";
+  input.name = "folder-color";
+  input.value = color;
+  input.setAttribute("aria-label", colorLabels[color]);
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  dot.setAttribute("aria-hidden", "true");
+  label.append(input, dot);
+  return label;
+}));
+
+// The color's name beside the swatches: colors alone are not enough to tell them apart.
+const swatchName = document.createElement("span");
+swatchName.id = "swatch-name";
+editor.querySelector(".swatches legend")!.append(swatchName);
+const showSwatchName = () => { swatchName.textContent = "· " + colorLabels[chosenColor()]; };
+byId("swatches").addEventListener("change", showSwatchName);
+
+function chosenColor(): FolderColor {
+  return (editor.querySelector<HTMLInputElement>('input[name="folder-color"]:checked')?.value ?? folderColors[0]) as FolderColor;
+}
+
+function openEditor(folder?: ArchiveFolder, then?: (folder: ArchiveFolder) => void): void {
+  editing = folder;
+  created = then;
+  byId("folder-editor-title").textContent = folder ? "Modifier le dossier" : "Nouveau dossier";
+  byId("folder-save").textContent = folder ? "Enregistrer" : "Créer";
+  byId("folder-delete").hidden = !folder;
+  byId("folder-error").textContent = "";
+  nameField.value = folder?.name ?? "";
+  // A new folder takes the first color no folder has yet.
+  const used = new Set(folders.map(item => item.color));
+  const color = folder?.color ?? folderColors.find(item => !used.has(item)) ?? folderColors[0];
+  editor.querySelector<HTMLInputElement>(`input[value="${color}"]`)!.checked = true;
+  showSwatchName();
+  editor.showModal();
+  nameField.focus();
+  nameField.select();
+}
+
+byId("new-folder").addEventListener("click", () => openEditor());
+byId("folder-edit").addEventListener("click", () => {
+  const folder = folders.find(item => item.id === shownFolder());
+  if (folder) openEditor(folder);
+});
+byId("folder-cancel").addEventListener("click", () => editor.close());
+byId("folder-form").addEventListener("submit", event => {
+  event.preventDefault();
+  void (async () => {
+    try {
+      const folder = editing
+        ? await editFolder(editing.id, { name: nameField.value, color: chosenColor() })
+        : await createFolder(nameField.value, chosenColor());
+      editor.close();
+      folders = await listFolders();
+      confirmation(editing ? "Dossier « " + folder.name + " » modifié." : "Dossier « " + folder.name + " » créé.");
+      if (created) await created(folder);
+      void backgroundSync();
+      await renderList();
+    } catch (error) {
+      byId("folder-error").textContent = error instanceof Error ? error.message : String(error);
+    }
+  })();
+});
+byId("folder-delete").addEventListener("click", () => {
+  const folder = editing;
+  if (!folder) return;
+  void listArchives().then(async archives => {
+    const count = archives.filter(item => folderOf(item, folders)?.id === folder.id).length;
+    const question = "Supprimer le dossier « " + folder.name + " » ?\n\n" +
+      (count ? (count > 1 ? "Ses " + count + " archives restent, dans" : "Son archive reste, dans") + " « Sans dossier »." : "Il est vide.");
+    if (!confirm(question)) return;
+    await deleteFolder(folder.id);
+    editor.close();
+    confirmation("Dossier « " + folder.name + " » supprimé.");
+    void backgroundSync();
+    if (shownFolder() === folder.id) showFolder("");
+    else await renderList();
+  });
+});
+
+byId("tag-clear").addEventListener("click", () => showTag(""));
+byId("folder-export").addEventListener("click", () => {
+  const folder = folders.find(item => item.id === shownFolder());
+  if (folder) void exportFolder(folder, byId("folder-export") as HTMLButtonElement);
+});
+
+/** Every archive of the folder in one ZIP, with folders.json: « Importer une archive » files them back. */
+async function exportFolder(folder: ArchiveFolder, button: HTMLButtonElement): Promise<void> {
+  const archives = (await listArchives()).filter(item => folderOf(item, folders)?.id === folder.id);
+  if (!archives.length) {
+    status.textContent = "Le dossier « " + folder.name + " » est vide.";
+    return;
+  }
+  const label = button.textContent;
+  button.disabled = true;
+  try {
+    const root = safeFilename(folder.name, "dossier");
+    const entries: ZipEntry[] = [];
+    const used = new Set<string>();
+    for (const [index, summary] of archives.entries()) {
+      button.textContent = "Préparation… " + (index + 1) + "/" + archives.length;
+      const { archive, files } = await load(summary.key);
+      const base = archiveBaseName(new Date(archive.updatedAt), archive.provider, archive.conversation.title);
+      let name = base;
+      for (let n = 2; used.has(name); n++) name = base + "-" + n;
+      used.add(name);
+      entries.push(...await zipEntries(archive, root + "/" + name, true, assets(archive, files)));
+    }
+    entries.push(textEntry(root + "/folders.json", serializeFolders([folder])));
+    save(root + ".zip", "application/zip", writeStoredZip(entries));
+    confirmation("Dossier « " + folder.name + " » exporté : " + plural(archives.length, "archive") + ".");
+  } catch (error) {
+    status.textContent = "Export impossible : " + (error instanceof Error ? error.message : String(error));
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
 /* Checking and updating archives from here: see refresh.ts. */
 type Line = { text: string; failed?: boolean; running?: boolean; behind?: boolean };
 type Run = "check" | "update";
@@ -456,7 +1067,7 @@ function startOrStop(kind: Run, button: HTMLButtonElement, pick: (archives: Arch
     return;
   }
   void listArchives().then(archives => {
-    const chosen = pick(archives);
+    const chosen = pick(archives.filter(inScope));
     if (chosen.length && confirm(ask(chosen.length) + "\n\n" + WINDOW_NOTE)) void runSession(kind, chosen, button);
   });
 }
@@ -552,7 +1163,7 @@ async function runSession(kind: Run, archives: ArchiveSummary[], button?: HTMLBu
 
 async function remove(summary: ArchiveSummary): Promise<void> {
   const question = "Supprimer définitivement l’archive « " + summary.title + " » (" + formatBytes(summary.sizeBytes) + ") ?\n\n" +
-    "Sa copie dans le dossier de sauvegarde sera retirée aussi. La conversation d’origine n’est pas touchée.";
+    "Sa copie de sauvegarde sera retirée aussi. La conversation d’origine n’est pas touchée.";
   if (!confirm(question)) return;
   try {
     await removeArchive(summary.key);
@@ -588,6 +1199,18 @@ function relinked(archive: StoredArchive, files: Map<string, StoredFile>, url: (
   return copy;
 }
 
+/** The format list and its button: « Copier » when the format goes to the clipboard. */
+function wireExporter(exporter: HTMLElement, key: string): void {
+  const select = exporter.querySelector("select")!;
+  const button = exporter.querySelector("button")!;
+  select.addEventListener("change", () => {
+    button.textContent = select.value === "ai-copy" ? "Copier" : "Exporter";
+  });
+  button.addEventListener("click", () => void runExport(key, select.value as Format, button));
+}
+
+const tokenCount = (text: string) => "≈ " + estimateTokens(text).toLocaleString("fr-FR") + " tokens";
+
 async function runExport(key: string, format: Format, button: HTMLButtonElement): Promise<void> {
   button.disabled = true;
   const label = button.textContent;
@@ -595,8 +1218,23 @@ async function runExport(key: string, format: Format, button: HTMLButtonElement)
   try {
     const { archive, files } = await load(key);
     const base = archiveBaseName(new Date(archive.updatedAt), archive.provider, archive.conversation.title);
-    if (format === "zip") save(base + ".zip", "application/zip", await exportZip(archive, base, true, assets(archive, files)));
+    if (format === "zip") {
+      // Its folder goes with it, so that importing it elsewhere files it in the same one.
+      const folder = folderOf(archive, await listFolders());
+      const extra = folder ? [textEntry(base + "/folders.json", serializeFolders([folder]))] : [];
+      save(base + ".zip", "application/zip", await exportZip(archive, base, true, assets(archive, files), false, extra));
+    }
     if (format === "markdown") save(base + ".md", "text/markdown", exportMarkdown(archive));
+    if (format === "ai") {
+      const text = exportForAi(archive);
+      save(base + ".ia.md", "text/markdown", text);
+      confirmation("Format IA enregistré · " + tokenCount(text) + ".");
+    }
+    if (format === "ai-copy") {
+      const text = exportForAi(archive);
+      await navigator.clipboard.writeText(text);
+      confirmation("Conversation copiée au format IA · " + tokenCount(text) + ". Collez-la dans une conversation avec une IA.");
+    }
     if (format === "json") save(base + ".json", "application/json", exportJson(archive));
     if (format === "html") {
       // One self-contained file: images travel inside it as data URLs.
@@ -610,6 +1248,165 @@ async function runExport(key: string, format: Format, button: HTMLButtonElement)
     button.textContent = label;
   }
 }
+
+/* « Répondre »: messages sent into the real conversation, from the reader. See relay.ts. */
+
+/** Where a new conversation goes once archived: the folder and tag shown when it was started. */
+let composePlace = { folder: "", tag: "" };
+
+/** The reader without an archive: a new conversation, started by its first message. */
+async function openComposer(provider: ArchiveSummary["provider"], folder: string, tag: string): Promise<void> {
+  closeReader();
+  folders = await listFolders().catch(() => folders);
+  byId("list-view").hidden = true;
+  reader.hidden = false;
+  document.title = "Nouvelle conversation · Mes archives";
+  byId("reader-title").textContent = "Nouvelle conversation";
+  reader.querySelector(".reader-actions")!.replaceChildren();
+  byId("reader-content").hidden = true;
+  const intro = byId("compose-intro");
+  intro.hidden = false;
+  const name = providers[provider] ?? provider;
+  intro.querySelector(".compose-provider")!.textContent = name;
+  if (relay && (relay.archive.key || relay.archive.provider !== provider)) endRelay();
+  if (!relayProviders.has(provider)) {
+    intro.querySelector(".compose-place")!.textContent = "Ce site ne permet pas encore d’ouvrir une conversation d’ici.";
+    return;
+  }
+  const filed = folders.find(item => item.id === folder);
+  composePlace = { folder: filed?.id ?? "", tag: cleanTag(tag) };
+  intro.querySelector(".compose-place")!.textContent = "Elle s’ouvre sur le site dans une fenêtre en arrière-plan, et s’archive à chaque réponse" +
+    (filed ? ", rangée dans « " + filed.name + " »" : "") + (composePlace.tag ? ", avec le tag #" + composePlace.tag : "") + ".";
+  relay ??= RelaySession.fresh(provider);
+  relayForm.hidden = false;
+  relayForm.dataset.provider = provider;
+  relayText.placeholder = "Écrire à " + name + "…";
+  if (!relay.sending) {
+    byId("relay-live").hidden = true;
+    showRelayState("");
+  }
+  relayText.focus();
+}
+
+/** Files a conversation just started from here where its list was. */
+async function placeNew(key: string): Promise<void> {
+  const { folder, tag } = composePlace;
+  composePlace = { folder: "", tag: "" };
+  try {
+    if (folder) await moveArchive(key, folder);
+    if (tag) await setTags(key, [tag], knownTags());
+  } catch (error) {
+    status.textContent = "Rangement impossible : " + (error instanceof Error ? error.message : String(error));
+  }
+}
+
+function setUpRelay(archive: StoredArchive): void {
+  if (relay && relay.archive.key !== archive.key) endRelay();
+  relayForm.hidden = !relayProviders.has(archive.provider);
+  if (relayForm.hidden) return;
+  relay ??= new RelaySession({ key: archive.key, url: archive.conversation.url, provider: archive.provider });
+  const name = providers[archive.provider];
+  relayText.placeholder = "Répondre à " + name + "…";
+  relayForm.dataset.provider = archive.provider;
+  if (!relay.sending) {
+    byId("relay-live").hidden = true;
+    showRelayState("Envoyé dans la vraie conversation, ouverte dans une fenêtre en arrière-plan.");
+  }
+}
+
+function endRelay(): void {
+  void relay?.end();
+  relay = undefined;
+  relayForm.hidden = true;
+}
+
+function showRelayState(text: string, { busy = false, failed = false } = {}): void {
+  relayStatus.textContent = text;
+  relayStatus.classList.toggle("failed", failed);
+  relayForm.classList.toggle("busy", busy);
+  (byId("relay-send") as HTMLButtonElement).disabled = busy;
+  byId("relay-stop").hidden = !busy;
+  byId("relay-show").hidden = !failed;
+}
+
+async function sendRelay(): Promise<void> {
+  const session = relay;
+  const text = relayText.value.trim();
+  if (!session || !text || session.sending) return;
+  const name = providers[session.archive.provider];
+  const started = !session.archive.key;
+  const live = byId("relay-live");
+  const reply = live.querySelector<HTMLElement>(".relay-reply")!;
+  live.querySelector(".relay-you")!.textContent = text;
+  reply.textContent = "";
+  live.hidden = false;
+  relayText.value = "";
+  const steps: Record<Exclude<RelayProgress["phase"], "writing">, string> = {
+    opening: "Ouverture de la conversation…",
+    sending: "Envoi…",
+    waiting: name + " réfléchit…",
+    saving: "Enregistrement dans l’archive…"
+  };
+  showRelayState(steps.opening, { busy: true });
+  const outcome = await session.reply(text, step => {
+    if (relay !== session) return;
+    if (step.phase === "writing") {
+      reply.textContent = step.markdown;
+      showRelayState(name + " écrit…", { busy: true });
+      live.scrollIntoView?.({ block: "end" });
+    } else showRelayState(steps[step.phase], { busy: true });
+  });
+  if (relay !== session) return; // Reader left meanwhile.
+  if (outcome.status === "done") {
+    if (outcome.update.status !== "updated") {
+      showRelayState("Réponse reçue, mais l’archive n’a pas été mise à jour : " + refreshText(outcome.update), { failed: true });
+      return;
+    }
+    const key = outcome.update.update.summary.key;
+    if (started) {
+      await placeNew(key);
+      void backgroundSync();
+      history.replaceState(null, "", location.pathname + "?key=" + encodeURIComponent(key));
+    }
+    await openReader(key);
+    showRelayState(started ? "Conversation archivée. Continuez-la ici." : "Réponse ajoutée à l’archive.");
+    const messages = byId("reader-content").shadowRoot?.querySelectorAll("main article, main .message");
+    messages?.[messages.length - 1]?.scrollIntoView?.({ block: "start" });
+    relayText.focus();
+    return;
+  }
+  if (outcome.markdown) reply.textContent = outcome.markdown;
+  if (!outcome.markdown && !reply.textContent) relayText.value ||= text; // Nothing sent: keep it to try again.
+  if (outcome.status === "stopped") {
+    showRelayState("Suivi arrêté. La réponse continue sur le site ; « Mettre à jour » la récupérera.");
+    return;
+  }
+  showRelayState("Échec : " + outcome.reason + ".", { failed: true });
+}
+
+relayForm.addEventListener("submit", event => {
+  event.preventDefault();
+  void sendRelay();
+});
+relayText.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  void sendRelay();
+});
+byId("new-conversation").addEventListener("click", () => {
+  const params = new URLSearchParams({ new: "claude" });
+  if (shownFolder() && shownFolder() !== "none") params.set("folder", shownFolder());
+  if (shownTag()) params.set("tag", shownTag());
+  history.pushState(null, "", "?" + params.toString());
+  void route();
+});
+byId("relay-stop").addEventListener("click", () => relay?.stop());
+byId("relay-show").addEventListener("click", () => {
+  void relay?.show().then(shown => {
+    if (!shown) showRelayState("La fenêtre est fermée : le prochain envoi la rouvrira.");
+  });
+});
+addEventListener("pagehide", () => void relay?.end());
 
 async function openReader(key: string, query = "", messageId = ""): Promise<void> {
   closeReader();
@@ -666,16 +1463,31 @@ async function openReader(key: string, query = "", messageId = ""): Promise<void
       if (!target.classList.contains("selected")) target.scrollIntoView?.({ block: "start" });
     }
     const actions = reader.querySelector(".reader-actions")!;
-    const exporter = (byId("row") as HTMLTemplateElement).content.querySelector(".export")!.cloneNode(true) as HTMLElement;
-    const button = exporter.querySelector("button")!;
-    button.addEventListener("click", () => void runExport(key, exporter.querySelector("select")!.value as Format, button));
-    actions.replaceChildren(exporter);
+    const template = (byId("row") as HTMLTemplateElement).content;
+    const exporter = template.querySelector(".export")!.cloneNode(true) as HTMLElement;
+    wireExporter(exporter, key);
+    folders = await listFolders();
+    let filed: { key: string; folderId?: string } = archive;
+    showChip(byId("reader-folder"), folderOf(filed, folders));
+    const move = template.querySelector(".move")!.cloneNode(true) as HTMLButtonElement;
+    move.addEventListener("click", () => openMoveMenu(move, filed, summary => {
+      filed = summary;
+      showChip(byId("reader-folder"), folderOf(summary, folders));
+    }));
+    actions.replaceChildren(move, exporter);
+    allArchives = await listArchives();
+    tagEditor(byId("reader-tags"), archive);
+    setUpRelay(archive);
   } catch (error) {
     root.textContent = error instanceof Error ? error.message : String(error);
   }
 }
 
 function closeReader(): void {
+  byId("compose-intro").hidden = true;
+  byId("reader-content").hidden = false;
+  byId("reader-folder").hidden = true;
+  byId("reader-tags").replaceChildren();
   readerUrls.forEach(url => URL.revokeObjectURL(url));
   readerUrls = [];
   reader.hidden = true;

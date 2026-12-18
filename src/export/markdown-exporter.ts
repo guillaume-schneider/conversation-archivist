@@ -1,5 +1,11 @@
 import type { ConversationArchive, ArchivedMessage } from "../shared/schema";
 
+/** The tags of a library archive, as a line of the header. */
+function tagLine(archive: ConversationArchive): string[] {
+  const tags = (archive as { tags?: string[] }).tags;
+  return tags?.length ? [`- Tags : ${tags.map(tag => "#" + tag).join(", ")}`] : [];
+}
+
 export function exportMarkdown(archive: ConversationArchive): string {
   const lines = [
     `# ${archive.conversation.title}`,
@@ -7,6 +13,7 @@ export function exportMarkdown(archive: ConversationArchive): string {
     `- Plateforme : ${archive.provider}`,
     `- URL : ${archive.conversation.url}`,
     `- Export : ${archive.conversation.exportedAt}`,
+    ...tagLine(archive),
     "",
     "## Messages",
     "",

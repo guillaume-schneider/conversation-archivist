@@ -8,7 +8,7 @@ import type { ArchiveSummary, StoredArchive } from "../shared/schema";
  *   summaries  key → ArchiveSummary   what the archives page lists, without loading archives
  *   archives   key → StoredArchive    the conversation itself
  *   files      [key, attachment id] → StoredFile
- *   settings   name → value                the backup folder's handle
+ *   settings   name → value                the backup folder's handle, the archive folders
  *   synced     key → SyncRecord            what the backup folder holds of each archive
  */
 const NAME = "archivist-library";
@@ -120,33 +120,43 @@ export function saveArchive(archive: StoredArchive, dropped: string[] = []): Pro
 }
 
 /**
- * Gives the archive the user's title; an empty one goes back to the site's own. Its updatedAt
- * moves on so the rename reaches the backup and other browsers. Undefined if the archive is gone.
+ * Changes what the user decides about an archive (title, folder) in one transaction. `change`
+ * edits a copy and returns false when there is nothing to change. The updatedAt moves on so the
+ * change reaches the backup and other browsers. Undefined if the archive is gone.
  */
-export function renameArchive(key: string, title: string, now = new Date().toISOString()): Promise<ArchiveSummary | undefined> {
+export function updateArchive(key: string, change: (archive: StoredArchive) => boolean, now = new Date().toISOString()): Promise<ArchiveSummary | undefined> {
   return transact(["summaries", "archives"], "readwrite", tx => {
     let summary: ArchiveSummary | undefined;
     const request = tx.objectStore("archives").get(key);
     request.onsuccess = () => {
       const archive = request.result as StoredArchive | undefined;
       if (!archive) return;
-      const current = archive.conversation;
-      const original = current.providerTitle ?? current.title;
-      const conversation = { ...current, title: title.replace(/\s+/g, " ").trim() || original };
-      if (conversation.title === original) delete conversation.providerTitle;
-      else conversation.providerTitle = original;
-      if (conversation.title === current.title && conversation.providerTitle === current.providerTitle) {
+      const copy = structuredClone(archive);
+      if (!change(copy)) {
         summary = summarize(archive);
         return;
       }
-      const updatedAt = new Date(Math.max(Date.parse(now), Date.parse(archive.updatedAt) + 1)).toISOString();
-      const renamed: StoredArchive = { ...archive, conversation, updatedAt };
-      summary = summarize(renamed);
-      tx.objectStore("archives").put(renamed);
+      copy.updatedAt = new Date(Math.max(Date.parse(now), Date.parse(archive.updatedAt) + 1)).toISOString();
+      summary = summarize(copy);
+      tx.objectStore("archives").put(copy);
       tx.objectStore("summaries").put(summary);
     };
     return () => summary;
   });
+}
+
+/** Gives the archive the user's title; an empty one goes back to the site's own. */
+export function renameArchive(key: string, title: string, now = new Date().toISOString()): Promise<ArchiveSummary | undefined> {
+  return updateArchive(key, archive => {
+    const current = archive.conversation;
+    const original = current.providerTitle ?? current.title;
+    const conversation = { ...current, title: title.replace(/\s+/g, " ").trim() || original };
+    if (conversation.title === original) delete conversation.providerTitle;
+    else conversation.providerTitle = original;
+    if (conversation.title === current.title && conversation.providerTitle === current.providerTitle) return false;
+    archive.conversation = conversation;
+    return true;
+  }, now);
 }
 
 export function deleteArchive(key: string): Promise<void> {
@@ -163,6 +173,31 @@ export function deleteArchive(key: string): Promise<void> {
 
 export function getSetting<T>(name: string): Promise<T | undefined> {
   return transact(["settings"], "readonly", tx => read(tx.objectStore("settings").get(name)));
+}
+
+/** Reads and rewrites a setting in one transaction: two pages changing it never lose a change. */
+export async function updateSetting<T>(name: string, change: (value: T | undefined) => T): Promise<T> {
+  let failure: unknown;
+  try {
+    return await transact(["settings"], "readwrite", tx => {
+      const store = tx.objectStore("settings");
+      let next: T;
+      const request = store.get(name);
+      request.onsuccess = () => {
+        try {
+          next = change(request.result as T | undefined);
+          store.put(next, name);
+        } catch (error) {
+          // `change` refused (a name already taken): nothing is written, and its reason is the error.
+          failure = error;
+          tx.abort();
+        }
+      };
+      return () => next;
+    });
+  } catch (error) {
+    throw failure ?? error;
+  }
 }
 
 export function setSetting(name: string, value: unknown): Promise<void> {
@@ -204,6 +239,8 @@ export function summarize(archive: StoredArchive): ArchiveSummary {
     messageCount: archive.messages.length,
     imageCount: images,
     fileCount: saved.length - images,
-    sizeBytes: json + saved.reduce((total, item) => total + (item.sizeBytes ?? 0), 0)
+    sizeBytes: json + saved.reduce((total, item) => total + (item.sizeBytes ?? 0), 0),
+    ...(archive.folderId ? { folderId: archive.folderId } : {}),
+    ...(archive.tags?.length ? { tags: archive.tags } : {})
   };
 }

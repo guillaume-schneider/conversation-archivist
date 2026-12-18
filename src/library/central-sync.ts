@@ -14,6 +14,7 @@ import {
   type FolderHandle,
   type SyncReport
 } from "./folder";
+import { syncFolderList } from "./folders";
 import { mergeArchive } from "./merge";
 import {
   deleteArchive,
@@ -53,6 +54,12 @@ export async function syncCentral(host: HostConnection, keys?: string[]): Promis
   const report: SyncReport = { folder: host.root, done: false, written: 0, removed: 0, pulled: 0, deletedHere: 0, failures: [] };
   await recordsFor("central:" + host.root);
   const root = new CentralFolder(host, host.root);
+  // The folders of the archives page, on full passes: a pass for one conversation carries its own folder id.
+  if (!keys) {
+    await syncFolderList(root, "central:" + host.root).catch(error => {
+      report.failures.push("Dossiers — " + (error instanceof Error ? error.message : String(error)));
+    });
+  }
   const [index, summaries, records] = await Promise.all([readIndex(host), listArchives(), listSyncRecords()]);
   const local = new Map(summaries.map(summary => [summary.key, summary]));
   const synced = new Map(records.map(record => [record.key, record]));
@@ -157,6 +164,11 @@ async function mergeVersions(key: string, mine: StoredArchive, theirs: StoredArc
   const merged = mergeArchive(structuredClone(older), structuredClone(newer), key, now, false, false);
   if (!merged) return false;
   const archive = merged.archive;
+  // Folder and tags were chosen by the user: the later version says what they are now.
+  if (newer.folderId) archive.folderId = newer.folderId;
+  else delete archive.folderId;
+  if (newer.tags?.length) archive.tags = newer.tags;
+  else delete archive.tags;
   archive.createdAt = older.createdAt < newer.createdAt ? older.createdAt : newer.createdAt;
   const seen = new Set(archive.revisions.map(revisionKey));
   archive.revisions = [...archive.revisions, ...(newer.revisions ?? []).filter(item => !seen.has(revisionKey(item)))]

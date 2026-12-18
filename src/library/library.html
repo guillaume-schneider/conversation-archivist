@@ -17,7 +17,7 @@
     <main id="list-view">
       <section id="backup" class="backup" aria-labelledby="backup-title" hidden>
         <div class="backup-text">
-          <h2 id="backup-title">Dossier de sauvegarde <span id="backup-state" class="state"></span></h2>
+          <h2 id="backup-title">Sauvegarde <span id="backup-state" class="state"></span></h2>
           <p id="backup-status"></p>
         </div>
         <div class="backup-actions">
@@ -36,41 +36,104 @@
         <p id="central-reason"></p>
       </details>
       <div class="toolbar">
+        <button id="new-conversation" type="button" title="Ouvre une nouvelle conversation sur le site, dans une fenêtre en arrière-plan, et l’archive au fil de l’échange">+ Nouvelle conversation</button>
         <button id="check-all" type="button" title="Ouvre chaque conversation dans une fenêtre à part et compte les messages pas encore archivés, sans rien enregistrer">Vérifier les nouveaux messages</button>
         <button id="refresh-behind" type="button" hidden>Mettre à jour celles qui ont du nouveau</button>
         <button id="refresh-all" type="button" title="Ouvre chaque conversation dans une fenêtre à part, la met à jour et la referme">Tout mettre à jour</button>
         <button id="import-folder" type="button">Importer un dossier</button>
         <button id="import-archive" type="button">Importer une archive (ZIP)</button>
         <input id="import-directory" type="file" webkitdirectory multiple hidden />
-        <button id="backup-show" type="button" hidden>Afficher le dossier de sauvegarde</button>
+        <button id="backup-show" type="button" hidden>Afficher la sauvegarde</button>
         <input id="import-file" type="file" accept=".zip,application/zip" multiple hidden />
       </div>
       <p id="status" role="status"></p>
-      <div class="search-bar">
-        <input id="search" type="search" placeholder="Rechercher dans toutes les archives" aria-label="Rechercher dans toutes les archives" autocomplete="off" />
-        <span id="search-count" aria-live="polite"></span>
+      <div class="shelf">
+        <nav id="folders" aria-label="Dossiers">
+          <ul id="folder-list"></ul>
+          <button id="new-folder" type="button">+ Nouveau dossier</button>
+          <section id="tag-section" aria-labelledby="tag-heading" hidden>
+            <h3 id="tag-heading">Tags</h3>
+            <ul id="tag-list"></ul>
+          </section>
+        </nav>
+        <div class="shelf-main">
+          <div id="folder-head" hidden>
+            <span class="dot" aria-hidden="true"></span>
+            <h2 id="folder-title"></h2>
+            <button id="folder-edit" type="button">Modifier</button>
+            <button id="folder-export" type="button" title="Toutes les archives du dossier dans un seul ZIP, restaurable">Exporter le dossier (ZIP)</button>
+          </div>
+          <p id="tag-filter" hidden>Archives avec <span class="tag-filter-name"></span> <button id="tag-clear" type="button">Retirer le filtre</button></p>
+          <div class="search-bar">
+            <input id="search" type="search" placeholder="Rechercher dans toutes les archives" aria-label="Rechercher dans toutes les archives" autocomplete="off" />
+            <span id="search-count" aria-live="polite"></span>
+          </div>
+          <ul id="archives"></ul>
+          <p id="folder-empty" hidden></p>
+          <section id="empty" hidden>
+            <h2>Aucune conversation archivée</h2>
+            <p>Ouvrez une conversation ChatGPT, Claude ou Gemini, puis cliquez sur « Enregistrer dans les archives » dans l’extension. Revenez-y plus tard pour la mettre à jour.</p>
+          </section>
+        </div>
       </div>
-      <ul id="archives"></ul>
-      <section id="empty" hidden>
-        <h2>Aucune conversation archivée</h2>
-        <p>Ouvrez une conversation ChatGPT, Claude ou Gemini, puis cliquez sur « Enregistrer dans les archives » dans l’extension. Revenez-y plus tard pour la mettre à jour.</p>
-      </section>
     </main>
+
+    <dialog id="folder-editor" aria-labelledby="folder-editor-title">
+      <form id="folder-form">
+        <h2 id="folder-editor-title">Nouveau dossier</h2>
+        <label class="folder-name-label">Nom <input id="folder-name" maxlength="60" autocomplete="off" /></label>
+        <fieldset class="swatches">
+          <legend>Couleur</legend>
+          <div id="swatches"></div>
+        </fieldset>
+        <p id="folder-error" role="alert"></p>
+        <div class="editor-actions">
+          <button id="folder-delete" type="button" hidden>Supprimer le dossier</button>
+          <button id="folder-cancel" type="button">Annuler</button>
+          <button id="folder-save" type="submit">Créer</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="move-menu" role="menu" aria-label="Ranger dans" hidden></div>
+    <datalist id="known-tags"></datalist>
 
     <section id="reader" hidden>
       <nav class="reader-bar">
         <button id="back" type="button">← Toutes les archives</button>
         <span id="reader-title"></span>
+        <span id="reader-folder" class="folder-chip" hidden><span class="dot" aria-hidden="true"></span><span class="name"></span></span>
+        <span id="reader-tags" class="tags"></span>
         <span class="reader-actions"></span>
       </nav>
+      <div id="compose-intro" hidden>
+        <h2>Nouvelle conversation avec <span class="compose-provider"></span></h2>
+        <p class="compose-place"></p>
+      </div>
       <div id="reader-content"></div>
+      <form id="relay" hidden>
+        <div id="relay-live" hidden>
+          <p class="relay-you"></p>
+          <div class="relay-reply"></div>
+        </div>
+        <div class="relay-row">
+          <textarea id="relay-text" rows="2" aria-label="Votre message"></textarea>
+          <button id="relay-send" type="submit">Envoyer</button>
+        </div>
+        <div class="relay-foot">
+          <p id="relay-status" role="status"></p>
+          <button id="relay-stop" type="button" hidden>Arrêter le suivi</button>
+          <button id="relay-show" type="button" hidden>Montrer la conversation</button>
+        </div>
+      </form>
     </section>
 
     <template id="row">
       <li class="archive">
         <div class="archive-main">
           <span class="provider"></span>
+          <span class="folder-chip" hidden><span class="dot" aria-hidden="true"></span><span class="name"></span></span>
           <h2><button class="title" type="button"></button><button class="rename" type="button" aria-label="Renommer" title="Renommer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16z"/><path d="m14 6 4 4"/></svg></button></h2>
+          <div class="tags"></div>
           <p class="figures"></p>
           <p class="dates"></p>
           <p class="refresh-status" hidden></p>
@@ -78,10 +141,13 @@
         </div>
         <div class="actions">
           <button class="open" type="button">Consulter</button>
+          <button class="move" type="button" aria-haspopup="menu" title="Ranger dans un dossier">Ranger ▾</button>
           <span class="export">
             <select aria-label="Format d’export">
               <option value="zip">ZIP complet (restaurable)</option>
               <option value="markdown">Markdown</option>
+              <option value="ai">Format IA (.md)</option>
+              <option value="ai-copy">Format IA, copier</option>
               <option value="html">HTML autonome</option>
               <option value="json">JSON</option>
             </select>

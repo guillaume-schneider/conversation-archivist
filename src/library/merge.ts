@@ -165,7 +165,10 @@ export function mergeArchive(
     key,
     createdAt: previous?.createdAt ?? now,
     updatedAt: now,
-    revisions
+    revisions,
+    // Filed and tagged by the user, not by the site: a capture keeps the folder and the tags.
+    ...(previous?.folderId ? { folderId: previous.folderId } : {}),
+    ...(previous?.tags?.length ? { tags: previous.tags } : {})
   };
   const kept = new Set(archive.attachments.map(item => item.id));
   const dropped = (previous?.attachments ?? []).filter(item => !kept.has(item.id)).map(item => item.id);

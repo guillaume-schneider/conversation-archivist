@@ -10,6 +10,7 @@ import { conversationKey } from "../library/conversation-key";
 import { fingerprint } from "../library/fingerprint";
 import { isStableId, mergeArchive } from "../library/merge";
 import type { PreparationResult } from "../adapters/types";
+import { relaySend, relayState } from "./relay";
 import {
   SCHEMA_VERSION,
   type AnalyzeResult,
@@ -36,7 +37,9 @@ type RequestMessage =
   | { type: "ARCHIVIST_ANALYZE" }
   | { type: "ARCHIVIST_EXPORT" | "ARCHIVIST_START"; options: ExportOptions }
   | { type: "ARCHIVIST_STATUS" }
-  | { type: "ARCHIVIST_STOP"; id: string };
+  | { type: "ARCHIVIST_STOP"; id: string }
+  | { type: "ARCHIVIST_RELAY_SEND"; text: string }
+  | { type: "ARCHIVIST_RELAY_STATE" };
 
 const isolatedWindow = window as Window & { archivistListenerInstalled?: boolean };
 if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
@@ -52,6 +55,15 @@ if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
 
 async function handleMessage(message: RequestMessage) {
   if (message.type === "ARCHIVIST_ANALYZE") return analyze();
+  if (message.type === "ARCHIVIST_RELAY_SEND" || message.type === "ARCHIVIST_RELAY_STATE") {
+    const adapter = getAdapter();
+    if (!adapter) throw new Error("Page non prise en charge.");
+    if (message.type === "ARCHIVIST_RELAY_STATE") {
+      return relayState(adapter.provider, () => adapter.extractMessages(), conversationKey(adapter.provider, location.href));
+    }
+    if (controller) throw new Error("Une mise à jour est en cours dans cet onglet.");
+    return relaySend(adapter.provider, message.text, async () => (await adapter.extractMessages()).length);
+  }
   if (message.type === "ARCHIVIST_STATUS" || message.type === "ARCHIVIST_STOP") {
     if (!job || jobUrl !== location.href) return null;
     if (message.type === "ARCHIVIST_STOP" && message.id === job.id && job.phase === "collecting") {
@@ -294,6 +306,9 @@ function watchArchive(): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let since = 0;
   let checking = false;
+  /** The page changed during a check: one more look after it, but never a chain of them. */
+  let missed = false;
+  let followUp = false;
   let url = location.href;
   const check = async () => {
     timer = undefined;
@@ -308,8 +323,14 @@ function watchArchive(): void {
     } catch {
       // The extension was reloaded or the page is changing: the next change checks again.
     } finally {
-      observer.takeRecords(); // What reading the page may have stirred is not a change.
+      if (observer.takeRecords().length) missed = true;
       checking = false;
+      // A message may have come while the page was read; reading may also have stirred it.
+      if (missed && !followUp) {
+        followUp = true;
+        schedule(3000);
+      }
+      missed = false;
     }
   };
   const schedule = (delay: number) => {
@@ -319,7 +340,12 @@ function watchArchive(): void {
     timer = setTimeout(() => void check(), Math.max(0, Math.min(delay, since + 10_000 - now)));
   };
   const observer = new MutationObserver(() => {
-    if (!checking) schedule(3000);
+    if (checking) {
+      missed = true;
+      return;
+    }
+    followUp = false;
+    schedule(3000);
   });
   observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   setInterval(() => {

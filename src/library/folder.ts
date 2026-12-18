@@ -4,6 +4,7 @@ import { exportMarkdown } from "../export/markdown-exporter";
 import { offlineHtml } from "../export/offline-assets";
 import { sanitizeHtml } from "../normalization/html-sanitizer";
 import { connectCentral } from "./central";
+import { findFoldersFile, importFolders, syncFolderList } from "./folders";
 import { clearDownloadsIndex, downloadsAvailable, openDownloadsFolder } from "./downloads-folder";
 import { MemoryFolder } from "./memory-folder";
 import type { ArchiveSummary, StoredArchive } from "../shared/schema";
@@ -158,6 +159,9 @@ export async function syncFolder(interactive: boolean): Promise<SyncReport> {
   if (permission !== "granted" && interactive) permission = await root.requestPermission(ACCESS);
   if (permission !== "granted") return report;
   await recordsFor("folder");
+  await syncFolderList(root, "folder:" + root.name).catch(error => {
+    report.failures.push("Dossiers — " + (error instanceof Error ? error.message : String(error)));
+  });
   const used = new Set((await listSyncRecords()).map(record => record.folder));
   for (const work of await pendingWork()) {
     try {
@@ -284,6 +288,8 @@ async function archiveFolders(root: FolderHandle): Promise<{ dir: FolderHandle; 
 
 async function importFrom(root: FolderHandle, record: boolean): Promise<ImportReport> {
   const report: ImportReport = { imported: 0, skipped: 0, failures: [] };
+  // The archives-page folders travel with them: without their names, archives would come back unfiled.
+  await importFolders(await findFoldersFile(root).catch(() => []));
   for (const { dir: entry, archive } of await archiveFolders(root)) {
     try {
       checkArchive(archive);

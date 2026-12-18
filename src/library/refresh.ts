@@ -30,9 +30,9 @@ const PAGE_TIMEOUT = 45_000;
 const JOB_TIMEOUT = 10 * 60_000;
 
 export class RefreshSession {
-  private windowId: number | undefined;
-  private tabId: number | undefined;
-  private stopped = false;
+  protected windowId: number | undefined;
+  protected tabId: number | undefined;
+  protected stopped = false;
 
   /** Stops after the current step: an update already saving is left to finish in its tab. */
   stop(): void {
@@ -63,6 +63,15 @@ export class RefreshSession {
       const page = await this.waitForConversation(tabId, summary.key);
       if (!page) return this.stopped ? { status: "stopped" } : { status: "failed", reason: "conversation introuvable ou connexion requise" };
       if (this.stopped) return { status: "stopped" };
+      return await this.update(tabId, progress);
+    } catch (error) {
+      return { status: "failed", reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /** Brings the archive up to date from the conversation open in this tab. */
+  protected async update(tabId: number, progress: (text: string) => void): Promise<RefreshOutcome> {
+    try {
       progress("Mise à jour…");
       let job = await this.send<ExportJob>(tabId, { type: "ARCHIVIST_START", options: OPTIONS });
       const deadline = Date.now() + JOB_TIMEOUT;
@@ -88,7 +97,7 @@ export class RefreshSession {
     if (windowId !== undefined) await chrome.windows.remove(windowId).catch(() => undefined);
   }
 
-  private async open(url: string): Promise<number> {
+  protected async open(url: string): Promise<number> {
     if (this.tabId !== undefined) {
       const tab = await chrome.tabs.update(this.tabId, { url }).catch(() => undefined);
       if (tab?.id !== undefined) return tab.id;
@@ -105,7 +114,7 @@ export class RefreshSession {
   }
 
   /** Waits until the page shows this conversation's messages; undefined past the timeout. */
-  private async waitForConversation(tabId: number, key: string): Promise<AnalyzeResult | undefined> {
+  protected async waitForConversation(tabId: number, key: string): Promise<AnalyzeResult | undefined> {
     const deadline = Date.now() + PAGE_TIMEOUT;
     let seen: AnalyzeResult | undefined;
     while (Date.now() < deadline && !this.stopped) {
@@ -119,14 +128,14 @@ export class RefreshSession {
     return undefined;
   }
 
-  private async send<T>(tabId: number, message: unknown): Promise<T> {
+  protected async send<T>(tabId: number, message: unknown): Promise<T> {
     const reply = await chrome.tabs.sendMessage(tabId, message);
     if (reply?.error) throw new Error(reply.error);
     return reply as T;
   }
 }
 
-function pause(ms: number): Promise<void> {
+export function pause(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 

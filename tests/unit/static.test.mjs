@@ -37,3 +37,10 @@ test("zip exporter is implemented without remote runtime dependency", () => {
   assert.match(zip, /0x04034b50/);
   assert.match(zip, /crc32/);
 });
+
+test("exported pages carry the same theme tokens as the extension's pages", () => {
+  const block = text => text.slice(text.indexOf(":root, :host {"), text.indexOf("}", text.indexOf(":root, :host {")) + 1);
+  const shared = block(readFileSync("src/shared/tokens.css", "utf8"));
+  assert.ok(shared.includes("--accent:"), "tokens found");
+  assert.equal(block(readFileSync("src/export/reader.css", "utf8")), shared);
+});

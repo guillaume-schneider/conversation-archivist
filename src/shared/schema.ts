@@ -125,6 +125,10 @@ export interface StoredArchive extends ConversationArchive {
   createdAt: string;
   updatedAt: string;
   revisions: MessageRevision[];
+  /** The archives-page folder it is filed in (see library/folders.ts); none: not filed. */
+  folderId?: string;
+  /** Tags the user gave it (see library/tags.ts), without « # ». */
+  tags?: string[];
 }
 
 export interface ArchiveSummary {
@@ -138,6 +142,8 @@ export interface ArchiveSummary {
   imageCount: number;
   fileCount: number;
   sizeBytes: number;
+  folderId?: string;
+  tags?: string[];
 }
 
 export interface LibraryUpdate {

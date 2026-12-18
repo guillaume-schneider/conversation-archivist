@@ -1,5 +1,6 @@
 import "./popup.css";
 import { syncBackup } from "../library/backup";
+import { folderOf, listFolders, moveArchive, type ArchiveFolder } from "../library/folders";
 import { getSummary } from "../library/store";
 import { formatBytes, formatDate, plural } from "../shared/format";
 import { providerIcon } from "../shared/provider-icons";
@@ -38,6 +39,31 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
 analyze.addEventListener("click", () => void runAnalyze());
 exportButton.addEventListener("click", () => void runExport("download"));
 archiveButton.addEventListener("click", () => void runExport("library"));
+
+/* The folder of the archives page to file the conversation in: now if archived, else once it is. */
+const folderPick = byId("folder-pick");
+const folderSelect = byId("folder-select") as HTMLSelectElement;
+let popupFolders: ArchiveFolder[] = [];
+async function showFolderPick(): Promise<void> {
+  popupFolders = await listFolders().catch(() => []);
+  folderPick.hidden = !popupFolders.length || !conversationKey;
+  const wanted = archived ? folderOf(archived, popupFolders)?.id ?? "" : folderSelect.value;
+  folderSelect.replaceChildren(new Option("Sans dossier", ""), ...popupFolders.map(folder => new Option("● " + folder.name, folder.id)));
+  for (const option of folderSelect.options) if (option.value) option.dataset.color = popupFolders.find(f => f.id === option.value)!.color;
+  folderSelect.value = popupFolders.some(folder => folder.id === wanted) ? wanted : "";
+}
+folderSelect.addEventListener("change", () => {
+  if (!archived) return; // Applied when the conversation is archived.
+  void fileIn(archived.key, folderSelect.value);
+});
+async function fileIn(key: string, folderId: string): Promise<void> {
+  const summary = await moveArchive(key, folderId || undefined).catch(() => undefined);
+  if (!summary) return;
+  archived = summary;
+  const folder = folderOf(summary, popupFolders);
+  showFeedback(folder ? "Rangée dans « " + folder.name + " »." : "Retirée de son dossier.");
+  void syncBackup(false, [key]).catch(() => undefined);
+}
 byId("library").addEventListener("click", () => {
   void chrome.tabs.create({ url: chrome.runtime.getURL("src/library/library.html") });
   window.close();
@@ -147,6 +173,10 @@ async function watchExport(tabId: number, initial: ExportJob, token: number): Pr
         showFeedback(libraryReport(library));
         archived = library.summary;
         unarchived = 0;
+        // The folder chosen before archiving.
+        if (folderSelect.value && folderSelect.value !== (folderOf(archived, popupFolders)?.id ?? "")) {
+          archived = await moveArchive(archived.key, folderSelect.value) ?? archived;
+        }
         await showArchiveStatus(token);
         // Mirror the update into the backup folder while Chrome still grants access to it. With
         // the central base, the service worker has already started: this waits for it.
@@ -155,7 +185,7 @@ async function watchExport(tabId: number, initial: ExportJob, token: number): Pr
         if (copy?.folder) {
           appendDetail(copy.done ? (copy.pulled === undefined ? "Copie à jour dans « " : "Base centrale à jour : « ") + copy.folder + " »."
             : copy.failures.length ? "Copie incomplète dans « " + copy.folder + " » : voir Archives."
-            : "Dossier de sauvegarde à reconnecter depuis Archives.", copy.done ? "" : "warning");
+            : "Sauvegarde à reconnecter depuis Archives.", copy.done ? "" : "warning");
         }
       } else {
         setCount(messageCount, "exporté");
@@ -247,6 +277,8 @@ async function showArchiveStatus(token: number): Promise<void> {
   }
   if (!conversationKey) archived = undefined;
   status.hidden = !archived;
+  await showFolderPick();
+  if (token !== view) return;
   if (archived) {
     status.textContent = "Archivée · " + plural(archived.messageCount, "message") + " · " +
       formatBytes(archived.sizeBytes) + " · " + formatDate(archived.updatedAt) +

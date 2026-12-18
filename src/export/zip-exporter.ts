@@ -16,7 +16,14 @@ const encoder = new TextEncoder();
  * `offline` downloads the attachments into the ZIP; `stored` supplies them instead, already
  * fetched (the library's copies, whose attachments carry their localPath).
  */
-export async function exportZip(archive: ConversationArchive, rootName: string, offline = false, stored?: Asset[], capturePreviews = false): Promise<Uint8Array> {
+export async function exportZip(
+  archive: ConversationArchive, rootName: string, offline = false, stored?: Asset[], capturePreviews = false, extra: ZipEntry[] = []
+): Promise<Uint8Array> {
+  return writeStoredZip([...await zipEntries(archive, rootName, offline, stored, capturePreviews), ...extra]);
+}
+
+/** The entries of one conversation's ZIP, under `rootName`: several fit in one ZIP. */
+export async function zipEntries(archive: ConversationArchive, rootName: string, offline = false, stored?: Asset[], capturePreviews = false): Promise<ZipEntry[]> {
   const root = rootName.replace(/\/+$/, "");
   const assets = stored ?? (offline ? await collectAssets(archive, capturePreviews) : []);
   offline ||= Boolean(stored);
@@ -36,10 +43,10 @@ export async function exportZip(archive: ConversationArchive, rootName: string, 
       textEntry(`${root}/raw/messages/${message.id}.html`, message.rawHtml ?? message.html)
     )
   ];
-  return writeStoredZip(entries);
+  return entries;
 }
 
-function textEntry(path: string, text: string): ZipEntry {
+export function textEntry(path: string, text: string): ZipEntry {
   return { path, data: encoder.encode(text) };
 }
 

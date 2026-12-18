@@ -1,0 +1,144 @@
+import type { RelaySent, RelayState } from "../content/relay";
+import type { ArchiveSummary } from "../shared/schema";
+import { pause, RefreshSession, type RefreshOutcome } from "./refresh";
+
+/**
+ * « Répondre » in the reader: the real conversation opens in a window behind (as for
+ * « Mettre à jour »), the message goes into it, the reply is followed as it is written, and
+ * the archive is brought up to date once it is done. The window stays open for the next
+ * message and closes with the reader.
+ */
+
+export type RelayProgress =
+  | { phase: "opening" | "sending" | "waiting" | "saving" }
+  | { phase: "writing"; markdown: string };
+
+export type RelayOutcome =
+  | { status: "done"; markdown: string; update: RefreshOutcome }
+  | { status: "failed"; reason: string; markdown?: string }
+  | { status: "stopped"; markdown?: string };
+
+/** Providers « Répondre » works with, and where each starts a new conversation. */
+export const newConversationUrls: Partial<Record<ArchiveSummary["provider"], string>> = {
+  claude: "https://claude.ai/new"
+};
+export const relayProviders = new Set(Object.keys(newConversationUrls) as ArchiveSummary["provider"][]);
+
+/** The conversation a session talks to: no key yet for a new one, until its first message. */
+export interface RelayTarget {
+  key?: string;
+  url: string;
+  provider: ArchiveSummary["provider"];
+}
+
+const FIRST_WORDS_TIMEOUT = 90_000;
+const REPLY_TIMEOUT = 15 * 60_000;
+const POLL = 700;
+
+export class RelaySession extends RefreshSession {
+  private ready = false;
+  private busy = false;
+
+  constructor(readonly archive: RelayTarget) {
+    super();
+  }
+
+  /** A session starting a new conversation on that site. */
+  static fresh(provider: ArchiveSummary["provider"]): RelaySession {
+    const url = newConversationUrls[provider];
+    if (!url) throw new Error("Ce site ne permet pas encore d’ouvrir une conversation d’ici.");
+    return new RelaySession({ url, provider });
+  }
+
+  get sending(): boolean {
+    return this.busy;
+  }
+
+  async reply(text: string, progress: (step: RelayProgress) => void): Promise<RelayOutcome> {
+    if (this.busy) return { status: "failed", reason: "un message est déjà en cours" };
+    this.busy = true;
+    this.stopped = false;
+    let markdown: string | undefined;
+    try {
+      const tabId = await this.connect(progress);
+      if (tabId === undefined) return this.stopped ? { status: "stopped" } : { status: "failed", reason: "conversation introuvable ou connexion requise" };
+      progress({ phase: "sending" });
+      const { before } = await this.send<RelaySent>(tabId, { type: "ARCHIVIST_RELAY_SEND", text });
+      progress({ phase: "waiting" });
+      const started = Date.now();
+      let previous: string | undefined;
+      for (;;) {
+        await pause(POLL);
+        if (this.stopped) return { status: "stopped", ...(markdown ? { markdown } : {}) };
+        const state = await this.send<RelayState>(tabId, { type: "ARCHIVIST_RELAY_STATE" });
+        if (!this.archive.key && state.conversationKey) {
+          // A new conversation got its address: the next messages go there, even after a failure.
+          this.archive.key = state.conversationKey;
+          this.archive.url = state.url;
+        }
+        const answered = state.messageCount >= before + 2 && state.last?.role === "assistant";
+        if (!answered) {
+          if (Date.now() - started > FIRST_WORDS_TIMEOUT) return { status: "failed", reason: "pas de réponse du site" };
+          continue;
+        }
+        markdown = state.last!.markdown;
+        progress({ phase: "writing", markdown });
+        // Done once the site stops writing and the text holds still between two looks.
+        if (!state.streaming && markdown === previous && markdown.trim()) break;
+        previous = markdown;
+        if (Date.now() - started > REPLY_TIMEOUT) return { status: "failed", reason: "réponse trop longue à venir", markdown };
+      }
+      progress({ phase: "saving" });
+      const update = await this.update(tabId, () => {});
+      if (update.status === "updated") {
+        this.archive.key = update.update.summary.key;
+        this.archive.url = update.update.summary.url;
+      }
+      return { status: "done", markdown, update };
+    } catch (error) {
+      this.ready = false;
+      return { status: "failed", reason: error instanceof Error ? error.message : String(error), ...(markdown ? { markdown } : {}) };
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** Brings the window forward: for what only the site can do (sign in, a check, a file). */
+  async show(): Promise<boolean> {
+    if (this.windowId === undefined) return false;
+    return chrome.windows.update(this.windowId, { focused: true, state: "normal" }).then(() => true, () => false);
+  }
+
+  /** Ends the session: stops following a reply and closes the window. */
+  async end(): Promise<void> {
+    this.stopped = true;
+    this.ready = false;
+    await this.close();
+  }
+
+  /** The tab with the conversation, opened on the first message. */
+  private async connect(progress: (step: RelayProgress) => void): Promise<number | undefined> {
+    if (this.ready && this.tabId !== undefined) {
+      const tab = await chrome.tabs.get(this.tabId).catch(() => undefined);
+      if (tab) return this.tabId;
+      this.ready = false; // Closed by hand: open it again.
+    }
+    progress({ phase: "opening" });
+    const tabId = await this.open(this.archive.url);
+    this.ready = this.archive.key
+      ? await this.waitForConversation(tabId, this.archive.key) !== undefined
+      : await this.waitForComposer(tabId);
+    return this.ready ? tabId : undefined;
+  }
+
+  /** A new conversation's page is ready once its composer is there. */
+  private async waitForComposer(tabId: number): Promise<boolean> {
+    const deadline = Date.now() + 45_000;
+    while (Date.now() < deadline && !this.stopped) {
+      await pause(700);
+      const state = await this.send<RelayState>(tabId, { type: "ARCHIVIST_RELAY_STATE" }).catch(() => undefined);
+      if (state?.ready) return true;
+    }
+    return false;
+  }
+}
