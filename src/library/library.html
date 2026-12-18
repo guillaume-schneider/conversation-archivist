@@ -105,16 +105,9 @@
         <span id="reader-tags" class="tags"></span>
         <span class="reader-actions"></span>
       </nav>
-      <div id="compose-intro" hidden>
-        <h2>Nouvelle conversation avec <span class="compose-provider"></span></h2>
-        <p class="compose-place"></p>
-      </div>
       <div id="reader-content"></div>
-      <form id="relay" hidden>
-        <div id="relay-live" hidden>
-          <p class="relay-you"></p>
-          <div class="relay-reply"></div>
-        </div>
+      <form id="relay" class="collapsed" hidden>
+        <button id="relay-open" type="button" aria-expanded="false" aria-controls="relay-text"><span class="relay-open-label"></span></button>
         <div class="relay-row">
           <textarea id="relay-text" rows="2" aria-label="Votre message"></textarea>
           <button id="relay-send" type="submit">Envoyer</button>
@@ -123,6 +116,7 @@
           <p id="relay-status" role="status"></p>
           <button id="relay-stop" type="button" hidden>Arrêter le suivi</button>
           <button id="relay-show" type="button" hidden>Montrer la conversation</button>
+          <button id="relay-close" type="button" title="Replier (Échap dans le champ vide)">Réduire</button>
         </div>
       </form>
     </section>

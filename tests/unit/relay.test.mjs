@@ -185,6 +185,9 @@ const until = async (check, label) => {
   }
 };
 
+/** An element of the page, or of the reader's shadow root, where the « Répondre » field goes. */
+const byId = (doc, id) => doc.getElementById(id) ?? doc.getElementById("reader-content").shadowRoot?.getElementById(id);
+
 const press = (page, field) => field.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
 test("« Répondre » sends a message into the real Claude conversation, shows the reply as it comes, then archives it", async t => {
@@ -207,36 +210,71 @@ test("« Répondre » sends a message into the real Claude conversation, shows t
 
   const page = setup.open();
   const doc = page.document;
-  const status = () => doc.getElementById("relay-status").textContent;
+  const status = () => byId(doc, "relay-status").textContent;
+  const field = () => byId(doc, "relay-text");
 
-  // The reader of a Claude archive offers to answer; nothing opens before a message is sent.
-  const form = doc.getElementById("relay");
+  // The reader of a Claude archive offers to answer, at the end of the conversation's column;
+  // nothing opens before a message is sent.
+  const form = byId(doc, "relay");
   await until(() => !form.hidden, "relay offered");
-  assert.equal(doc.getElementById("relay-text").placeholder, "Répondre à Claude…");
+  const root = doc.getElementById("reader-content").shadowRoot;
+  assert.equal(form.parentElement, root.querySelector(".thread"), "in the column, after its messages");
+  assert.ok(root.querySelector("style.relay"), "with its styles inside the reader");
+  assert.equal(field().placeholder, "Répondre à Claude…");
   assert.equal(windows.length, 0);
 
-  // Sent: the window opens behind, the message is pasted in Claude's composer and sent.
-  const replies = [];
-  const live = doc.querySelector(".relay-reply");
-  new page.MutationObserver(() => replies.push(live.textContent)).observe(live, { childList: true, characterData: true, subtree: true });
-  doc.getElementById("relay-text").value = "Propose des titres\npour le manifeste";
-  press(page, doc.getElementById("relay-text"));
-  assert.equal(doc.getElementById("relay-text").value, "", "taken from the field");
-  assert.equal(doc.querySelector(".relay-you").textContent, "Propose des titres\npour le manifeste");
-  await until(() => windows.length === 1, "window opened");
-  await until(() => /Réponse ajoutée/.test(status()), () => "answered: " + status());
-  assert.deepEqual(tabs.get(windows[0].tab).pasted, ["Propose des titres\npour le manifeste"]);
-  assert.ok(replies.some(text => text && text !== "Voici trois idées de titres pour ton manifeste."), "the reply was shown as it came: " + replies);
+  // Optional: folded to a button by default; opened, it stays so next time; Escape folds it back.
+  const open = byId(doc, "relay-open");
+  assert.ok(form.classList.contains("collapsed"), "folded by default");
+  assert.equal(open.textContent, "Répondre à Claude");
+  assert.equal(open.getAttribute("aria-expanded"), "false");
+  open.click();
+  assert.ok(!form.classList.contains("collapsed"));
+  assert.equal(open.getAttribute("aria-expanded"), "true");
+  assert.equal(page.localStorage.getItem("archivist.relay.open"), "true");
+  field().dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  assert.ok(form.classList.contains("collapsed"), "Escape in the empty field folds it");
+  assert.equal(page.localStorage.getItem("archivist.relay.open"), "false");
+  open.click();
+  byId(doc, "relay-close").click();
+  assert.ok(form.classList.contains("collapsed"), "« Réduire » folds it");
+  open.click();
 
-  // Archived: the reader now shows four messages, and the window stays for the next one.
-  const root = doc.getElementById("reader-content").shadowRoot;
+  // Sent: the question joins the thread at once, and the reply grows under it as the site writes it.
+  const replies = [];
+  new page.MutationObserver(() => {
+    const reply = root.querySelector(".message.live.assistant section");
+    if (reply) replies.push(reply.innerHTML);
+  }).observe(root, { childList: true, characterData: true, subtree: true });
+  field().value = "Propose des titres\npour le manifeste";
+  press(page, field());
+  assert.equal(field().value, "", "taken from the field");
+  const asked = root.querySelector(".message.live.user");
+  assert.equal(asked.querySelector("section").textContent, "Propose des titres\npour le manifeste");
+  assert.equal(asked.querySelector("header span").textContent, "№ 3");
+  assert.equal(asked.previousElementSibling, root.querySelectorAll("article.message:not(.live)")[1], "after the archived messages");
+  assert.equal(root.querySelector(".message.live.assistant header strong").textContent, "Claude");
+  await until(() => windows.length === 1, "window opened");
+  // Folded while the reply comes: the button says how it is going.
+  byId(doc, "relay-close").click();
+  await until(() => /écrit/.test(open.textContent), () => "button says: " + open.textContent);
+  open.click();
+  await until(() => /Réponse ajoutée/.test(status()), () => "answered: " + status());
+  assert.equal(open.textContent, "Répondre à Claude");
+  assert.deepEqual(tabs.get(windows[0].tab).pasted, ["Propose des titres\npour le manifeste"]);
+  const partial = replies.filter(html => /^<p>Voici trois.*<\/p>$/.test(html) && !html.includes("manifeste"));
+  assert.ok(partial.length, "the reply was shown as it came, formatted: " + replies);
+
+  // Archived: the saved messages take the place of the turn under way, and the field stays below them.
   await until(() => root.querySelectorAll("main article").length === 4, () => "reader: " + root.querySelectorAll("main article").length);
   assert.match(root.querySelectorAll("main article")[3].textContent, /trois idées de titres/);
   const updated = (await setup.toWorker({ type: "ARCHIVIST_LIBRARY_READ", key: "claude:relay-1" })).archive;
   assert.deepEqual(updated.messages.map(message => message.text), ["Bonjour", "Salut, que puis-je faire ?", "Propose des titres\npour le manifeste", "Voici trois idées de titres pour ton manifeste."]);
   assert.ok(!replies.some(text => /Opus|Share/.test(text)), "never the model picker or the header: " + replies);
+  assert.equal(root.querySelectorAll(".message.live").length, 0);
+  assert.equal(form.parentElement, root.querySelector(".thread"));
   assert.equal(windows[0].open, true);
-  assert.equal(doc.getElementById("relay-send").disabled, false);
+  assert.equal(byId(doc, "relay-send").disabled, false);
 
   // Closed with the reader.
   doc.getElementById("back").click();
@@ -249,22 +287,27 @@ test("a new conversation starts from the archives page, is archived with its fir
   const { tabs, windows, toWorker } = setup;
   const page = setup.open();
   const doc = page.document;
-  const status = () => doc.getElementById("relay-status").textContent;
+  const status = () => byId(doc, "relay-status").textContent;
+  const field = () => byId(doc, "relay-text");
   await until(() => !doc.getElementById("list-view").hidden, "list shown");
 
   // Started from a list filtered by a tag: the conversation will carry it.
   doc.getElementById("new-conversation").click();
   assert.equal(page.location.search, "?new=claude&tag=id%C3%A9es");
-  await until(() => !doc.getElementById("compose-intro").hidden, "composer shown");
+  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector("main.composing"), "composer shown");
+  const root = doc.getElementById("reader-content").shadowRoot;
   assert.equal(doc.getElementById("list-view").hidden, true);
-  assert.equal(doc.querySelector(".compose-provider").textContent, "Claude");
-  assert.match(doc.querySelector(".compose-place").textContent, /avec le tag #idées\.$/);
-  assert.equal(doc.getElementById("relay").hidden, false);
-  assert.equal(doc.getElementById("relay-text").placeholder, "Écrire à Claude…");
+  assert.equal(root.querySelector(".heading h1").textContent, "Nouvelle conversation avec Claude");
+  assert.match(root.querySelector(".heading p").textContent, /avec le tag #idées\.$/);
+  assert.equal(byId(doc, "relay").hidden, false);
+  assert.equal(byId(doc, "relay").parentElement, root.querySelector(".thread"));
+  assert.equal(field().placeholder, "Écrire à Claude…");
+  assert.ok(!byId(doc, "relay").classList.contains("collapsed"), "a new conversation opens with its field");
   assert.equal(windows.length, 0);
 
-  doc.getElementById("relay-text").value = "Aide-moi à écrire un article";
-  press(page, doc.getElementById("relay-text"));
+  field().value = "Aide-moi à écrire un article";
+  press(page, field());
+  assert.equal(root.querySelector(".message.live.user header span").textContent, "№ 1", "the first message, under the heading");
   await until(() => windows.length === 1, "window opened");
   assert.equal(windows[0].url, "https://claude.ai/new");
   await until(() => /Conversation archivée/.test(status()), () => "archived: " + status());
@@ -272,16 +315,15 @@ test("a new conversation starts from the archives page, is archived with its fir
 
   // Now an archive like the others: its reader, its tag, and the same window for what follows.
   assert.equal(page.location.search, "?key=claude%3Anew-1");
-  assert.equal(doc.getElementById("compose-intro").hidden, true);
-  const root = doc.getElementById("reader-content").shadowRoot;
-  await until(() => root.querySelectorAll("main article").length === 2, "reader shows the first turn");
+  await until(() => !root.querySelector("main.composing") && root.querySelectorAll("main article").length === 2, "reader shows the first turn");
   const stored = (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key: "claude:new-1" })).archive;
   assert.deepEqual(stored.tags, ["idées"]);
   assert.equal(stored.conversation.url, "https://claude.ai/chat/new-1");
-  assert.equal(doc.getElementById("relay-text").placeholder, "Répondre à Claude…");
+  assert.equal(field().placeholder, "Répondre à Claude…");
+  assert.ok(!byId(doc, "relay").classList.contains("collapsed"), "still open once archived: the talk goes on");
 
-  doc.getElementById("relay-text").value = "Continue";
-  press(page, doc.getElementById("relay-text"));
+  field().value = "Continue";
+  press(page, field());
   await until(() => /Réponse ajoutée/.test(status()), () => "second answer: " + status());
   assert.equal(windows.length, 1, "the same window");
   await until(() => root.querySelectorAll("main article").length === 4, "four messages");
@@ -342,14 +384,15 @@ test("« Répondre » says why a message could not go, keeps it, and offers to s
       await new Promise(resolve => setTimeout(resolve, 10));
     }
   };
-  await until(() => !doc.getElementById("relay").hidden, "relay offered");
-  doc.getElementById("relay-text").value = "Encore une question";
-  doc.getElementById("relay-send").click();
-  await until(() => /^Échec/.test(doc.getElementById("relay-status").textContent), () => "failed: " + doc.getElementById("relay-status").textContent);
-  assert.match(doc.getElementById("relay-status").textContent, /Zone de saisie introuvable/);
-  assert.equal(doc.getElementById("relay-text").value, "Encore une question", "kept to send again");
-  assert.equal(doc.getElementById("relay-show").hidden, false);
-  doc.getElementById("relay-show").click();
+  await until(() => !byId(doc, "relay").hidden, "relay offered");
+  byId(doc, "relay-text").value = "Encore une question";
+  byId(doc, "relay-send").click();
+  await until(() => /^Échec/.test(byId(doc, "relay-status").textContent), () => "failed: " + byId(doc, "relay-status").textContent);
+  assert.match(byId(doc, "relay-status").textContent, /Zone de saisie introuvable/);
+  assert.equal(byId(doc, "relay-text").value, "Encore une question", "kept to send again");
+  assert.equal(doc.getElementById("reader-content").shadowRoot.querySelectorAll(".message.live").length, 0, "nothing sent: the turn is taken back");
+  assert.equal(byId(doc, "relay-show").hidden, false);
+  byId(doc, "relay-show").click();
   await until(() => shown.length === 1, "window shown");
   assert.equal(JSON.stringify(shown[0]), JSON.stringify([7, { focused: true, state: "normal" }]));
 });

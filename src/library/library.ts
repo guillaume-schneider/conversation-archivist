@@ -23,6 +23,8 @@ import {
 } from "./folders";
 import { checkText, RefreshSession, refreshText } from "./refresh";
 import { RelaySession, relayProviders, type RelayProgress } from "./relay";
+import readerStyles from "../export/reader.css?raw";
+import relayStyles from "./relay.css?raw";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
 import { listArchives, readArchive, readFiles, renameArchive, type StoredFile } from "./store";
 import { cleanTag, deleteTag, hasTag, MAX_TAGS, renameTag, sameTag, setTags, tagCounts } from "./tags";
@@ -57,6 +59,10 @@ const reader = byId("reader");
 let readerUrls: string[] = [];
 /* « Répondre » in the reader: see sendRelay. */
 let relay: RelaySession | undefined;
+/** « Répondre » is optional: folded to a button unless the person opened it last time. */
+const RELAY_OPEN = "archivist.relay.open";
+/** Unfolded or folded in the conversation shown (undefined: as by default). */
+let relayExpanded: boolean | undefined;
 const relayForm = byId("relay") as HTMLFormElement;
 const relayText = byId("relay-text") as HTMLTextAreaElement;
 const relayStatus = byId("relay-status");
@@ -1254,6 +1260,12 @@ async function runExport(key: string, format: Format, button: HTMLButtonElement)
 /** Where a new conversation goes once archived: the folder and tag shown when it was started. */
 let composePlace = { folder: "", tag: "" };
 
+/** The reader's shadow root: the archive's page, the « Répondre » field at the end of its column. */
+function readerRoot(): ShadowRoot {
+  const content = byId("reader-content");
+  return content.shadowRoot ?? content.attachShadow({ mode: "open" });
+}
+
 /** The reader without an archive: a new conversation, started by its first message. */
 async function openComposer(provider: ArchiveSummary["provider"], folder: string, tag: string): Promise<void> {
   closeReader();
@@ -1263,28 +1275,27 @@ async function openComposer(provider: ArchiveSummary["provider"], folder: string
   document.title = "Nouvelle conversation · Mes archives";
   byId("reader-title").textContent = "Nouvelle conversation";
   reader.querySelector(".reader-actions")!.replaceChildren();
-  byId("reader-content").hidden = true;
-  const intro = byId("compose-intro");
-  intro.hidden = false;
   const name = providers[provider] ?? provider;
-  intro.querySelector(".compose-provider")!.textContent = name;
+  const style = document.createElement("style");
+  style.textContent = readerStyles;
+  const main = document.createElement("main");
+  main.className = "composing";
+  main.innerHTML = '<div class="thread"><div class="heading"><h1></h1><p></p></div></div>';
+  main.querySelector("h1")!.textContent = "Nouvelle conversation avec " + name;
+  const place = main.querySelector(".heading p")!;
+  const root = readerRoot();
+  root.replaceChildren(style, main);
   if (relay && (relay.archive.key || relay.archive.provider !== provider)) endRelay();
   if (!relayProviders.has(provider)) {
-    intro.querySelector(".compose-place")!.textContent = "Ce site ne permet pas encore d’ouvrir une conversation d’ici.";
+    place.textContent = "Ce site ne permet pas encore d’ouvrir une conversation d’ici.";
     return;
   }
   const filed = folders.find(item => item.id === folder);
   composePlace = { folder: filed?.id ?? "", tag: cleanTag(tag) };
-  intro.querySelector(".compose-place")!.textContent = "Elle s’ouvre sur le site dans une fenêtre en arrière-plan, et s’archive à chaque réponse" +
+  place.textContent = "Elle s’ouvre sur le site dans une fenêtre en arrière-plan, et s’archive à chaque réponse" +
     (filed ? ", rangée dans « " + filed.name + " »" : "") + (composePlace.tag ? ", avec le tag #" + composePlace.tag : "") + ".";
   relay ??= RelaySession.fresh(provider);
-  relayForm.hidden = false;
-  relayForm.dataset.provider = provider;
-  relayText.placeholder = "Écrire à " + name + "…";
-  if (!relay.sending) {
-    byId("relay-live").hidden = true;
-    showRelayState("");
-  }
+  mountRelay(root, "Écrire à " + name + "…", "", "Écrire à " + name, true);
   relayText.focus();
 }
 
@@ -1302,21 +1313,65 @@ async function placeNew(key: string): Promise<void> {
 
 function setUpRelay(archive: StoredArchive): void {
   if (relay && relay.archive.key !== archive.key) endRelay();
-  relayForm.hidden = !relayProviders.has(archive.provider);
-  if (relayForm.hidden) return;
+  if (!relayProviders.has(archive.provider)) {
+    relayForm.hidden = true;
+    return;
+  }
   relay ??= new RelaySession({ key: archive.key, url: archive.conversation.url, provider: archive.provider });
   const name = providers[archive.provider];
-  relayText.placeholder = "Répondre à " + name + "…";
-  relayForm.dataset.provider = archive.provider;
-  if (!relay.sending) {
-    byId("relay-live").hidden = true;
-    showRelayState("Envoyé dans la vraie conversation, ouverte dans une fenêtre en arrière-plan.");
+  mountRelay(readerRoot(), "Répondre à " + name + "…", "Envoyé dans la vraie conversation, ouverte dans une fenêtre en arrière-plan.", "Répondre à " + name);
+}
+
+/** Puts the field at the end of the conversation's column, with its styles (the page's do not reach in). */
+function mountRelay(root: ShadowRoot, placeholder: string, hint: string, label: string, open?: boolean): void {
+  const thread = root.querySelector(".thread");
+  if (!thread) return;
+  if (!root.querySelector("style.relay")) {
+    const style = document.createElement("style");
+    style.className = "relay";
+    style.textContent = relayStyles;
+    root.append(style);
   }
+  thread.append(relayForm);
+  relayForm.hidden = false;
+  relayText.placeholder = placeholder;
+  relayForm.dataset.label = label;
+  // Unfolded if asked, or as left in this conversation, or else as the person last chose.
+  expandRelay(open ?? relayExpanded ?? relayOpenByDefault(), { remember: false });
+  if (!relay?.sending) showRelayState(hint);
+  else showRelayLabel();
+}
+
+
+function relayOpenByDefault(): boolean {
+  try {
+    return localStorage.getItem(RELAY_OPEN) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function expandRelay(open: boolean, { remember = true, focus = false } = {}): void {
+  relayForm.classList.toggle("collapsed", !open);
+  relayForm.querySelector("#relay-open")!.setAttribute("aria-expanded", String(open));
+  if (remember) {
+    relayExpanded = open;
+    try { localStorage.setItem(RELAY_OPEN, String(open)); } catch {}
+  }
+  showRelayLabel();
+  if (focus) (open ? relayText : relayForm.querySelector<HTMLElement>("#relay-open")!).focus();
+}
+
+/** The folded button's text: how a reply is going, or what it does. */
+function showRelayLabel(): void {
+  const busy = relayForm.classList.contains("busy");
+  relayForm.querySelector(".relay-open-label")!.textContent = busy ? relayStatus.textContent : relayForm.dataset.label ?? "Répondre";
 }
 
 function endRelay(): void {
   void relay?.end();
   relay = undefined;
+  relayExpanded = undefined;
   relayForm.hidden = true;
 }
 
@@ -1324,22 +1379,70 @@ function showRelayState(text: string, { busy = false, failed = false } = {}): vo
   relayStatus.textContent = text;
   relayStatus.classList.toggle("failed", failed);
   relayForm.classList.toggle("busy", busy);
-  (byId("relay-send") as HTMLButtonElement).disabled = busy;
-  byId("relay-stop").hidden = !busy;
-  byId("relay-show").hidden = !failed;
+  relayForm.querySelector<HTMLButtonElement>("#relay-send")!.disabled = busy;
+  relayForm.querySelector<HTMLElement>("#relay-stop")!.hidden = !busy;
+  relayForm.querySelector<HTMLElement>("#relay-show")!.hidden = !failed;
+  showRelayLabel();
+}
+
+/**
+ * The turn under way, written into the thread like the archived ones: the question as typed,
+ * then the reply as the site writes it. The archive replaces both once saved.
+ */
+function liveTurn(root: ShadowRoot, question: string, name: string) {
+  const thread = root.querySelector(".thread")!;
+  const archived = thread.querySelectorAll("article.message");
+  const article = (role: string, label: string, number: number) => {
+    const element = document.createElement("article");
+    element.className = "message live " + role;
+    const header = document.createElement("header");
+    const who = document.createElement("strong");
+    who.textContent = label;
+    const index = document.createElement("span");
+    index.textContent = "№ " + number;
+    const state = document.createElement("span");
+    state.className = "live-state";
+    header.append(who, index, state);
+    const section = document.createElement("section");
+    element.append(header, section);
+    return { element, section, state };
+  };
+  const asked = article("user", "Vous", archived.length + 1);
+  asked.section.textContent = question;
+  const answer = article("assistant", name, archived.length + 2);
+  (archived[archived.length - 1] ?? thread.querySelector(".heading")!).after(asked.element, answer.element);
+  return {
+    asked,
+    answer,
+    state(text: string, failed = false) {
+      answer.state.textContent = text;
+      answer.element.classList.toggle("failed", failed);
+    },
+    write(html: string, markdown: string) {
+      if (html) answer.section.innerHTML = html;
+      else answer.section.textContent = markdown;
+    },
+    remove() {
+      asked.element.remove();
+      answer.element.remove();
+    }
+  };
+}
+
+/** The window shows the end of the page: a reply growing there stays in view. */
+function atBottom(): boolean {
+  return innerHeight + scrollY >= document.documentElement.scrollHeight - 160;
 }
 
 async function sendRelay(): Promise<void> {
   const session = relay;
   const text = relayText.value.trim();
   if (!session || !text || session.sending) return;
+  relayExpanded ??= true; // Talking: it stays open for this conversation, whatever the default.
   const name = providers[session.archive.provider];
   const started = !session.archive.key;
-  const live = byId("relay-live");
-  const reply = live.querySelector<HTMLElement>(".relay-reply")!;
-  live.querySelector(".relay-you")!.textContent = text;
-  reply.textContent = "";
-  live.hidden = false;
+  const turn = liveTurn(readerRoot(), text, name);
+  turn.answer.element.scrollIntoView?.({ block: "end" });
   relayText.value = "";
   const steps: Record<Exclude<RelayProgress["phase"], "writing">, string> = {
     opening: "Ouverture de la conversation…",
@@ -1348,17 +1451,26 @@ async function sendRelay(): Promise<void> {
     saving: "Enregistrement dans l’archive…"
   };
   showRelayState(steps.opening, { busy: true });
+  let written = false;
   const outcome = await session.reply(text, step => {
     if (relay !== session) return;
     if (step.phase === "writing") {
-      reply.textContent = step.markdown;
+      const follow = atBottom();
+      written = true;
+      turn.write(step.html, step.markdown);
+      turn.state("écrit…");
       showRelayState(name + " écrit…", { busy: true });
-      live.scrollIntoView?.({ block: "end" });
-    } else showRelayState(steps[step.phase], { busy: true });
+      if (follow) turn.answer.element.scrollIntoView?.({ block: "end" });
+      return;
+    }
+    if (step.phase === "waiting") turn.state("réfléchit…");
+    if (step.phase === "saving") turn.state("");
+    showRelayState(steps[step.phase], { busy: true });
   });
   if (relay !== session) return; // Reader left meanwhile.
   if (outcome.status === "done") {
     if (outcome.update.status !== "updated") {
+      turn.state("pas encore archivée", true);
       showRelayState("Réponse reçue, mais l’archive n’a pas été mise à jour : " + refreshText(outcome.update), { failed: true });
       return;
     }
@@ -1368,15 +1480,17 @@ async function sendRelay(): Promise<void> {
       void backgroundSync();
       history.replaceState(null, "", location.pathname + "?key=" + encodeURIComponent(key));
     }
-    await openReader(key);
+    // The saved archive takes the place of the turn under way, where the page stands.
+    await openReader(key, "", "", { keepPlace: !started });
     showRelayState(started ? "Conversation archivée. Continuez-la ici." : "Réponse ajoutée à l’archive.");
-    const messages = byId("reader-content").shadowRoot?.querySelectorAll("main article, main .message");
-    messages?.[messages.length - 1]?.scrollIntoView?.({ block: "start" });
     relayText.focus();
     return;
   }
-  if (outcome.markdown) reply.textContent = outcome.markdown;
-  if (!outcome.markdown && !reply.textContent) relayText.value ||= text; // Nothing sent: keep it to try again.
+  if (!written) {
+    // Nothing came back: the message is put back to be sent again.
+    turn.remove();
+    relayText.value ||= text;
+  } else turn.state(outcome.status === "stopped" ? "suivi arrêté" : "interrompue", outcome.status === "failed");
   if (outcome.status === "stopped") {
     showRelayState("Suivi arrêté. La réponse continue sur le site ; « Mettre à jour » la récupérera.");
     return;
@@ -1389,6 +1503,11 @@ relayForm.addEventListener("submit", event => {
   void sendRelay();
 });
 relayText.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !relayText.value) {
+    event.preventDefault();
+    expandRelay(false, { focus: true });
+    return;
+  }
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
   event.preventDefault();
   void sendRelay();
@@ -1401,6 +1520,8 @@ byId("new-conversation").addEventListener("click", () => {
   void route();
 });
 byId("relay-stop").addEventListener("click", () => relay?.stop());
+byId("relay-open").addEventListener("click", () => expandRelay(true, { focus: true }));
+byId("relay-close").addEventListener("click", () => expandRelay(false, { focus: true }));
 byId("relay-show").addEventListener("click", () => {
   void relay?.show().then(shown => {
     if (!shown) showRelayState("La fenêtre est fermée : le prochain envoi la rouvrira.");
@@ -1408,13 +1529,18 @@ byId("relay-show").addEventListener("click", () => {
 });
 addEventListener("pagehide", () => void relay?.end());
 
-async function openReader(key: string, query = "", messageId = ""): Promise<void> {
-  closeReader();
-  byId("list-view").hidden = true;
-  reader.hidden = false;
-  const content = byId("reader-content");
-  const root = content.shadowRoot ?? content.attachShadow({ mode: "open" });
-  root.textContent = "Chargement…";
+/** Shows an archive. `keepPlace`: it is already shown, and the page stays where it is (no flash, no jump). */
+async function openReader(key: string, query = "", messageId = "", { keepPlace = false } = {}): Promise<void> {
+  const place = scrollY;
+  const previousUrls = keepPlace ? readerUrls : [];
+  if (keepPlace) readerUrls = [];
+  else {
+    closeReader();
+    byId("list-view").hidden = true;
+    reader.hidden = false;
+  }
+  const root = readerRoot();
+  if (!keepPlace) root.textContent = "Chargement…";
   try {
     const { archive, files } = await load(key);
     document.title = archive.conversation.title + " · Mes archives";
@@ -1428,6 +1554,8 @@ async function openReader(key: string, query = "", messageId = ""): Promise<void
     const parsed = new DOMParser().parseFromString(page, "text/html");
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
     activateReader(root);
+    setUpRelay(archive); // At once: on a refresh in place, the field must not blink out.
+    previousUrls.forEach(url => URL.revokeObjectURL(url));
     const heading = root.querySelector<HTMLElement>(".heading h1");
     if (heading) {
       const text = document.createElement("span");
@@ -1444,7 +1572,8 @@ async function openReader(key: string, query = "", messageId = ""): Promise<void
         document.title = title + " · Mes archives";
       }));
     }
-    reader.scrollIntoView?.();
+    if (!keepPlace) reader.scrollIntoView?.();
+    else if (scrollY !== place) scrollTo({ top: place });
     if (query) {
       // The reader's own search then highlights the words and steps through them.
       const field = root.querySelector<HTMLInputElement>('main input[type="search"]');
@@ -1477,15 +1606,12 @@ async function openReader(key: string, query = "", messageId = ""): Promise<void
     actions.replaceChildren(move, exporter);
     allArchives = await listArchives();
     tagEditor(byId("reader-tags"), archive);
-    setUpRelay(archive);
   } catch (error) {
     root.textContent = error instanceof Error ? error.message : String(error);
   }
 }
 
 function closeReader(): void {
-  byId("compose-intro").hidden = true;
-  byId("reader-content").hidden = false;
   byId("reader-folder").hidden = true;
   byId("reader-tags").replaceChildren();
   readerUrls.forEach(url => URL.revokeObjectURL(url));

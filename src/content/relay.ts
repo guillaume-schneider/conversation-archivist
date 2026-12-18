@@ -16,7 +16,8 @@ export interface RelayState {
   url: string;
   conversationKey?: string;
   messageCount: number;
-  last?: { role: ArchivedMessage["role"]; markdown: string };
+  /** The newest message: its Markdown, and its HTML as the archive keeps it (sanitized). */
+  last?: { role: ArchivedMessage["role"]; markdown: string; html: string };
 }
 
 export interface RelaySent {
@@ -86,7 +87,7 @@ export async function relayState(provider: Provider, messages: () => Promise<Arc
     url: location.href,
     ...(key ? { conversationKey: key } : {}),
     messageCount: list.length,
-    ...(last ? { last: { role: last.role, markdown: last.markdown || last.text } } : {})
+    ...(last ? { last: { role: last.role, markdown: last.markdown || last.text, html: last.html } } : {})
   };
 }
 

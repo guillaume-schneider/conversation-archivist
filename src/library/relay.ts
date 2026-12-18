@@ -11,7 +11,7 @@ import { pause, RefreshSession, type RefreshOutcome } from "./refresh";
 
 export type RelayProgress =
   | { phase: "opening" | "sending" | "waiting" | "saving" }
-  | { phase: "writing"; markdown: string };
+  | { phase: "writing"; markdown: string; html: string };
 
 export type RelayOutcome =
   | { status: "done"; markdown: string; update: RefreshOutcome }
@@ -82,7 +82,7 @@ export class RelaySession extends RefreshSession {
           continue;
         }
         markdown = state.last!.markdown;
-        progress({ phase: "writing", markdown });
+        progress({ phase: "writing", markdown, html: state.last!.html });
         // Done once the site stops writing and the text holds still between two looks.
         if (!state.streaming && markdown === previous && markdown.trim()) break;
         previous = markdown;
