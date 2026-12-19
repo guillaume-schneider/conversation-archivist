@@ -112,7 +112,8 @@ test("archives are filed in colored folders from the list, by menu or by drag, a
   [...menu.querySelectorAll("button")].find(item => item.textContent === "Projet YAML").click();
   assert.equal(menu.hidden, true);
   await until(() => folderItems().includes("Projet YAML 1"), () => "counted: " + folderItems());
-  assert.equal(rowOf("Manifeste YAML").dataset.color, "bleu", "the row's edge takes the color");
+  // The folders' column is drawn before the rows: wait for the row too.
+  await until(() => rowOf("Manifeste YAML").dataset.color === "bleu", "the row's edge takes the color");
   const chip = rowOf("Manifeste YAML").querySelector(".folder-chip");
   assert.equal(chip.hidden, false);
   assert.equal(chip.dataset.color, "bleu");

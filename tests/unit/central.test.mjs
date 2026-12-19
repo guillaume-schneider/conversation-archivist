@@ -565,7 +565,8 @@ test("browsers share the central base: copies, updates, conflicts and deletions 
   await until(() => !folderOf("gemini:autre-3") && google.has("suppressions"), "gone from Drive, the deletion noted");
   brave.doc.getElementById("sync-now").click();
   await until(() => /1 archive supprimée ailleurs/.test(brave.text("settings-status")), "Brave follows");
-  assert.equal(brave.doc.querySelector('.archive[data-key="gemini:autre-3"]'), null);
+  // The list is drawn again after the report: wait for it rather than take it as done.
+  await until(() => !brave.doc.querySelector('.archive[data-key="gemini:autre-3"]'), "gone from Brave's list");
   assert.equal(folderOf("gemini:autre-3"), undefined, "not sent back");
   await until(() => !brave.doc.getElementById("sync-now").disabled, "Brave's click done");
 

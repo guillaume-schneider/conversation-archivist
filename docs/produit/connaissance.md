@@ -11,7 +11,8 @@ Le classement automatique peut repérer un passage et en conserver la source. L�
 | Français | Anglais | Sens |
 |---|---|---|
 | brin | strand | Un passage retenu d’une conversation, avec sa source. L’unité de base. |
-| folio | folio | Un assemblage de brins destiné à un lecteur : fiche de reprise, tableau, contexte pour un agent. |
+| fil | (à choisir) | Ce que la personne tient pour établi, dans ses mots, avec un statut et les brins qui l’appuient. L’unité de connaissance. |
+| folio | folio | Un assemblage de brins et de fils destiné à un lecteur : fiche de reprise, tableau, contexte pour un agent. |
 | Retenir | Keep | Le geste qui crée un brin. |
 | étiquette | label | Un mot libre posé sur un brin, comme « contrainte » ou « à revoir ». |
 
@@ -23,20 +24,33 @@ Le nom du produit se lit ainsi : on retient des brins, Brinfolio les rassemble e
 
 La conversation archivée est de l’information : linéaire, chronologique, écrite surtout par l’IA. La connaissance se construit par couches. Chaque couche est facultative et s’ajoute quand elle sert. Un brin seul est déjà utile.
 
+**La preuve et la connaissance sont deux choses.** Un brin dit « voilà ce qui a été dit, et où ». Un fil dit « voilà ce que je tiens pour établi ». La même idée retenue dans cinq conversations donne cinq brins, mais un seul fil, appuyé par les cinq. Un fil peut changer de statut, en remplacer un autre ; ses brins, eux, restent ce qui a été dit.
+
 | Couche | Geste | Exemple | Ce qu’on gagne |
 |---|---|---|---|
 | 1. Brin | Sélectionner, « Retenir » | « L’offre gratuite de l’hébergeur A limite à 100 Go par mois » | Ce qui compte est séparé du reste, avec une copie exacte et sa source. Un tableau garde ses cellules, une image sa référence au fichier. |
 | 2. Note | Écrire avec ses mots | « Largement assez : on est à 5 Go » | L’appropriation : le passage est relié à sa propre situation. |
 | 3. Étiquette | En poser une, libre | `contrainte` | Un classement qui naît de l’usage, pas d’une liste imposée. |
-| 4. Relation | Relier deux brins | Un brin de Claude, un mois plus tard : « la limite est passée à 30 Go ». Il **remplace** le premier. | La connaissance devient un réseau : un brin en précise, en contredit ou en remplace un autre, ou répond à une question. |
-| 5. Champs | Donner des champs à une étiquette | `contrainte` reçoit « valeur » et « vérifiée le » | L’étiquette devient un type, avec un tableau filtrable. |
-| 6. Folio | Réunir des brins pour un lecteur | Fiche de reprise, tableau des contraintes, contexte pour un agent | Des brins réutilisés dans un livrable : la preuve que c’était de la connaissance. |
+| 4. Fil | « En faire un fil », ou rattacher le brin à un fil | « On héberge sur l’offre gratuite de A : 100 Go suffisent » · validé · 2 brins | La connaissance a son propre objet : un énoncé, un statut, ses preuves, d’une ou plusieurs conversations. |
+| 5. Relation | Relier deux fils | Un mois plus tard : « La limite de A est passée à 30 Go, on passe à l’offre Pro ». Ce fil **remplace** le premier. | La connaissance devient un réseau : un fil en précise, en contredit ou en remplace un autre, ou répond à une question. |
+| 6. Champs | Donner des champs à une étiquette | `contrainte` reçoit « valeur » et « vérifiée le » | L’étiquette devient un type, avec un tableau filtrable. |
+| 7. Folio | Réunir des fils et des brins pour un lecteur | Contexte du projet pour une IA, fiche de reprise, tableau des contraintes | Une connaissance réutilisée dans un livrable : la preuve que c’en était une. |
 
-Trois principes en découlent :
+Quatre principes en découlent :
 
-- **On ne structure jamais avant d’enregistrer.** Retenir ne demande aucun choix. Note, étiquettes, relations et champs viennent quand ils servent.
+- **On ne structure jamais avant d’enregistrer.** Retenir ne demande aucun choix. Note, étiquettes, fils, relations et champs viennent quand ils servent.
 - **Les types ne sont pas fixés à l’avance.** « Décision », « exigence », « hypothèse », « piste écartée » ou « question ouverte » sont des étiquettes parmi d’autres. Une étiquette devient un type quand la personne lui donne des champs.
+- **Ce sur quoi le logiciel agit est fixé.** Les statuts d’un fil (proposé, validé, à vérifier, remplacé, abandonné) et les sortes de relations le sont : c’est d’eux que dépend ce qui entre dans le contexte d’un projet.
 - **Les relations portent l’évolution.** « Remplace », « contredit », « précise » et « répond à » suffisent pour savoir quelle option a été retenue, quand et pourquoi.
+
+## Contrôler la connaissance
+
+1. **La personne décide de ce qui est établi.** Rien n’est validé sans elle, même proposé par une IA.
+2. **Elle voit d’où ça vient.** Un fil montre ses brins, un brin montre les fils qu’il appuie, un clic mène au passage.
+3. **Elle voit ce qui a vieilli.** Un fil dont un brin a changé, un fil contredit ou sans source passent dans une file « À revoir ».
+4. **Les données sont à elle.** Les fils se lisent ailleurs : un export en fichiers Markdown, un par fil, avec des liens entre eux.
+
+**La connaissance revient dans les conversations.** Le contexte d’un dossier est un folio toujours à jour : ses fils validés et à vérifier, sans ceux qui sont remplacés ou abandonnés. Un clic le donne à une nouvelle conversation. La boucle se ferme : converser, retenir, consolider, réinjecter. [Plan des fils](../fils.md)
 
 **Exemple.** Trois contraintes retenues dans Claude, un tableau comparatif issu de ChatGPT et une capture annotée dans Gemini alimentent un folio « proposition client ». Les mêmes brins figurent dans le folio « cahier des charges technique ». La personne garde un seul endroit où vérifier le passage cité et deux documents conçus pour des lecteurs différents. Chaque folio peut citer le même brin avec son propre commentaire.
 

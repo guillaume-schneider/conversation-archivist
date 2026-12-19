@@ -1,6 +1,6 @@
 # Brins et folios — plan de mise en œuvre
 
-Le vocabulaire et le modèle en couches sont décrits dans [connaissance.md](produit/connaissance.md#vocabulaire). Ce document dit comment les construire dans le code, dans quel ordre, et où en est chaque étape.
+Le vocabulaire et le modèle en couches sont décrits dans [connaissance.md](produit/connaissance.md#vocabulaire). La connaissance consolidée à partir des brins, les fils, a son propre plan : [fils.md](fils.md). Ce document dit comment les construire dans le code, dans quel ordre, et où en est chaque étape.
 
 **Principe.** Tout se construit dans l’extension avant de toucher aux sites. Les brins vivent dans l’archive. Le lecteur des archives sert à les retenir, et la zone de saisie du relais (« Répondre », « Nouvelle conversation ») sert à les réinsérer. La surcouche dans ChatGPT, Claude et Gemini vient après, avec le même modèle.
 

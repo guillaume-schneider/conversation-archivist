@@ -77,6 +77,9 @@ export interface BrinRowActions {
   open(row: BrinRow): void;
   /** Filters the view by a label. */
   filter(label: string): void;
+  /** The fils the brin supports, to show and open: the evidence says what it is evidence of. */
+  fils?: { id: string; statement: string }[];
+  openFil?(id: string): void;
 }
 
 export function brinItem(row: BrinRow, actions: BrinRowActions): HTMLLIElement {
@@ -139,6 +142,22 @@ export function brinItem(row: BrinRow, actions: BrinRowActions): HTMLLIElement {
   go.addEventListener("click", () => actions.open(row));
   source.append(go);
   item.append(source);
+  if (actions.fils?.length) {
+    const supports = document.createElement("p");
+    supports.className = "brin-fils";
+    supports.append(actions.fils.length > 1 ? "Appuie les fils " : "Appuie le fil ");
+    actions.fils.forEach((fil, index) => {
+      if (index) supports.append(", ");
+      const link = document.createElement("button");
+      link.type = "button";
+      link.className = "brin-fil";
+      const flat = fil.statement.replace(/\s+/g, " ").trim();
+      link.textContent = "« " + (flat.length > 90 ? flat.slice(0, 89).trimEnd() + "…" : flat) + " »";
+      link.addEventListener("click", () => actions.openFil?.(fil.id));
+      supports.append(link);
+    });
+    item.append(supports);
+  }
   return item;
 }
 

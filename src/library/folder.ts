@@ -9,6 +9,7 @@ import { connectCentral } from "./central";
 import { DRIVE_FOLDER, driveSignedIn } from "./gdrive";
 import { findFoldersFile, importFolders, syncFolderList } from "./folders";
 import { syncFolioList } from "./folios";
+import { syncFilList } from "./fils";
 import { clearDownloadsIndex, downloadsAvailable, openDownloadsFolder } from "./downloads-folder";
 import { MemoryFolder } from "./memory-folder";
 import { noteSync } from "./sync-settings";
@@ -178,6 +179,9 @@ export async function syncFolder(interactive: boolean): Promise<SyncReport> {
   });
   await syncFolioList(root, "folder:" + root.name).catch(error => {
     report.failures.push("Folios — " + (error instanceof Error ? error.message : String(error)));
+  });
+  await syncFilList(root, "folder:" + root.name).catch(error => {
+    report.failures.push("Fils — " + (error instanceof Error ? error.message : String(error)));
   });
   const used = new Set((await listSyncRecords()).map(record => record.folder));
   const works = await pendingWork();

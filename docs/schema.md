@@ -41,3 +41,7 @@ Une conversation gardée dans les archives (`StoredArchive`) ajoute à `Conversa
 - `{ "kind": "text", "id", "markdown" }` : le texte de la personne entre les brins.
 
 Un folio change en entier : à la fusion, la version la plus récente gagne, une suppression en cas d’égalité. Un folio supprimé reste comme pierre tombale (`deleted: true`, sans éléments). Limites : titre de 120 caractères, 500 éléments, 20 000 caractères par texte.
+
+## Fils
+
+`fils.json`, au même endroit : `{ "fils": [...] }`, trié par `id`. Chaque fil (`Fil`) a `id`, `statement` (l’énoncé, 2 000 caractères au plus), `status` (`validated`, `to-check`, `proposed`, `replaced` ou `dropped`), `labels` facultatives, `folderId` facultatif (aucun : « Sans dossier »), `sources` (jusqu’à 100 brins désignés par `{ "archiveKey", "brinId" }`, sans copie), `createdAt` et `updatedAt`. Même fusion que les folios ; un fil supprimé reste comme pierre tombale (`deleted: true`, sans énoncé ni sources). [Plan des fils](fils.md)

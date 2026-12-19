@@ -3,6 +3,7 @@ import { renderMarkdown } from "../shared/markdown-render";
 import { findQuote, liveBrins, normalizeLabels, quoteOf, type BrinInput } from "../shared/brins";
 import type { Brin, StoredArchive } from "../shared/schema";
 import { deleteBrin, editBrin, keepBrin } from "./brins";
+import { attachSource, createFil, filsOf, listFils, MAX_STATEMENT, statusLabels } from "./fils";
 import brinStyles from "./brins.css?raw";
 import { listArchives, readArchive } from "./store";
 
@@ -604,11 +605,119 @@ function openEditor(brin: Brin, home: HTMLElement, { fresh = false, changed = fa
   if (fresh) actions.append(button("Annuler", "", () => void remove()));
   else actions.append(button("Supprimer", "danger", () => void remove()), button("Fermer", "", () => closePanel(true)));
   actions.append(button("Enregistrer", "primary", () => void save()));
-  element.append(actions);
+  // The brin first, then what it supports.
+  element.append(actions, filSection(brin, () => ({ note: note.value, labels: splitLabels(labels.value) })));
   note.focus();
 }
 
 /** Focus back on the message's marker, rebuilt by the change; or where it was. */
+/**
+ * The fils a brin supports, in its window: each opens in the « Fils » tab. The brin can be
+ * attached to a fil of its conversation's folder, or become one: the statement offered is its
+ * note, or else its passage, to be put in the person's words before creating it.
+ */
+function filSection(brin: Brin, typed: () => { note: string; labels: string[] }): HTMLElement {
+  const box = document.createElement("section");
+  box.className = "brin-fils-box";
+  box.setAttribute("aria-label", "Fils");
+  const heading = document.createElement("h3");
+  heading.textContent = "Fils";
+  const linked = document.createElement("ul");
+  linked.className = "brin-fil-list";
+  const attachRow = document.createElement("div");
+  attachRow.className = "brin-fil-attach";
+  attachRow.hidden = linked.hidden = true; // Until the fils are read.
+  const choose = document.createElement("select");
+  choose.setAttribute("aria-label", "Rattacher à un fil du dossier");
+  const attach = button("Rattacher", "", () => {
+    if (!choose.value || !shown) return;
+    void attachSource(choose.value, { archiveKey: shown.key, brinId: brin.id }).then(() => {
+      said.textContent = "Brin rattaché au fil.";
+      return refresh();
+    }, failure);
+  });
+  attachRow.append(choose, attach);
+  const start = button("En faire un fil", "", () => {
+    form.hidden = false;
+    start.hidden = true;
+    const { note } = typed();
+    statement.value = (note.trim() || brin.quote.exact.trim()).slice(0, MAX_STATEMENT);
+    statement.focus();
+    statement.select();
+  });
+  start.title = "Écrire ce que ce passage établit, dans vos mots : la connaissance, avec ce brin pour preuve";
+  const form = document.createElement("div");
+  form.className = "brin-fil-form";
+  form.hidden = true;
+  const statement = document.createElement("textarea");
+  statement.setAttribute("aria-label", "Énoncé du fil : ce que vous tenez pour établi");
+  statement.rows = 3;
+  const create = button("Créer le fil", "primary", () => {
+    if (!shown) return;
+    const key = shown.key;
+    void readArchive(key).then(archive => createFil({
+      statement: statement.value,
+      folderId: archive?.folderId,
+      labels: typed().labels,
+      sources: [{ archiveKey: key, brinId: brin.id }]
+    })).then(() => {
+      form.hidden = true;
+      start.hidden = false;
+      said.textContent = "Fil créé.";
+      return refresh();
+    }, failure);
+  });
+  const cancel = button("Annuler", "", () => { form.hidden = true; start.hidden = false; });
+  const formActions = document.createElement("div");
+  formActions.className = "brin-actions";
+  formActions.append(cancel, create);
+  form.append(statement, formActions);
+  statement.addEventListener("keydown", event => {
+    event.stopPropagation();
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); create.click(); }
+  });
+  const said = paragraph("", "brin-fil-said");
+  said.setAttribute("role", "status");
+  function failure(problem: unknown): void {
+    said.textContent = problem instanceof Error ? problem.message : String(problem);
+  }
+  async function refresh(): Promise<void> {
+    if (!shown) return;
+    const key = shown.key;
+    const [fils, archive] = await Promise.all([listFils(), readArchive(key)]);
+    const source = { archiveKey: key, brinId: brin.id };
+    const mine = filsOf(fils, source);
+    linked.replaceChildren(...mine.map(fil => {
+      const item = document.createElement("li");
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "brin-fil-open";
+      const flat = fil.statement.replace(/\s+/g, " ").trim();
+      open.textContent = (flat.length > 110 ? flat.slice(0, 109).trimEnd() + "…" : flat);
+      open.title = "Ouvrir ce fil dans l’onglet « Fils »";
+      open.addEventListener("click", () => {
+        const params = new URLSearchParams({ folder: fil.folderId ?? "none", view: "fils", status: fil.status, fil: fil.id });
+        history.pushState(null, "", "?" + params.toString());
+        dispatchEvent(new PopStateEvent("popstate"));
+      });
+      const state = document.createElement("span");
+      state.className = "brin-fil-status";
+      state.textContent = statusLabels[fil.status];
+      item.append(open, state);
+      return item;
+    }));
+    linked.hidden = mine.length === 0;
+    const others = fils.filter(fil => (fil.folderId ?? "") === (archive?.folderId ?? "") && !mine.includes(fil)
+      && fil.status !== "replaced" && fil.status !== "dropped");
+    choose.replaceChildren(Object.assign(document.createElement("option"), { value: "", textContent: "Rattacher à un fil du dossier…" }),
+      ...others.map(fil => Object.assign(document.createElement("option"), { value: fil.id, textContent: fil.statement.replace(/\s+/g, " ").slice(0, 80) })));
+    attachRow.hidden = others.length === 0;
+  }
+  box.append(heading, linked, attachRow, start, form, said);
+  void refresh();
+  return box;
+}
+
 function focusMarker(messageId: string, fallback: HTMLElement | undefined): void {
   const target = articleById(messageId)?.querySelector<HTMLElement>(".brin-marker") ?? (fallback?.isConnected ? fallback : undefined);
   target?.focus();

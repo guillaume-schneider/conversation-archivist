@@ -37,10 +37,15 @@ import { setUpPicker } from "./brin-picker";
 import { openGather } from "./gather-dialog";
 import { folioEntry, keepComposed, renderFolios } from "./folio-view";
 import { listFolios } from "./folios";
+import { filsOf, isStatus, listFils } from "./fils";
+import { inFolder, renderFils } from "./fil-view";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
 import { listArchives, readArchive, readFiles, renameArchive, type StoredFile } from "./store";
 import { cleanTag, deleteTag, hasTag, MAX_TAGS, renameTag, sameTag, setTags, tagCounts } from "./tags";
+
+/** The list's renders: one started after another makes the earlier one stop, so that slower reads never show older data over newer. Declared first: the page renders as it loads. */
+let listRender = 0;
 
 type Format = "zip" | "markdown" | "ai" | "ai-copy" | "html" | "json";
 
@@ -698,13 +703,17 @@ async function route(): Promise<void> {
 }
 
 async function renderList(): Promise<void> {
+  const current = ++listRender;
   let all: ArchiveSummary[];
+  let read: ArchiveFolder[];
   try {
-    [all, folders] = await Promise.all([listArchives(), listFolders()]);
+    [all, read] = await Promise.all([listArchives(), listFolders()]);
   } catch (error) {
     status.textContent = "Archives illisibles : " + (error instanceof Error ? error.message : String(error));
     return;
   }
+  if (current !== listRender) return;
+  folders = read;
   // Refreshed behind the settings, the list keeps the address to come back to.
   if (settingsView.hidden) listAddress = location.search;
   const total = all.reduce((sum, item) => sum + item.sizeBytes, 0);
@@ -733,10 +742,14 @@ async function renderList(): Promise<void> {
     ? "Aucune archive dans « " + folder.name + " ». Glissez-en une sur le dossier, ou utilisez « Ranger »."
     : "Toutes les archives sont rangées dans un dossier.";
   const view = shownView();
-  const folioCount = (await listFolios().catch(() => [])).length;
-  renderTabs(view, archives.length, archives.reduce((sum, item) => sum + (item.brinCount ?? 0), 0), folioCount);
+  const [folios, fils] = await Promise.all([listFolios().catch(() => []), listFils().catch(() => [])]);
+  if (current !== listRender) return;
+  const folioCount = folios.length;
+  const filCount = fils.filter(fil => inFolder(fil, shown) && fil.status !== "replaced" && fil.status !== "dropped").length;
+  renderTabs(view, archives.length, archives.reduce((sum, item) => sum + (item.brinCount ?? 0), 0), filCount, folioCount);
   list.hidden = view !== "";
   byId("brin-list").hidden = view !== "brins";
+  byId("fil-view").hidden = view !== "fils";
   byId("folio-view").hidden = view !== "folios";
   byId("label-filter").hidden = byId("brins-empty").hidden = true;
   // « Format IA » sits with the exports: in the folder's heading, on the tag's line without one,
@@ -745,6 +758,7 @@ async function renderList(): Promise<void> {
   shownBrins = [];
   showGather();
   if (view === "folios") return renderFolioView();
+  if (view === "fils") return renderFilView(folder?.name ?? "");
   if (view === "brins") return renderBrinView(archives, folder ? "« " + folder.name + " »" : shown === "none" ? "les archives sans dossier" : "");
   const terms = searchTerms(search.value);
   if (!terms.length) {
@@ -754,7 +768,7 @@ async function renderList(): Promise<void> {
   }
   const query = search.value;
   const matches = await findArchives(archives, terms);
-  if (query !== search.value) return; // Typed on meanwhile: the next render shows that.
+  if (query !== search.value || current !== listRender) return; // Typed on meanwhile: the next render shows that.
   byId("search-count").textContent = matches.length
     ? plural(matches.length, "conversation") + " · " + plural(matches.reduce((sum, match) => sum + match.hits, 0), "passage")
     : "Aucune archive ne contient « " + query.trim() + " ».";
@@ -878,12 +892,13 @@ function shorten(text: string, length: number): string {
 
 /* The « Brins » view: the brins of the archives shown, filtered by a label. See brin-list.ts. */
 
-type View = "brins" | "folios" | "";
+type View = "brins" | "fils" | "folios" | "";
+const views: View[] = ["", "brins", "fils", "folios"];
 
-/** "brins" for the « Brins » view, "folios" for the « Folios » one, "" for the conversations. */
+/** The view shown: "brins", "fils", "folios", or "" for the conversations. */
 function shownView(): View {
-  const view = new URLSearchParams(location.search).get("view");
-  return view === "brins" || view === "folios" ? view : "";
+  const view = new URLSearchParams(location.search).get("view") as View | null;
+  return view && views.includes(view) ? view : "";
 }
 
 /** The label the « Brins » view is filtered by, "" for none. */
@@ -897,21 +912,22 @@ function showView(view: View, label = ""): void {
 
 byId("view-archives").addEventListener("click", () => showView(""));
 byId("view-brins").addEventListener("click", () => showView("brins"));
+byId("view-fils").addEventListener("click", () => showView("fils"));
 byId("view-folios").addEventListener("click", () => showView("folios"));
 byId("view-tabs").addEventListener("keydown", event => {
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-  const tabs = ["view-archives", "view-brins", "view-folios"];
-  const at = ["", "brins", "folios"].indexOf(shownView());
+  const tabs = ["view-archives", "view-brins", "view-fils", "view-folios"];
+  const at = views.indexOf(shownView());
   const other = tabs[(at + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]!;
   byId(other).click();
   byId(other).focus();
 });
 
 /** The tabs, with their counts, once something is archived. */
-function renderTabs(view: View, archives: number, brins: number, folios: number): void {
+function renderTabs(view: View, archives: number, brins: number, fils: number, folios: number): void {
   // Always there once something is archived: the « Brins » tab says what brins are, even empty.
   byId("view-tabs").hidden = !allArchives.length && view === "";
-  for (const [id, value, count] of [["view-archives", "", archives], ["view-brins", "brins", brins], ["view-folios", "folios", folios]] as const) {
+  for (const [id, value, count] of [["view-archives", "", archives], ["view-brins", "brins", brins], ["view-fils", "fils", fils], ["view-folios", "folios", folios]] as const) {
     const tab = byId(id);
     tab.setAttribute("aria-selected", String(view === value));
     tab.tabIndex = view === value ? 0 : -1;
@@ -938,6 +954,61 @@ function renderFolioView(): Promise<void> {
   }).catch(error => {
     status.textContent = "Folios illisibles : " + (error instanceof Error ? error.message : String(error));
   });
+}
+
+/* The « Fils » view: the fils of the folder shown (see fil-view.ts). */
+
+function renderFilView(folderName: string): Promise<void> {
+  byId("folder-empty").hidden = true;
+  search.parentElement!.hidden = false;
+  const placeholder = "Rechercher dans les fils" + (folderName ? " de « " + folderName + " »" : "");
+  search.placeholder = placeholder;
+  search.setAttribute("aria-label", placeholder);
+  byId("search-count").textContent = "";
+  const params = new URLSearchParams(location.search);
+  const chosen = params.get("status");
+  return renderFils(byId("fil-view"), {
+    summaries: () => allArchives,
+    folder: shownFolder(),
+    folderName,
+    folderNames: new Map(folders.map(folder => [folder.id, folder.name])),
+    query: search.value,
+    status: isStatus(chosen) ? chosen : "",
+    focus: params.get("fil") ?? "",
+    chooseStatus: next => showFils(next),
+    refresh: () => void renderList(),
+    openBrin,
+    dialog: byId("gather-dialog") as HTMLDialogElement,
+    copy: copyText,
+    save: saveText,
+    start: text => startConversation(text),
+    ask: (title, text, ok) => askUser({ title, text: [text], ok, danger: ok === "Supprimer" })
+  }).catch(error => {
+    status.textContent = "Fils illisibles : " + (error instanceof Error ? error.message : String(error));
+  });
+}
+
+/** The « Fils » view, filtered by a status, or showing a fil. */
+function showFils(status: string, fil = ""): void {
+  const params = new URLSearchParams();
+  if (shownFolder()) params.set("folder", shownFolder());
+  if (shownTag()) params.set("tag", shownTag());
+  params.set("view", "fils");
+  if (status) params.set("status", status);
+  if (fil) params.set("fil", fil);
+  history.pushState(null, "", "?" + params.toString());
+  void route();
+}
+
+/** Opens a fil in its folder's « Fils » view, whatever its status. */
+async function openFil(id: string): Promise<void> {
+  const fil = (await listFils()).find(each => each.id === id);
+  if (!fil) return;
+  const params = new URLSearchParams({ view: "fils", status: fil.status, fil: id });
+  if (fil.folderId) params.set("folder", fil.folderId);
+  else params.set("folder", "none");
+  history.pushState(null, "", "?" + params.toString());
+  void route();
 }
 
 /** The list of folios (""), or the page of one. */
@@ -977,7 +1048,13 @@ async function renderBrinView(archives: ArchiveSummary[], scope: string): Promis
   filter.hidden = chips.length === 0;
   const terms = searchTerms(query);
   const shownRows = filterBrins(rows, label, terms);
-  byId("brin-list").replaceChildren(...shownRows.map(row => brinItem(row, { open: openBrin, filter: choose })));
+  const fils = await listFils().catch(() => []);
+  if (current !== brinRender) return;
+  byId("brin-list").replaceChildren(...shownRows.map(row => brinItem(row, {
+    open: openBrin, filter: choose,
+    fils: filsOf(fils, { archiveKey: row.summary.key, brinId: row.brin.id }),
+    openFil: id => void openFil(id)
+  })));
   shownBrins = shownRows;
   showGather();
   byId("search-count").textContent = !terms.length ? ""

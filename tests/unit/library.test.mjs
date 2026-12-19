@@ -379,7 +379,8 @@ test("the backup folder mirrors the library, survives a restart and restores it"
   assert.deepEqual(Buffer.from(root.file(folder + "/assets/image-0001.png").data), png);
   assert.match(Buffer.from(root.file(folder + "/conversation.md").data).toString(), /R1/);
   assert.ok(Buffer.from(root.file(folder + "/conversation.html").data).toString().includes('src="assets/image-0001.png"'));
-  assert.match(text("backup-status"), /^« Archives IA » : chaque conversation y a son sous-dossier/);
+  // The panel is drawn again after the copy's message: wait for it.
+  await until(() => /^« Archives IA » : chaque conversation y a son sous-dossier/.test(text("backup-status")), () => "backup status: " + text("backup-status"));
   assert.equal(text("backup-state"), "À jour");
 
   // An update replaces the image; the folder follows without a click.

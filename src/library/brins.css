@@ -184,3 +184,17 @@ article:hover .brin-add, article:focus-within .brin-add, .brin-add:focus-visible
 .brin-panel .brin-error { margin: 8px 0 0; color: var(--danger); }
 
 .brins-elsewhere { position: relative; margin: 30px 0; display: flex; }
+
+/* The fils a brin supports, in its window (filSection in brin-reader.ts). */
+.brin-panel .brin-fils-box { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.brin-panel .brin-fils-box h3 { margin: 0 0 6px; font-size: 13px; color: var(--text-strong); }
+.brin-panel .brin-fil-list { display: grid; gap: 4px; margin: 0 0 8px; padding: 0; list-style: none; }
+.brin-panel .brin-fil-list li { display: flex; align-items: baseline; gap: 8px; }
+.brin-panel .brin-fil-open { flex: 1; padding: 0; color: var(--accent); text-align: left; background: none; border: 0; cursor: pointer; }
+.brin-panel .brin-fil-open:hover { text-decoration: underline; background: none; }
+.brin-panel .brin-fil-status { flex: none; color: var(--text-muted); font-size: 12px; }
+.brin-panel .brin-fil-attach { display: flex; gap: 6px; margin-bottom: 8px; }
+.brin-panel .brin-fil-attach select { flex: 1; min-width: 0; font: inherit; }
+.brin-panel .brin-fil-form { margin-top: 6px; }
+.brin-panel .brin-fil-said { margin: 6px 0 0; color: var(--text-muted); font-size: 12px; }
+.brin-panel .brin-fil-said:empty { display: none; }
