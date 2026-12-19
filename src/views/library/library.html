@@ -98,10 +98,13 @@
       <section class="settings-group" aria-labelledby="settings-list-title">
         <h3 id="settings-list-title" class="settings-group-title">Liste des conversations</h3>
         <div class="settings-card list-prefs">
-          <p class="settings-hint list-prefs-intro">Ce que montre chaque conversation de la liste. Gardé pour ce navigateur.</p>
+          <p class="settings-hint list-prefs-intro">Ce que montre chaque conversation de la liste, et dans quel ordre. Gardé pour ce navigateur.</p>
           <div id="list-shown" class="list-shown" role="group" aria-label="Informations affichées"></div>
           <div class="list-choices">
             <label>Boutons d’action
+            <label>Trier par
+              <select id="list-sort"></select>
+            </label>
               <select id="list-actions">
                 <option value="always">Toujours visibles</option>
                 <option value="hover">Au survol seulement</option>

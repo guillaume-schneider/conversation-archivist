@@ -30,7 +30,7 @@ import {
 } from "../../data/folders";
 import { checkText, RefreshSession, refreshText } from "./refresh";
 import { liveWriter } from "./live-writer";
-import { LIST_DEFAULTS, LIST_KEY, LIST_SHOWN, listPrefs, saveListPrefs, type ListPrefs } from "./list-prefs";
+import { LIST_DEFAULTS, LIST_KEY, LIST_SHOWN, LIST_SORTS, listPrefs, saveListPrefs, sortSummaries, type ListPrefs, type ListSort } from "./list-prefs";
 import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, type RelayProgress } from "./relay";
 import type { RelayChoices, RelayModel } from "../../capture/relay";
 import baseStyles from "../export/reader.css?raw";
@@ -749,7 +749,7 @@ async function renderList(): Promise<void> {
   allArchives = all;
   renderFolders(all);
   renderTags();
-  const archives = all.filter(inScope);
+  const archives = sortSummaries(all.filter(inScope), shownPrefs.sort, provider => providers[provider as keyof typeof providers] ?? provider);
   const shown = shownFolder();
   const folder = folders.find(item => item.id === shown);
   const tag = shownTag();
@@ -1237,7 +1237,7 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
     find(".figures").textContent = [plural(match.hits, "passage"), ...resources].join(" · ");
     const excerpts = find<HTMLElement>(".excerpts");
     excerpts.replaceChildren(...excerptList(match));
-    excerpts.hidden = match.excerpts.length === 0;
+    excerpts.hidden = match.excerpts.length === 0 || !prefs.excerpts;
   }
   const open = () => openArchive(summary.key, match?.excerpts[0]?.messageId);
   find(".title").addEventListener("click", open);
@@ -1285,6 +1285,11 @@ function showListPrefs(): void {
   (byId("list-actions") as HTMLSelectElement).value = shownPrefs.actions;
   (byId("list-density") as HTMLSelectElement).value = shownPrefs.density;
   (byId("list-reset") as HTMLButtonElement).disabled = JSON.stringify(shownPrefs) === JSON.stringify(LIST_DEFAULTS);
+  const sort = byId("list-sort") as HTMLSelectElement;
+  if (!sort.options.length) {
+    sort.append(...LIST_SORTS.map(({ key, label }) => new Option(label, key)));
+  }
+  sort.value = shownPrefs.sort;
 }
 
 function setListPrefs(prefs: ListPrefs): void {
@@ -1298,6 +1303,10 @@ function setListPrefs(prefs: ListPrefs): void {
 byId("list-actions").addEventListener("change", event => setListPrefs({ ...shownPrefs, actions: (event.target as HTMLSelectElement).value === "hover" ? "hover" : "always" }));
 byId("list-density").addEventListener("change", event => setListPrefs({ ...shownPrefs, density: (event.target as HTMLSelectElement).value === "compact" ? "compact" : "comfortable" }));
 byId("list-reset").addEventListener("click", () => setListPrefs({ ...LIST_DEFAULTS }));
+byId("list-sort").addEventListener("change", event => {
+  const value = (event.target as HTMLSelectElement).value as ListSort;
+  setListPrefs({ ...shownPrefs, sort: LIST_SORTS.some(each => each.key === value) ? value : "updated" });
+});
 // Chosen in another archives page: followed here.
 addEventListener("storage", event => {
   if (event.key !== LIST_KEY && event.key !== null) return;

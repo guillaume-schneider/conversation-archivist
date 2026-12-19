@@ -175,7 +175,7 @@ test("the list shows on each row what « Paramètres » says, in this browser, a
 
   // The switches of « Paramètres ».
   const switches = Object.fromEntries([...doc.querySelectorAll("#list-shown input")].map(input => [input.dataset.pref, input]));
-  assert.deepEqual(Object.keys(switches), ["provider", "folder", "tags", "messages", "media", "size", "updated", "created", "source"]);
+  assert.deepEqual(Object.keys(switches), ["provider", "folder", "tags", "messages", "media", "size", "updated", "created", "source", "excerpts"]);
   assert.ok(Object.values(switches).every(input => input.checked), "all shown at first");
   assert.equal(doc.getElementById("list-reset").disabled, true);
   const flip = key => { switches[key].checked = !switches[key].checked; switches[key].dispatchEvent(new page.Event("change")); };
@@ -209,4 +209,42 @@ test("the list shows on each row what « Paramètres » says, in this browser, a
   page.dispatchEvent(new page.StorageEvent("storage", { key: "archivist.list" }));
   await until(() => item().querySelector(".figures").hidden, "no figures: their line goes");
   assert.equal(switches.messages.checked, false);
+});
+
+test("the list is in the order « Paramètres » says, and a search shows its passages or not", async t => {
+  const factory = new IDBFactory();
+  const { page, doc, toWorker, start } = library(t, factory);
+  const day = d => "2026-12-" + d + "T10:00:00.000Z";
+  const saved = [
+    archiveOf("gemini:b", "Bravo", { createdAt: day(10), updatedAt: day(18) }),
+    archiveOf("gemini:a", "alpha", { createdAt: day(12), updatedAt: day(16), messages: [message("u1", "user", "Bonjour alpha " + "long ".repeat(400)), message("a1", "assistant", "Salut")] }),
+    archiveOf("gemini:c", "Charlie", { createdAt: day(14), updatedAt: day(14) })
+  ];
+  for (const archive of saved) assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive, dropped: [] })).error, undefined);
+  start();
+  await until(() => doc.querySelectorAll(".archive").length === 3, "three rows");
+  assert.deepEqual(titles(doc), ["Bravo", "alpha", "Charlie"], "the latest update first");
+  const sort = doc.getElementById("list-sort");
+  assert.deepEqual([...sort.options].map(option => option.value), ["updated", "created", "title", "size", "provider"]);
+  const sortBy = async (value, expected) => {
+    sort.value = value;
+    sort.dispatchEvent(new page.Event("change"));
+    await until(() => titles(doc).join() === expected.join(), () => value + ": " + titles(doc).join());
+  };
+  await sortBy("created", ["Charlie", "alpha", "Bravo"]);
+  await sortBy("title", ["alpha", "Bravo", "Charlie"]);
+  await sortBy("size", ["alpha", "Bravo", "Charlie"]);
+  assert.deepEqual(JSON.parse(page.localStorage.getItem("archivist.list")), { sort: "size" });
+
+  // A search lists by what it found, with its passages unless they are hidden.
+  const search = doc.getElementById("search");
+  search.value = "Bonjour";
+  search.dispatchEvent(new page.Event("input"));
+  await until(() => doc.querySelectorAll(".archive .excerpts:not([hidden])").length === 3, "the passages");
+  const excerpts = doc.querySelector("#list-shown input[data-pref=excerpts]");
+  excerpts.checked = false;
+  excerpts.dispatchEvent(new page.Event("change"));
+  await until(() => doc.querySelectorAll(".archive .excerpts:not([hidden])").length === 0, "no passages");
+  assert.match(doc.querySelector(".archive .figures").textContent, /^1 passage/, "their count stays");
+  assert.deepEqual(JSON.parse(page.localStorage.getItem("archivist.list")), { excerpts: false, sort: "size" });
 });
