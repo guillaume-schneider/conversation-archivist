@@ -57,9 +57,23 @@
           <div class="search-bar">
             <input id="search" type="search" placeholder="Rechercher dans toutes les archives" aria-label="Rechercher dans toutes les archives" autocomplete="off" />
             <span id="search-count" aria-live="polite"></span>
+            <button id="select-mode" type="button" aria-pressed="false" aria-controls="archives" title="Cocher des conversations pour les ranger, taguer, mettre à jour, exporter ou supprimer ensemble">Sélectionner</button>
             <button id="gather" type="button" title="Les brins affichés en un seul texte, groupés par étiquette : à copier, enregistrer ou donner à une nouvelle conversation" hidden>Composer un folio</button>
           </div>
           <div id="label-filter" class="label-filter" role="group" aria-label="Filtrer par étiquette" hidden></div>
+          <div id="selection-bar" role="toolbar" aria-label="Actions sur les conversations sélectionnées" hidden>
+            <span class="selection-count" aria-live="polite"></span>
+            <button id="select-all" type="button"></button>
+            <button id="select-none" type="button" title="Désélectionner tout (Échap)">Désélectionner</button>
+            <span class="selection-actions">
+              <button id="picked-move" type="button" aria-haspopup="menu" title="Ranger les conversations sélectionnées dans un dossier">Ranger ▾</button>
+              <button id="picked-tags" type="button" aria-haspopup="menu" title="Ajouter ou retirer un tag sur les conversations sélectionnées">Tags ▾</button>
+              <button id="picked-refresh" type="button" title="Ouvre chaque conversation sélectionnée dans une fenêtre à part, la met à jour et la referme">Mettre à jour</button>
+              <button id="picked-ai" type="button" class="ai-export" title="Les conversations sélectionnées en un seul texte qu’une IA lit bien : à copier, enregistrer ou donner à une nouvelle conversation">Format IA</button>
+              <button id="picked-export" type="button" title="Les conversations sélectionnées dans un seul ZIP, restaurable avec leurs dossiers">Exporter (ZIP)</button>
+              <button id="picked-delete" type="button" class="danger">Supprimer</button>
+            </span>
+          </div>
           <ul id="archives"></ul>
           <ul id="brin-list" class="brin-list" hidden></ul>
           <p id="brins-empty" hidden></p>
@@ -245,6 +259,7 @@
 
     <template id="row">
       <li class="archive">
+        <label class="pick" title="Sélectionner (Maj + clic : jusqu’à celle-ci)"><input type="checkbox" /></label>
         <div class="archive-main">
           <span class="provider"></span>
           <span class="folder-chip" hidden><span class="dot" aria-hidden="true"></span><span class="name"></span></span>

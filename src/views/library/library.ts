@@ -778,6 +778,7 @@ async function renderList(): Promise<void> {
   shownSummaries = archives;
   shownBrins = [];
   showGather();
+  showSelection();
   if (view === "folios") return renderFolioView();
   if (view === "fils") return renderFilView(folder?.name ?? "");
   if (view === "brins") return renderBrinView(archives, folder ? "« " + folder.name + " »" : shown === "none" ? "les archives sans dossier" : "");
@@ -785,6 +786,7 @@ async function renderList(): Promise<void> {
   if (!terms.length) {
     byId("search-count").textContent = "";
     list.replaceChildren(...pending, ...archives.map(summary => row(summary)));
+    showSelection();
     return;
   }
   const query = search.value;
@@ -797,6 +799,7 @@ async function renderList(): Promise<void> {
   list.replaceChildren(...matches.map(match => row(byKey.get(match.key)!, match)));
   shownSummaries = matches.map(match => byKey.get(match.key)!);
   showGather();
+  showSelection();
 }
 
 /* « Format IA » of the conversations shown (with the folder's exports), « Composer un folio » of
@@ -870,12 +873,12 @@ function openFolioDialog(): void {
   });
 }
 
-async function openAiDialog(button: HTMLButtonElement): Promise<void> {
+async function openAiDialog(button: HTMLButtonElement, chosen?: ArchiveSummary[]): Promise<void> {
   const dialog = byId("gather-dialog") as HTMLDialogElement;
-  const scope = shownScope();
+  const scope = chosen ? { kind: "archives" as const, name: phrase(chosen.length, "conversation sélectionnée", "conversations sélectionnées") } : shownScope();
   // The search narrows the conversations only where it looks in them.
-  const query = shownView() === "brins" ? "" : search.value.trim();
-  const summaries = shownSummaries;
+  const query = chosen || shownView() === "brins" ? "" : search.value.trim();
+  const summaries = chosen ?? shownSummaries;
   button.disabled = true;
   const label = button.textContent;
   button.textContent = "Préparation…";
@@ -892,7 +895,7 @@ async function openAiDialog(button: HTMLButtonElement): Promise<void> {
   const byKey = new Map(archives.map(archive => [archive.key, archive]));
   openGather(dialog, {
     heading: "Format IA · " + scope.name,
-    intro: "Les conversations affichées" + (query ? " qui contiennent « " + query + " »" : "")
+    intro: (chosen ? "Les conversations sélectionnées" : "Les conversations affichées") + (query ? " qui contiennent « " + query + " »" : "")
       + ", en un seul texte qu’une IA lit bien : chacune entre ses balises, avec son titre et ses dates. Décochez celles à laisser de côté.",
     items: summaries.filter(summary => byKey.has(summary.key)).map(summary => ({
       id: summary.key,
@@ -1232,9 +1235,205 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   wireExporter(find(".export"), summary.key);
   find(".delete").addEventListener("click", () => void remove(summary));
   item.dataset.key = summary.key;
+  wirePick(item, find<HTMLInputElement>(".pick input"), summary);
   find(".refresh").addEventListener("click", () => void runSession("update", [summary]));
   showRefresh(item);
   return item;
+}
+
+/*
+ * Several conversations at once, once « Sélectionner » is pressed: each row has a box to tick
+ * (Shift + click ticks those between), and a bar over the list acts on those ticked. « Terminer »
+ * (or Escape) leaves it, nothing ticked. The selection holds the keys, and keeps those still
+ * shown as the list is drawn again (a search, a folder, an action done).
+ */
+/** A count and its words, one or many (« 1 archive supprimée », « 2 archives supprimées »). */
+function phrase(count: number, one: string, many: string): string {
+  return count + " " + (count > 1 ? many : one);
+}
+
+let selecting = false;
+const selectMode = byId("select-mode") as HTMLButtonElement;
+const picked = new Set<string>();
+let lastPicked: string | undefined;
+const selectionBar = byId("selection-bar");
+
+function wirePick(item: HTMLElement, box: HTMLInputElement, summary: ArchiveSummary): void {
+  box.checked = picked.has(summary.key);
+  item.classList.toggle("picked", box.checked);
+  box.setAttribute("aria-label", "Sélectionner « " + summary.title + " »");
+  box.addEventListener("click", event => {
+    const keys = Array.from(list.querySelectorAll<HTMLElement>(".archive[data-key]"), row => row.dataset.key!);
+    const from = lastPicked ? keys.indexOf(lastPicked) : -1;
+    const to = keys.indexOf(summary.key);
+    // Shift + click: every one between the last ticked and this one takes this one's state.
+    const range = event.shiftKey && from >= 0 && to >= 0 ? keys.slice(Math.min(from, to), Math.max(from, to) + 1) : [summary.key];
+    for (const key of range) box.checked ? picked.add(key) : picked.delete(key);
+    lastPicked = summary.key;
+    showSelection();
+  });
+}
+
+/** The selection: kept to the conversations shown, ticked in their rows, said in the bar. */
+function showSelection(): void {
+  const listed = shownView() === "" ? shownSummaries : [];
+  const shown = new Set(listed.map(summary => summary.key));
+  for (const key of picked) if (!shown.has(key)) picked.delete(key);
+  for (const row of list.querySelectorAll<HTMLElement>(".archive[data-key]")) {
+    const on = picked.has(row.dataset.key!);
+    row.classList.toggle("picked", on);
+    const box = row.querySelector<HTMLInputElement>(".pick input");
+    if (box) box.checked = on;
+  }
+  if (!listed.length && selecting) selecting = false;
+  const count = picked.size;
+  list.classList.toggle("selecting", selecting);
+  selectMode.textContent = selecting ? "Terminer" : "Sélectionner";
+  selectMode.setAttribute("aria-pressed", String(selecting));
+  selectionBar.hidden = !selecting;
+  selectionBar.querySelector(".selection-count")!.textContent = count
+    ? phrase(count, "conversation sélectionnée", "conversations sélectionnées") : "Cochez des conversations";
+  const all = byId("select-all") as HTMLButtonElement;
+  all.textContent = "Tout sélectionner (" + listed.length + ")";
+  all.hidden = count >= listed.length;
+  byId("select-none").hidden = count === 0;
+  for (const button of selectionBar.querySelectorAll<HTMLButtonElement>(".selection-actions button")) button.disabled = count === 0;
+  (byId("picked-refresh") as HTMLButtonElement).disabled ||= Boolean(session);
+}
+
+/** Into the selection, or out of it, nothing ticked then. */
+function setSelecting(on: boolean): void {
+  selecting = on;
+  if (!on) {
+    picked.clear();
+    lastPicked = undefined;
+  }
+  showSelection();
+}
+
+selectMode.addEventListener("click", () => setSelecting(!selecting));
+
+function pickedSummaries(): ArchiveSummary[] {
+  return shownSummaries.filter(summary => picked.has(summary.key));
+}
+
+function clearSelection(): void {
+  picked.clear();
+  lastPicked = undefined;
+  showSelection();
+}
+
+byId("select-all").addEventListener("click", () => {
+  for (const summary of shownSummaries) picked.add(summary.key);
+  showSelection();
+});
+byId("select-none").addEventListener("click", clearSelection);
+addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !selecting || event.defaultPrevented) return;
+  if (closeMoveMenu || document.querySelector("dialog[open]")) return;
+  if ((event.target as Element | null)?.closest?.("input:not([type=checkbox]), textarea, [contenteditable='true']")) return;
+  setSelecting(false);
+});
+
+byId("picked-move").addEventListener("click", event => {
+  openMoveMenu(event.currentTarget as HTMLButtonElement, pickedSummaries(), () => void renderList());
+});
+byId("picked-tags").addEventListener("click", event => openTagMenu(event.currentTarget as HTMLButtonElement, pickedSummaries()));
+byId("picked-refresh").addEventListener("click", () => void runSession("update", pickedSummaries()));
+byId("picked-ai").addEventListener("click", event => void openAiDialog(event.currentTarget as HTMLButtonElement, pickedSummaries()));
+byId("picked-export").addEventListener("click", event => {
+  const chosen = pickedSummaries();
+  const filedIn = folders.filter(folder => chosen.some(summary => folderOf(summary, folders)?.id === folder.id));
+  void exportArchives(chosen, filedIn, "selection-" + new Date().toISOString().slice(0, 10), event.currentTarget as HTMLButtonElement,
+    phrase(chosen.length, "conversation exportée", "conversations exportées") + ".");
+});
+byId("picked-delete").addEventListener("click", () => void removeMany(pickedSummaries()));
+
+/** Files several archives in a folder (none: out of any), said once. */
+async function fileMany(keys: string[], folderId: string | undefined): Promise<void> {
+  let moved = 0;
+  try {
+    for (const key of keys) if (await moveArchive(key, folderId)) moved++;
+    const folder = folders.find(item => item.id === folderId);
+    const count = plural(moved, "conversation");
+    confirmation(folder ? count + " rangée" + (moved > 1 ? "s" : "") + " dans « " + folder.name + " »." : count + " retirée" + (moved > 1 ? "s" : "") + " de leur dossier.");
+  } catch (error) {
+    status.textContent = "Rangement impossible : " + (error instanceof Error ? error.message : String(error));
+  }
+  void backgroundSync();
+}
+
+/**
+ * The tags of the conversations selected: each known tag, ticked when they all have it (mixed
+ * when some do); a click gives it to all, or takes it off all that have it. A new one is typed.
+ */
+function openTagMenu(button: HTMLButtonElement, chosen: ArchiveSummary[]): void {
+  const apply = async (tag: string, add: boolean) => {
+    closeMoveMenu?.();
+    let changed = 0;
+    try {
+      for (const summary of chosen) {
+        const tags = summary.tags ?? [];
+        const has = tags.some(each => sameTag(each, tag));
+        if (has === add) continue;
+        if (add && tags.length >= MAX_TAGS) continue;
+        if (await setTags(summary.key, add ? [...tags, tag] : tags.filter(each => !sameTag(each, tag)), knownTags())) changed++;
+      }
+      confirmation("#" + tag + (add ? " ajouté à " : " retiré de ") + plural(changed, "conversation") + ".");
+      void backgroundSync();
+    } catch (error) {
+      status.textContent = "Tags impossibles à enregistrer : " + (error instanceof Error ? error.message : String(error));
+    }
+    await renderList();
+  };
+  const choices: HTMLElement[] = knownTags().map(tag => {
+    const count = chosen.filter(summary => hasTag(summary, tag)).length;
+    const state = count === chosen.length ? true : count ? "mixed" : false;
+    const item = menuItem("#" + tag, state, () => void apply(tag, state !== true));
+    item.setAttribute("role", "menuitemcheckbox");
+    item.title = state === true ? "Retirer de toutes" : "Ajouter à toutes";
+    return item;
+  });
+  const field = document.createElement("input");
+  field.className = "menu-field";
+  field.placeholder = "Nouveau tag…";
+  field.setAttribute("aria-label", "Ajouter un nouveau tag aux conversations sélectionnées");
+  field.addEventListener("keydown", event => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const tag = cleanTag(field.value);
+    if (tag) void apply(tag, true);
+  });
+  popMenu(button, chosen.map(summary => summary.key).join("\n"), [...choices, field]);
+}
+
+/** Deletes several archives, after one question. */
+async function removeMany(chosen: ArchiveSummary[]): Promise<void> {
+  if (!chosen.length) return;
+  if (chosen.length === 1) return remove(chosen[0]!);
+  const size = chosen.reduce((sum, summary) => sum + summary.sizeBytes, 0);
+  if (!await askUser({
+    title: "Supprimer définitivement " + plural(chosen.length, "archive") + " ?",
+    text: [
+      chosen.slice(0, 5).map(summary => "« " + summary.title + " »").join(", ") + (chosen.length > 5 ? " et " + plural(chosen.length - 5, "autre") : "") + ".",
+      formatBytes(size) + ". Leurs copies de sauvegarde seront retirées aussi. Les conversations d’origine ne sont pas touchées."
+    ],
+    ok: "Supprimer " + plural(chosen.length, "archive"),
+    danger: true
+  })) return;
+  let removed = 0;
+  try {
+    for (const summary of chosen) {
+      await removeArchive(summary.key);
+      picked.delete(summary.key);
+      removed++;
+    }
+    await backgroundSync();
+    confirmation(phrase(removed, "archive supprimée", "archives supprimées") + ".");
+  } catch (error) {
+    status.textContent = "Suppression impossible" + (removed ? " après " + plural(removed, "archive") : "") + " : " + (error instanceof Error ? error.message : String(error));
+  }
+  await renderList();
 }
 
 const pencil = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16z"/><path d="m14 6 4 4"/></svg>';
@@ -1644,28 +1843,23 @@ function tagEditor(box: HTMLElement, archive: { key: string; tags?: string[] }, 
 const moveMenu = byId("move-menu");
 let closeMoveMenu: (() => void) | undefined;
 
-function openMoveMenu(button: HTMLButtonElement, archive: { key: string; folderId?: string }, moved: (summary: ArchiveSummary) => void): void {
-  const reopen = closeMoveMenu && moveMenu.dataset.key === archive.key;
-  closeMoveMenu?.();
-  if (reopen) return;
-  const current = folderOf(archive, folders)?.id;
+/**
+ * The « Ranger » menu of one archive (a row, the reader) or of those selected in the list: their
+ * folder checked when they share one. `moved` gets the archive filed when there is one.
+ */
+function openMoveMenu(button: HTMLButtonElement, filed: { key: string; folderId?: string } | { key: string; folderId?: string }[], moved: (summary?: ArchiveSummary) => void): void {
+  const archives = Array.isArray(filed) ? filed : [filed];
+  const ids = new Set(archives.map(archive => folderOf(archive, folders)?.id ?? ""));
+  const current = ids.size === 1 ? [...ids][0] || undefined : null;
   const choose = async (folderId: string | undefined) => {
     closeMoveMenu?.();
-    const summary = await fileArchive(archive.key, folderId);
-    if (summary) moved(summary);
-  };
-  const item = (label: string, checked: boolean, act: () => void, color?: FolderColor) => {
-    const option = document.createElement("button");
-    option.type = "button";
-    option.setAttribute("role", checked === undefined ? "menuitem" : "menuitemradio");
-    option.setAttribute("aria-checked", String(checked));
-    if (color) option.dataset.color = color;
-    const dot = document.createElement("span");
-    dot.className = "dot";
-    dot.setAttribute("aria-hidden", "true");
-    option.append(dot, label);
-    option.addEventListener("click", act);
-    return option;
+    if (archives.length === 1) {
+      const summary = await fileArchive(archives[0]!.key, folderId);
+      if (summary) moved(summary);
+      return;
+    }
+    await fileMany(archives.map(archive => archive.key), folderId);
+    moved();
   };
   const create = document.createElement("button");
   create.type = "button";
@@ -1676,26 +1870,55 @@ function openMoveMenu(button: HTMLButtonElement, archive: { key: string; folderI
     closeMoveMenu?.();
     openEditor(undefined, folder => choose(folder.id));
   });
-  moveMenu.replaceChildren(
-    item("Sans dossier", !current, () => void choose(undefined)),
-    ...folders.map(folder => item(folder.name, folder.id === current, () => void choose(folder.id), folder.color)),
+  popMenu(button, archives.map(archive => archive.key).join("\n"), [
+    menuItem("Sans dossier", current === undefined, () => void choose(undefined)),
+    ...folders.map(folder => menuItem(folder.name, folder.id === current, () => void choose(folder.id), folder.color)),
     create
-  );
-  moveMenu.dataset.key = archive.key;
+  ]);
+}
+
+/** A choice of the menus: a dot (a folder's color), a name, checked or not (or « mixed », some of those selected). */
+function menuItem(label: string, checked: boolean | "mixed", act: () => void, color?: FolderColor): HTMLButtonElement {
+  const option = document.createElement("button");
+  option.type = "button";
+  option.setAttribute("role", "menuitemradio");
+  option.setAttribute("aria-checked", String(checked));
+  if (color) option.dataset.color = color;
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  dot.setAttribute("aria-hidden", "true");
+  option.append(dot, label);
+  option.addEventListener("click", act);
+  return option;
+}
+
+/**
+ * Shows the menu under `button` with `choices` (the « Ranger » and « Tags » menus share it):
+ * arrows move in it, Escape, a click outside, a scroll or a resize close it. Pressed again for the
+ * same thing (`id`), it closes.
+ */
+function popMenu(button: HTMLButtonElement, id: string, choices: HTMLElement[]): void {
+  const reopen = closeMoveMenu && moveMenu.dataset.key === id && moveMenu.dataset.button === button.id;
+  closeMoveMenu?.();
+  if (reopen) return;
+  moveMenu.replaceChildren(...choices);
+  moveMenu.dataset.key = id;
+  moveMenu.dataset.button = button.id;
   moveMenu.hidden = false;
   button.setAttribute("aria-expanded", "true");
   const box = button.getBoundingClientRect();
   const width = moveMenu.offsetWidth || 220;
   moveMenu.style.top = Math.round(box.bottom + 4) + "px";
   moveMenu.style.left = Math.round(Math.max(8, Math.min(box.left, innerWidth - width - 8))) + "px";
-  const options = Array.from(moveMenu.querySelectorAll<HTMLButtonElement>("button"));
-  (options.find(option => option.getAttribute("aria-checked") === "true") ?? options[0])?.focus();
+  const options = () => Array.from(moveMenu.querySelectorAll<HTMLElement>("button, input"));
+  (options().find(option => option.getAttribute("aria-checked") === "true") ?? options()[0])?.focus();
 
   const outside = (event: Event) => {
     if (!moveMenu.contains(event.target as Node) && event.target !== button) closeMoveMenu?.();
   };
   const keys = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
+      event.stopPropagation();
       closeMoveMenu?.();
       button.focus();
       return;
@@ -1703,8 +1926,9 @@ function openMoveMenu(button: HTMLButtonElement, archive: { key: string; folderI
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (!step) return;
     event.preventDefault();
-    const at = options.indexOf(document.activeElement as HTMLButtonElement);
-    options[(at + step + options.length) % options.length]?.focus();
+    const list = options();
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    list[(at + step + list.length) % list.length]?.focus();
   };
   const away = () => closeMoveMenu?.();
   document.addEventListener("pointerdown", outside, true);
@@ -1714,6 +1938,7 @@ function openMoveMenu(button: HTMLButtonElement, archive: { key: string; folderI
   closeMoveMenu = () => {
     moveMenu.hidden = true;
     delete moveMenu.dataset.key;
+    delete moveMenu.dataset.button;
     button.setAttribute("aria-expanded", "false");
     document.removeEventListener("pointerdown", outside, true);
     moveMenu.removeEventListener("keydown", keys);
@@ -1832,10 +2057,15 @@ async function exportFolder(folder: ArchiveFolder, button: HTMLButtonElement): P
     status.textContent = "Le dossier « " + folder.name + " » est vide.";
     return;
   }
+  await exportArchives(archives, [folder], safeFilename(folder.name, "dossier"), button,
+    "Dossier « " + folder.name + " » exporté : " + plural(archives.length, "archive") + ".");
+}
+
+/** Archives in one ZIP under `root`, with the folders they are in: « Importer une archive » files them back. */
+async function exportArchives(archives: ArchiveSummary[], filedIn: ArchiveFolder[], root: string, button: HTMLButtonElement, done: string): Promise<void> {
   const label = button.textContent;
   button.disabled = true;
   try {
-    const root = safeFilename(folder.name, "dossier");
     const entries: ZipEntry[] = [];
     const used = new Set<string>();
     for (const [index, summary] of archives.entries()) {
@@ -1847,9 +2077,9 @@ async function exportFolder(folder: ArchiveFolder, button: HTMLButtonElement): P
       used.add(name);
       entries.push(...await zipEntries(archive, root + "/" + name, true, assets(archive, files)));
     }
-    entries.push(textEntry(root + "/folders.json", serializeFolders([folder])));
+    if (filedIn.length) entries.push(textEntry(root + "/folders.json", serializeFolders(filedIn)));
     save(root + ".zip", "application/zip", writeStoredZip(entries));
-    confirmation("Dossier « " + folder.name + " » exporté : " + plural(archives.length, "archive") + ".");
+    confirmation(done);
   } catch (error) {
     status.textContent = "Export impossible : " + (error instanceof Error ? error.message : String(error));
   } finally {
@@ -2812,6 +3042,7 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     showChip(byId("reader-folder"), folderOf(filed, folders));
     const move = template.querySelector(".move")!.cloneNode(true) as HTMLButtonElement;
     move.addEventListener("click", () => openMoveMenu(move, filed, summary => {
+      if (!summary) return;
       filed = summary;
       showChip(byId("reader-folder"), folderOf(summary, folders));
     }));

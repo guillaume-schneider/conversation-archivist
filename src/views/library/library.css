@@ -215,8 +215,36 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 /* Beside the folders, a row has room for its actions next to it only on a wide window. */
 @media (max-width: 1040px) {
   .archive { grid-template-columns: minmax(0, 1fr); }
+  #archives.selecting .archive { grid-template-columns: 22px minmax(0, 1fr); }
   .actions { justify-content: flex-start; max-width: none; }
+  #archives.selecting .actions { grid-column: 2; }
 }
+
+/* Several conversations at once, once « Sélectionner » is pressed: a box on each row, the rows
+   ticked washed in the accent, a bar over the list acting on them. Without it, no box. */
+.pick { display: none; }
+#archives.selecting .archive { grid-template-columns: 22px minmax(280px, 1fr) auto; gap: 12px 14px; }
+#archives.selecting .pick { align-self: start; display: grid; place-items: center; width: 22px; height: 30px; margin-top: 2px; cursor: pointer; animation: pick-in .18s ease-out; }
+.pick input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent-solid); cursor: pointer; }
+@keyframes pick-in { from { opacity: 0; transform: scale(.7); } }
+@media (prefers-reduced-motion: reduce) { #archives.selecting .pick { animation: none; } }
+#select-mode { margin-left: auto; padding: 6px 12px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; white-space: nowrap; }
+#select-mode:hover { background: var(--hover); }
+#select-mode[aria-pressed="true"] { color: var(--accent); border-color: var(--accent-line); background: var(--accent-wash); }
+#archives.selecting .archive.starting > .archive-main { grid-column: 2; }
+#archives.selecting .archive.picked { background: color-mix(in oklch, var(--accent-wash) 70%, transparent); }
+#selection-bar { position: sticky; top: 8px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; padding: 8px 10px 8px 14px; background: var(--accent-wash); border: 1px solid var(--accent-line); border-radius: 10px; box-shadow: 0 6px 18px light-dark(oklch(0.33 0.05 165 / 0.12), oklch(0 0 0 / 0.4)); }
+#selection-bar[hidden] { display: none; }
+.selection-count { font-weight: 650; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+#selection-bar button { padding: 6px 11px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
+#selection-bar button:hover:enabled { background: var(--hover); }
+#selection-bar #select-all, #selection-bar #select-none { background: none; border-color: transparent; color: var(--accent); }
+.selection-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+#selection-bar #picked-delete { color: var(--danger); border-color: var(--danger-line); }
+#selection-bar #picked-delete:hover { background: var(--danger-wash); }
+#move-menu [aria-checked="mixed"]::after { content: "–"; margin-left: auto; color: var(--accent); }
+#move-menu .menu-field { width: 100%; margin-top: 4px; padding: 6px 10px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
+#move-menu .menu-field:focus { outline: 2px solid var(--accent-line); outline-offset: 1px; }
 
 .backup {
   display: flex;
