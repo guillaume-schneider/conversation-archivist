@@ -95,6 +95,29 @@
       </div>
       <p id="settings-status" role="status"></p>
 
+      <section class="settings-group" aria-labelledby="settings-list-title">
+        <h3 id="settings-list-title" class="settings-group-title">Liste des conversations</h3>
+        <div class="settings-card list-prefs">
+          <p class="settings-hint list-prefs-intro">Ce que montre chaque conversation de la liste. Gardé pour ce navigateur.</p>
+          <div id="list-shown" class="list-shown" role="group" aria-label="Informations affichées"></div>
+          <div class="list-choices">
+            <label>Boutons d’action
+              <select id="list-actions">
+                <option value="always">Toujours visibles</option>
+                <option value="hover">Au survol seulement</option>
+              </select>
+            </label>
+            <label>Densité
+              <select id="list-density">
+                <option value="comfortable">Confortable</option>
+                <option value="compact">Compacte</option>
+              </select>
+            </label>
+            <button id="list-reset" type="button">Rétablir l’affichage par défaut</button>
+          </div>
+        </div>
+      </section>
+
       <section class="settings-group" aria-labelledby="settings-store-title">
         <h3 id="settings-store-title" class="settings-group-title">Copie des archives</h3>
         <section id="backup" class="backup" aria-labelledby="backup-title" hidden>

@@ -2,7 +2,11 @@
 
 ## Pour qui et pour quelle valeur
 
-La cible envisagée travaille plusieurs semaines sur un projet avec plusieurs assistants. Elle doit pouvoir retrouver une réponse, vérifier une décision, suivre son évolution et transmettre les éléments utiles à une personne ou à une IA. Une démonstration représentative part d’une décision recherchée dans une ancienne conversation et se termine par sa réutilisation, avec sa source, dans un livrable indépendant.
+Le cas d’origine concerne un utilisateur qui extrait ses conversations pour alimenter la documentation de son entreprise avec Codex. La transmission d’un savoir à un collègue ou à un agent suffit à créer un usage mono-fournisseur. La cible à tester en priorité entretient déjà une base documentaire. [Besoin observé, alternatives et validation du marché](preparation-documentaire.md)
+
+Un second public travaille plusieurs semaines sur un projet avec plusieurs assistants. Il doit pouvoir retrouver un passage, vérifier ce qu’il en a retenu et transmettre les éléments utiles avec leur source.
+
+La comparaison de réponses peut faire découvrir Brinfolio. Plusieurs produits proposent déjà la consultation parallèle, l’évaluation à l’aveugle ou la synthèse. L’hypothèse à tester est que la personne revient pour réutiliser sa propre sélection sourcée dans un autre document, avec ou sans l’Analyste. [Comparatif des outils de consultation et d’évaluation](composition-et-evaluation.md#pratiques-à-reprendre)
 
 ## Comparaison de décembre 2026
 
@@ -19,6 +23,16 @@ Deux freins propres au projet méritent de figurer dans les essais. Le parcours 
 **Comparatif à réaliser.** Utiliser une même longue conversation de référence, avec un premier message connu et des images citées plusieurs fois. Relever pour chaque outil le premier message récupéré, le nombre d’images effectivement ouvrables hors ligne, le nombre de citations menant à la bonne image et la visibilité des omissions. Consigner la version, le mode de capture et les interventions manuelles. Le cas Gemini de 306 messages a motivé ce protocole. Une conversation de démonstration partageable permettra de publier les résultats.
 
 ## Hypothèse commerciale
+
+### Économie de la surcouche et de la connaissance réutilisée
+
+L’accès à plusieurs assistants depuis une interface commune peut motiver l’installation. Le renouvellement d’une licence annuelle dépendrait de la réutilisation des brins, fils et folios dans de nouveaux documents. Cela concerne aussi une personne qui utilise un seul assistant. Deux offres voisines illustrent ces modèles : TypingMind propose des licences individuelles à partir de 39 $ en achat unique, frais d’API en supplément ; Full Readwise affiche 9,99 $ par mois avec facturation annuelle. Ces tarifs observés en décembre 2026 servent de repères commerciaux. [TypingMind](https://license.typingmind.com/buy) · [Readwise](https://readwise.io/pricing/)
+
+**Scénario à tester : 75 € HT par client et par an.** Avec 50, 200, 500 ou 1 000 clients payants maintenus pendant un an, le chiffre d’affaires correspondant serait respectivement de 3 750 €, 15 000 €, 37 500 € ou 75 000 € HT. La fourchette de 30 000 à 60 000 € supposerait 400 à 800 clients. Ce calcul laisse ouvertes les questions d’acquisition, de renouvellement et de rémunération.
+
+À titre de simulation, avec 70 € de contribution annuelle par client après coûts variables et 6 000 € de dépenses fixes, 86 clients couvriraient ces dépenses et 658 laisseraient environ 40 000 € avant cotisations et impôts. Les coûts à mesurer incluent l’entretien des interfaces fournisseurs, le support des configurations locales, les paiements, l’acquisition et, si elle est proposée, l’inférence hébergée. Premier signal à rechercher : dix personnes achètent le pilote et reviennent préparer un deuxième document.
+
+### Hypothèse initiale d’achat unique
 
 La proposition initiale conserve gratuitement la capture, la lecture et l’export de base avec les images accessibles. Une licence Pro à **29 € en achat unique** constitue un prix d’essai. Une première piste portait sur la gestion d’une grande bibliothèque, sa recherche et ses mises à jour. Plusieurs de ces fonctions existent déjà ici et chez les concurrents. L’évolution vers les brins et les folios ouvre une seconde hypothèse de valeur payante autour de la structuration des connaissances, de la reprise multi-IA et du réassemblage récurrent. La répartition des fonctions et le prix restent à décider.
 

@@ -2,7 +2,15 @@
 
 Ces priorités sont proposées pour les prochains essais. Le résultat recherché est qu’une personne puisse réutiliser dans un autre contexte une connaissance qu’elle a produite, en gardant sa justification et sa source.
 
-## Première version à tester sur ordinateur
+## Prochain essai prioritaire
+
+Le premier essai multisource propose un dossier Markdown et une action « Préparer la mise à jour de cette page ». La deuxième révision permet de vérifier si les arbitrages conservés servent à nouveau avant d’étendre la capture aux tickets, PDF ou annotations Readwise. [Revue de projet et domaines à explorer](connaissance-multisource.md)
+
+Pour préparer ce folio, évaluer une présélection textuelle suivie de propositions de brins par une IA locale facultative. Le protocole compare le gain humain, la fidélité aux sources et les temps de réponse sur plusieurs profils matériels. [Annotation locale et choix du modèle](annotation-locale.md)
+
+Comparer la préparation d’une page par export brut et consigne à Codex avec une sélection de brins, les arbitrages exprimés par les fils et un folio de rédaction. Ajouter comme première source externe la page Markdown à réviser. Mesurer le temps de préparation et la capacité à repérer les passages périmés avant d’investir dans de nouveaux canaux. [Protocole et points de départ disponibles](preparation-documentaire.md)
+
+## Parcours sur ordinateur et pistes d’évolution
 
 | Ordre proposé | Fonction | Ce qui permet de juger de sa valeur |
 |---|---|---|
@@ -28,4 +36,4 @@ Une surcouche pour les conversations ouvertes dans Safari sur iPhone ou iPad, ou
 
 ## Quand élargir
 
-Valider d’abord la réutilisation Claude → Gemini avec les fournisseurs déjà pris en charge. Tester ensuite Perplexity si les utilisateurs ont besoin de transporter leurs citations jusqu’au document final. Avancer le compagnon mobile en priorité si les entretiens font ressortir des pertes répétées entre téléphone et ordinateur. Le retour spontané sur un deuxième projet et la réutilisation effective d’un brin sont les principaux signaux pour poursuivre.
+Le parcours Claude → Gemini permet de tester la réutilisation entre assistants via le relais. Pour la cible documentaire, commencer par une deuxième mise à jour de la même page, y compris avec un seul assistant. Tester ensuite Perplexity si les utilisateurs ont besoin de transporter leurs citations jusqu’au document final. Avancer le compagnon mobile si les entretiens font ressortir des pertes répétées entre téléphone et ordinateur.

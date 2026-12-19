@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consultation dans les archives · Brinfolio</title>
+<link rel="stylesheet" href="../../src/views/library/library.css">
+<style>
+  .reader-bar { z-index: 8; }
+  .reader-bar a { color: var(--accent); font-size: 14px; text-underline-offset: 3px; }
+  .masthead { flex-wrap: wrap; }
+  #sample { color:var(--accent); font-size:14px; text-underline-offset:3px; }
+  #compose { background:var(--accent-solid); color:white; border-color:transparent; font-weight:600 }
+  #compose:hover { background:var(--accent-solid-hover) }
+  .reader-actions { align-items:center }
+  @media(max-width:780px) {
+    .reader-bar a { display:none }
+    .reader-actions { width:100%; justify-content:space-between }
+  }
+  @media (max-width: 640px) {
+    #total { order: 4; flex-basis: 100%; }
+    #theme { margin-left: auto; }
+    .reader-bar { padding-inline: 14px; }
+    .reader-bar button { font-size: 13px; }
+  }
+</style>
+<header class="masthead">
+  <span class="archive-mark" aria-hidden="true"></span>
+  <h1>Mes archives</h1>
+  <p id="total">Maquette locale · <a id="sample" href="?long">Essayer les réponses longues</a></p>
+      <button id="theme" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g><path class="moon" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/><g class="auto"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></g></svg><span class="theme-label">Automatique</span></button>
+</header>
+<section id="reader">
+  <nav class="reader-bar">
+    <a href="consultation.html">← Vue par question</a>
+    <span id="reader-title">Consultation · 19 déc. 2026</span>
+    <span class="reader-actions">
+      <button id="brins">Brins · 0</button>
+      <button id="adviser">✧ Analyste</button>
+      <button id="compose" aria-expanded="false">Composer</button>
+    </span>
+  </nav>
+  <div id="reader-content"></div>
+</section>
+<template id="page">
+<link rel="stylesheet" href="../../src/views/export/reader.css">
+<link rel="stylesheet" href="../../src/views/export/components.css">
+<link rel="stylesheet" href="../../src/views/library/brins.css">
+<link rel="stylesheet" href="../../src/views/library/relay.css">
+<style>
+  [hidden] { display: none !important; }
+  .thread { container-type: inline-size; }
+  .meta strong { color: var(--accent); }
+  .responses { margin-bottom: 42px; scroll-margin-top: 85px; }
+  .responses article { margin: 0; min-width: 0; }
+  article.user { margin-bottom: 26px; }
+  article header { flex-wrap: wrap; gap: 5px 10px; }
+  .compare-bar, .compare-bar button, .model, .reply { display: flex; align-items: center; gap: 6px; }
+  .compare-bar { border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 18px; flex-wrap: wrap; font-size: 13px; color: var(--text-muted); }
+  .compare-bar strong { margin-right: auto; font-weight: 500; }
+  .compare-bar button, .reply, .pin { padding: 5px 9px; color: var(--accent); background: transparent; font-weight: 600; }
+  .compare-bar button { border: 1px solid var(--border-strong); }
+  .compare-bar .third { display: none; }
+  .compare-bar button:hover, .reply:hover, .model:hover, .pin:hover { background: var(--hover); }
+  .model { position: relative; font-weight: 650; padding: 2px 6px; border-radius: 6px; min-width: 0; }
+  .model select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+  .model:focus-within { outline: 2px solid var(--focus); }
+  .model::after { content: "▾"; font-size: 12px; }
+  .pin { display: flex; align-items: center; gap: 4px; font-size: 12px; padding: 3px 6px; }
+  .pin[aria-pressed=true] { background: var(--accent-wash); }
+  .pin svg { width: 14px; height: 14px; }
+  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--border); }
+  .pair article { padding: 18px; background: var(--bg); }
+  .pair article:nth-child(odd) { padding-left: 0; }
+  .pair article:nth-child(even) { padding-right: 0; }
+  .pair article:nth-child(-n+2) { padding-top: 0; }
+  .pair article:last-child:nth-child(odd) { grid-column: 1 / -1; padding-right: 0; }
+  .pair { --limit:clamp(210px,52dvh,680px); }
+  .pair.all { --limit:clamp(155px,30dvh,380px); }
+  .responses[data-height=compact] .pair { --limit:clamp(135px,22dvh,215px); }
+  .responses[data-height=tall] .pair { --limit:clamp(240px,65dvh,900px); }
+  .responses[data-height=full] .pair { --limit:none; }
+  .pair article section { max-height:var(--limit); overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--border-strong) transparent; }
+  .pair article section[tabindex] { padding-right:8px; }
+  .height-control { display:inline-flex; align-items:center; gap:5px; }
+  .height-control select { background:var(--surface); color:var(--text); font:inherit; border:1px solid var(--border-strong); border-radius:7px; padding:5px; }
+  .reading-progress { display:flex; align-items:center; gap:10px; font-size:12px; color:var(--text-muted); margin-top:8px; }
+  .reading-progress progress { flex:1; width:0; height:4px; appearance:none; border:0; accent-color:var(--accent-line); }
+  .reading-progress progress::-webkit-progress-bar { background:var(--border); border-radius:4px; }
+  .reading-progress progress::-webkit-progress-value { background:var(--accent-line); border-radius:4px; }
+  .reading-progress button { padding:4px 8px; color:var(--accent); font-weight:600; background:var(--accent-wash); }
+  .reading-progress button:hover { background:var(--hover); }
+  .responses .pair article { display:flex; flex-direction:column; }
+  .pair article > section { flex:none; }
+  .pair article .bf-message-tools { margin-top:auto; padding-top:7px; }
+  .pair:not(.all) article:nth-child(n+3) { display: none; }
+  .reply { font-size: 13px; }
+  .apart { color: var(--warning); }
+  @container (min-width: 1200px) {
+    .compare-bar .third { display: flex; }
+    .pair.triple, .pair.all { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .pair.triple article:nth-child(3) { display: flex; }
+    .pair:is(.triple,.all) article:nth-child(n) { padding: 0 16px 18px; grid-column: auto; }
+    .pair:is(.triple,.all) article:nth-child(3n+1) { padding-left: 0; }
+    .pair:is(.triple,.all) article:nth-child(3n) { padding-right: 0; }
+    .pair.all article:nth-child(n+4) { padding-top: 18px; }
+    .pair.all article:last-child { grid-column: span 2; }
+  }
+  .bf-message-tools { align-items: center; }
+  .bf-message-tools .reply { display: flex; width: auto; padding: 4px 10px; color: var(--accent); }
+  .bf-message-tools button[aria-pressed=true] { background: var(--accent-wash); color: var(--accent); }
+  .relay-tools { flex-wrap: wrap; }
+  #relay-text { width: 100%; }
+  #relay-send { white-space: normal; }
+  #relay-status { background: var(--bg); border-radius: 8px; padding-inline: 6px; }
+  dialog { background: var(--surface); color: var(--text); padding: 22px; width: min(94vw, 510px); max-height: 85dvh; overflow-wrap: anywhere; }
+  dialog::backdrop { background: #10251e80; }
+  dialog h2 { font: 500 25px Georgia, serif; margin: 0 0 16px; }
+  dialog p { margin: 10px 0; }
+  dialog label { display: flex; align-items: center; padding: 6px 0; gap: 10px; cursor: pointer; }
+  dialog input { width: auto; }
+  dialog button { display: inline-block; font-size: 14px; color: var(--accent); background: var(--sunken); margin: 6px 8px 0 0; }
+  dialog button:hover { background: var(--hover); }
+  dialog form { text-align: right; }
+  dialog form button { background: var(--accent-solid); color: white; margin-right: 0; }
+  dialog form button:hover { background: var(--accent-solid-hover); }
+  dialog small { color: var(--text-muted); }
+  dialog blockquote { white-space: pre-wrap; margin: 15px 0; }
+  #relay-models { display: block; padding: 14px; font-size: 14px; }
+  #relay-models label { display: block; padding: 5px; cursor: pointer; }
+  #relay-models input { width: auto; }
+  .resize-handle { z-index: 1; }
+  @container (max-width: 690px) {
+    .pair { grid-template-columns: 1fr; }
+    .pair article:nth-child(n) { padding: 14px 0; }
+    .pair { --limit:clamp(160px,35dvh,360px); }
+    .height-control { flex-basis:100%; order:5; }
+  }
+  @container (max-width: 510px) {
+    .compare-bar button { padding: 4px 7px; }
+    .compare-bar strong { font-size: 12px; }
+    .relay-tools { gap: 3px; }
+    #relay-send { font-size: 13px; padding: 7px 10px; }
+    #relay-brins-open { padding-inline: 6px; }
+    #relay-model { padding-inline: 5px; }
+  }
+  @media(max-width: 780px) {
+    aside, main.collapsed aside { display: flex; position: relative; top: 0; max-height: 65dvh; padding: 10px 14px; }
+    .summary-head { margin: 0; }
+    main.collapsed .summary-head { flex-direction: row; width: 100%; }
+    main.collapsed .summary-title { display: block; }
+    .summary-body { margin-top: 10px; }
+    .steps { margin-top: 8px; }
+    nav { display: block; }
+    .meta { gap: 6px; }
+    article.user { padding: 12px 16px; }
+  }
+</style>
+<link rel="stylesheet" href="composition.css">
+<!-- Pictogrammes du lecteur, issus de src/shared/provider-icons.ts (Simple Icons, CC0). -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <linearGradient id="sparkle"><stop stop-color="#1C7DFF"/><stop offset="1" stop-color="#B363A6"/></linearGradient>
+  <symbol id="chatgpt" viewBox="0 0 24 24"><path fill="currentColor" d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></symbol>
+  <symbol id="claude" viewBox="0 0 24 24"><path fill="#D97757" d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></symbol>
+  <symbol id="gemini" viewBox="0 0 24 24"><path fill="url(#sparkle)" d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"/></symbol>
+</svg>
+<main data-reading="wide">
+<aside id="reader-summary" aria-label="Navigation dans la conversation">
+  <div class="resize-handle" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="reader-summary" aria-label="Largeur du sommaire" title="Tirer pour régler la largeur · double-clic : largeur par défaut" aria-valuemin="14" aria-valuemax="40" aria-valuenow="20"></div>
+  <div class="summary-head">
+    <span class="summary-title">Sommaire</span>
+    <button class="open-search" aria-label="Rechercher dans les messages" title="Rechercher dans les messages"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg></button>
+    <button class="toggle-summary" aria-controls="summary-body" aria-expanded="true" aria-label="Masquer le sommaire" title="Masquer le sommaire"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9 4.5v15"/><path class="chevron" d="m16 9.5-2.5 2.5 2.5 2.5"/></svg></button>
+  </div>
+  <div id="summary-body" class="summary-body">
+  <input type="search" aria-label="Rechercher dans les messages" placeholder="Rechercher un message…">
+  <div class="steps"><button class="prev" aria-label="Précédent">↑</button>
+    <output></output><button class="next" aria-label="Suivant">↓</button></div>
+  <nav aria-label="Questions"></nav>
+  <div class="ends"><button class="first">Début</button><button class="last">Fin</button></div>
+  </div>
+</aside>
+<div class="thread">
+  <div class="heading">
+    <div class="meta">
+      <strong>Consultation</strong><span>5 modèles</span><span>3 questions</span><span>11 réponses</span>
+      <span class="reading-width" role="radiogroup" aria-label="Largeur de lecture"></span>
+    </div>
+    <h1>Garder la documentation à jour</h1>
+  </div>
+  <div id="turns"></div>
+  <div id="relay" class="collapsed">
+    <button id="relay-open" aria-expanded="false" aria-controls="relay-text">Répondre</button>
+    <div class="relay-box">
+      <textarea id="relay-text" rows="2" placeholder="Poser une nouvelle question…" aria-label="Votre message"></textarea>
+      <div class="relay-tools">
+        <div class="relay-model-wrap">
+          <button id="relay-model" aria-expanded="false" aria-controls="relay-models"></button>
+          <div id="relay-models" hidden></div>
+        </div>
+        <button id="relay-brins-open" hidden>Insérer un brin</button>
+        <button id="relay-send" disabled></button>
+      </div>
+    </div>
+    <div class="relay-foot">
+      <p id="relay-status">Aperçu local · Aucun envoi réel</p>
+      <button id="relay-close">Réduire</button>
+    </div>
+  </div>
+</div>
+<section id="folio" aria-label="Composition et Analyste" hidden>
+  <div id="grip" role="separator" aria-label="Largeur de la composition" aria-orientation="vertical" tabindex="0"></div>
+  <div class="folio-top">
+    <div class="row drawer-switch">
+      <button id="to-folio" aria-pressed="true">Ma composition</button>
+      <button id="to-chat" aria-pressed="false">✧ Analyste</button>
+      <button id="hide-folio" aria-label="Fermer le panneau">×</button>
+    </div>
+    <input id="folio-title" aria-label="Titre du folio" value="Plan de révision du support" placeholder="Titre du folio">
+    <small id="stats"></small>
+  </div>
+  <div id="folio-body">
+    <div id="adviser-tools">
+      <div class="row"><strong>✧ Analyste</strong><button id="settings">Configurer</button></div>
+      <p id="mode-info"></p>
+      <div class="row"><button id="advise">Me conseiller</button><button id="suggest">Présélectionner</button></div>
+    </div>
+    <div id="pending" hidden></div>
+    <div class="row section-title"><strong>Dans le folio</strong><button id="add-note">＋ Note</button></div>
+    <div id="items"></div>
+  </div>
+  <div class="folio-end row"><button id="add-section">＋ Section</button><button class="solid" id="preview">Aperçu du folio →</button></div>
+  <div id="chat" hidden>
+    <div class="scope">
+      <div class="row"><strong>Contexte</strong><button id="chat-settings">Configurer</button></div>
+      <select id="scope" aria-label="Contexte du dialogue"></select>
+      <div id="scope-hint"></div>
+      <div class="row">
+        <button id="memory">Décisions · 0</button>
+        <button id="clear-log">Effacer le dialogue</button>
+      </div>
+    </div>
+    <div id="log" role="log" aria-label="Dialogue avec l’Analyste"></div>
+    <div class="chat-bottom">
+      <div id="ideas"></div>
+      <form id="chat-form">
+        <textarea rows="2" id="chat-text" aria-label="Question à l’Analyste" placeholder="Interroger l’Analyste…"></textarea>
+        <div class="row"><small>Simulation locale</small><button class="solid" type="submit" id="chat-send" disabled>Envoyer ↑</button></div>
+      </form>
+    </div>
+  </div>
+</section>
+<dialog aria-labelledby="dialog-title">
+  <h2 id="dialog-title"></h2>
+  <div id="content"></div>
+  <form method="dialog"><button>Fermer</button></form>
+</dialog>
+<dialog id="reading" aria-labelledby="read-title">
+  <div class="row"><strong id="read-title"></strong><button id="leave" autofocus>Retour à la grille ×</button></div>
+  <div id="read-body" tabindex="0"></div>
+  <div class="row"><span class="muted">Sélectionnez un passage ou gardez toute la réponse.</span><button class="solid" id="read-add">＋ Folio</button></div>
+</dialog>
+</main>
+</template>
+<script src="consultation-exemple.js"></script>
+<script>
+  const root = document.querySelector("#reader-content").attachShadow({mode: "open"});
+  root.append(document.querySelector("#page").content.cloneNode(true));
+  const $ = selector => root.querySelector(selector);
+  const all = selector => [...root.querySelectorAll(selector)];
+  const theme = document.querySelector("#theme");
+  function setTheme(name) {
+    document.documentElement.dataset.theme = theme.dataset.theme = name;
+    theme.querySelector("span").textContent = name === "light" ? "Clair" : "Sombre";
+  }
+  setTheme("light");
+  theme.onclick = () => setTheme(theme.dataset.theme === "light" ? "dark" : "light");
+
+  // La première réponse sert de référence pour cette question seulement.
+  const states = turns.map(t => ({ ids: Object.keys(t.answers).map(Number), mode: "duo", height:"auto", offsets: new Map() }));
+  const longDemo = new URLSearchParams(location.search).has("long");
+  if (longDemo) {
+    states[0].mode="all";
+    const sample=document.querySelector("#sample");
+    sample.href="consultation-lecteur.html";
+    sample.textContent="Revenir à l’exemple court";
+    for (const [id,paragraphs] of Object.entries(longExamples)) {
+      turns[0].answers[id]+="|"+paragraphs.join("|");
+    }
+  }
+  const saved = new Map();
+  const providers = models.map(name => name.split(" · ")[0]);
+  const icon = id => `<svg class="provider-icon" aria-hidden="true"><use href="#${providers[id].toLowerCase()}"/></svg>`;
+  const lineIcon = path => `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="${path}"/></svg>`;
+  function selector(t,slot) {
+    const ids = states[t].ids;
+    return `<label class="model">${icon(ids[slot])}${models[ids[slot]]}
+      <select aria-label="Changer le modèle de la colonne ${slot+1}" data-slot="${slot}">
+        ${[...ids].sort().map(id => `<option value="${id}" ${id===ids[slot] ? "selected" : ""} ${slot>0 && id===ids[0] ? "disabled" : ""}>${models[id]}</option>`).join("")}
+      </select></label>`;
+  }
+  function answer(t,slot) {
+    const {ids,mode} = states[t], id = ids[slot];
+    const multiple = ids.length>1, reference = slot===0;
+    const [opening,...paragraphs] = turns[t].answers[id].split("|");
+    const number = [2,8,10][t] + Object.keys(turns[t].answers).indexOf(String(id));
+    const extras = t === 0 && id === 0 ? `<p><strong>Trois informations suffisent pour commencer.</strong></p>
+      <ul><li>La page que le client a consultée.</li><li>L’étape à laquelle il s’est arrêté.</li><li>La solution qui a fonctionné avec sa version.</li></ul>` :
+      t === 2 && id === 0 ? `<div class="bf-table"><div class="bf-table-scroll"><table>
+        <thead><tr><th>Quand</th><th>Livrable</th></tr></thead>
+        <tbody><tr><td>Lundi</td><td>Une liste de tickets à suivre</td></tr><tr><td>Vendredi</td><td>Deux procédures corrigées</td></tr></tbody>
+      </table></div></div>` : "";
+    return `<article class="message assistant" data-id="${id}">
+      <header>${multiple && mode!=="all" ? selector(t,slot) : icon(id)+"<strong>"+models[id]+"</strong>"}<span>№ ${number}</span>
+        ${multiple ? `<button class="pin" data-action="pin" aria-pressed="${reference}" title="${reference ? "Réponse de référence" : "Définir comme référence"}" ${reference?"disabled":""}>
+          ${lineIcon("M9 3h6v6l4 4v2H5v-2l4-4zM12 15v7")}${reference?"Référence":"Épingler"}</button>` : ""}
+        <span class="brin-head"><button class="brin-marker" data-action="brins" hidden></button></span>
+      </header>
+      <section aria-label="Réponse de ${models[id]}"><p>${opening}</p>${extras}${paragraphs.map(p=>`<p>${p}</p>`).join("")}</section>
+      <div class="reading-progress" hidden>
+        <progress max="100" value="0" aria-label="Position de lecture"></progress>
+        <span></span><button data-action="read">Lire en grand ↗</button>
+      </div>
+      <div class="bf-message-tools">
+        <button data-action="copy" aria-label="Copier la réponse" title="Copier la réponse">${lineIcon("M9 9h11v12H9zM5 15H3V3h11v2")}</button>
+        <button data-action="keep" aria-pressed="false" aria-label="Retenir la sélection ou la réponse" title="Retenir la sélection ou la réponse">${lineIcon("M6 4h12v17l-6-4-6 4z")}</button>
+        <button class="reply" data-action="add" title="Ajouter la sélection ou la réponse au folio">＋ Folio</button>
+        <button data-action="discuss" aria-label="Interroger l’Analyste sur ce passage ou cette réponse" title="Interroger l’Analyste sur la sélection ou la réponse">✧</button>
+        <button class="reply" data-action="reply">Répondre à ${providers[id]}</button>
+      </div>
+    </article>`;
+  }
+  function updateProgress(section) {
+    const bar=section.nextElementSibling;
+    const overflow=section.scrollHeight-section.clientHeight;
+    bar.hidden=overflow<2 || !section.clientHeight;
+    if(bar.hidden) {
+      section.removeAttribute("tabindex");
+      return;
+    }
+    section.tabIndex=0;
+    const position=Math.round(100*section.scrollTop/overflow);
+    bar.querySelector("progress").value=position;
+    bar.querySelector("span").textContent=position===100?"Fin":position===0?"Suite ↓":position+" %";
+  }
+  function readLarge(t,id,body) {
+    const dialog=$("#reading"), reader=$("#read-body");
+    const blocks=[...body.children];
+    const first=blocks.findIndex(el=>el.getBoundingClientRect().bottom>body.getBoundingClientRect().top+8);
+    $("#read-title").textContent=models[id]+" · Question "+(t+1);
+    reader.replaceChildren(...blocks.map(block=>block.cloneNode(true)));
+    const previous=document.documentElement.style.overflow;
+    document.documentElement.style.overflow="hidden";
+    dialog.onclose=()=>{document.documentElement.style.overflow=previous; reader.replaceChildren();};
+    $("#leave").onclick=()=>dialog.close();
+    $("#read-add").onmousedown=e=>e.preventDefault();
+    $("#read-add").onclick=()=>{
+      const selection=root.getSelection?.() || window.getSelection();
+      const quote=reader.contains(selection.anchorNode) && reader.contains(selection.focusNode) ? selection.toString().trim() : "";
+      const piece=retain(t,id,quote || reader.innerText);
+      dialog.close();
+      insertPiece(piece);
+    };
+    dialog.showModal();
+    reader.scrollTop=0;
+    if(first>0) reader.scrollTop=Math.max(0,reader.children[first].offsetTop-18);
+    reader.focus({preventScroll:true});
+  }
+  const observer=typeof ResizeObserver==="function" ? new ResizeObserver(changes=>{
+    for (const {target} of changes) if (target.isConnected) updateProgress(target);
+  }) : null;
+  function render(t) {
+    const {ids,mode} = states[t], container = $("#response-"+t);
+    if (ids.length === 1) { container.innerHTML = answer(t,0); syncBrins(); return; }
+    const expanded = mode==="all";
+    const count = expanded ? ids.length : mode==="triple" ? 3 : 2;
+    const offsets = states[t].offsets;
+    for (const article of container.querySelectorAll("article")) {
+      const section=article.querySelector("section");
+      observer?.unobserve(section);
+      if (section.clientHeight || section.scrollTop) offsets.set(article.dataset.id,section.scrollTop);
+    }
+    container.innerHTML = `<div class="compare-bar">
+        <strong>${ids.length} réponses</strong>
+        <label class="height-control">Hauteur
+          <select class="height" aria-label="Hauteur des réponses à la question ${t+1}">
+            <option value="auto">Auto</option><option value="compact">Compacte</option>
+            <option value="tall">Grande</option><option value="full">Intégrale</option>
+          </select>
+        </label>
+        <button data-action="analyse">✧ Analyste</button>
+        ${expanded ? "" : `<button class="third" data-action="third">${mode==="triple" ? "− Retirer la 3ᵉ colonne" : "+ 3ᵉ colonne"}</button>`}
+        <button data-action="expand">${lineIcon("M3 4h18v16H3zM12 4v16")}${expanded ? "Revenir au duo" : "Voir les "+ids.length+" réponses"}</button>
+      </div>
+      <div class="pair ${mode}">${ids.slice(0,count).map((_,slot)=>answer(t,slot)).join("")}</div>`;
+    container.querySelector(".height").value = container.dataset.height = states[t].height;
+    for (const article of container.querySelectorAll("article")) {
+      const section=article.querySelector("section");
+      section.scrollTop = offsets.get(article.dataset.id) || 0;
+      section.onscroll=()=>updateProgress(section);
+      observer?.observe(section);
+    }
+    syncBrins();
+  }
+  $("#turns").innerHTML = turns.map((turn,t) => `<div class="turn" data-turn="${t}">
+    <article class="message user" id="question-${t}">
+      <header><strong>Vous</strong><span>№ ${[1,7,9][t]}</span><span class="${t===2 ? "apart":""}" title="${turn.info}">${["5 modèles","Claude uniquement","5 modèles · Historiques différents"][t]}</span></header>
+      <section><p>${turn.title}</p></section>
+    </article>
+    <div class="responses" id="response-${t}"></div>
+    <div class="report" id="report-${t}" hidden></div>
+  </div>`).join("");
+  states.forEach((_,t) => render(t));
+  function changeModel(t,slot,id) {
+    const {ids} = states[t], other = ids.indexOf(id);
+    [ids[slot],ids[other]] = [ids[other],ids[slot]];
+    render(t);
+  }
+  $("#turns").onchange = e => {
+    const t = Number(e.target.closest(".turn").dataset.turn), slot = Number(e.target.dataset.slot);
+    if (e.target.matches(".height")) {
+      states[t].height=e.target.closest(".responses").dataset.height=e.target.value;
+      return;
+    }
+    const index = [...e.target.closest(".responses").querySelectorAll("select")].indexOf(e.target);
+    changeModel(t,slot,Number(e.target.value));
+    $("#response-"+t).querySelectorAll("select")[index].focus({preventScroll:true});
+  };
+  $("#turns").onmousedown = e => {
+    if (e.target.closest('[data-action="keep"],[data-action="add"],[data-action="discuss"]')) e.preventDefault();
+  };
+  $("#turns").onclick = async e => {
+    const button = e.target.closest("button");
+    if (!button || button.closest(".report")) return;
+    const t = Number(button.closest(".turn").dataset.turn), state = states[t];
+    const action = button.dataset.action;
+    if (action === "analyse") return configure(t);
+    if (action === "expand" || action === "third" || action === "pin") {
+      const container = $("#response-"+t);
+      if (action === "pin") {
+        const id = Number(button.closest("article").dataset.id);
+        state.mode = "duo";
+        changeModel(t,0,id);
+        container.scrollIntoView({block:"start"});
+        container.querySelector("select").focus({preventScroll:true});
+      } else {
+        const mode = action === "expand" ? "all" : "triple";
+        state.mode = state.mode === mode ? "duo" : mode;
+        render(t);
+        container.querySelector('[data-action="'+action+'"]').focus({preventScroll:true});
+      }
+      return;
+    }
+    const article = button.closest("article"), id = Number(article.dataset.id);
+    const body = article.querySelector("section");
+    if (action === "read") return readLarge(t,id,body);
+    if (action === "keep" || action === "add" || action === "discuss") {
+      const selection = root.getSelection?.() || window.getSelection();
+      const quote = body.contains(selection.anchorNode) && body.contains(selection.focusNode) ? selection.toString().trim() : "";
+      if (action === "discuss") return discussSource(t,id,quote);
+      const piece = retain(t,id,quote || body.innerText);
+      if (action === "add") insertPiece(piece);
+      selection.removeAllRanges();
+    }
+    if (action === "brins") openBrins();
+    if (action === "copy") {
+      try {
+        await navigator.clipboard.writeText(body.innerText);
+        const initial = button.innerHTML;
+        button.textContent = "✓";
+        setTimeout(() => button.innerHTML = initial,1200);
+      } catch { showDialog("Réponse à copier",body.innerText); }
+    }
+    if (action === "reply") openRelay([id]);
+  };
+  // Sommaire, recherche et largeur de lecture.
+  const main = $("main"), search = $('input[type="search"]');
+  const narrow = matchMedia("(max-width:780px)");
+  function fold(value) {
+    main.classList.toggle("collapsed",value);
+    $(".summary-body").hidden = value;
+    const toggle = $(".toggle-summary");
+    toggle.setAttribute("aria-expanded",String(!value));
+    toggle.title = value ? "Afficher le sommaire" : "Masquer le sommaire";
+    toggle.setAttribute("aria-label",toggle.title);
+  }
+  fold(narrow.matches);
+  $(".toggle-summary").onclick = () => fold(!$(".summary-body").hidden);
+  $(".open-search").onclick = () => { fold(false); search.focus(); };
+  const handle = $(".resize-handle");
+  function resize(value) {
+    const width = Math.min(40,Math.max(14,Math.round(value)));
+    main.style.setProperty("--sidebar-width",width+"%");
+    handle.setAttribute("aria-valuenow",width);
+  }
+  handle.ondblclick = () => resize(20);
+  handle.onkeydown = e => {
+    if (["ArrowLeft","ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+      resize(Number(handle.getAttribute("aria-valuenow"))+(e.key==="ArrowLeft"?-1:1));
+    }
+  };
+  handle.onpointerdown = e => {
+    if (e.button || main.classList.contains("collapsed")) return;
+    handle.setPointerCapture(e.pointerId);
+    const guide = document.createElement("div");
+    guide.className = "resize-guide";
+    main.append(guide);
+    main.classList.add("resizing");
+    const start = $("aside").getBoundingClientRect().left;
+    guide.style.left = e.clientX+"px";
+    handle.onpointermove = event => guide.style.left = event.clientX+"px";
+    handle.onpointerup = handle.onpointercancel = event => {
+      guide.remove();
+      main.classList.remove("resizing");
+      handle.onpointermove = null;
+      if (event.type === "pointercancel") return;
+      const width = event.clientX-start;
+      if (width<120) fold(true);
+      else resize(100*width/(main.clientWidth-2*start));
+    };
+  };
+  for (const [width,name,r] of [["narrow","Étroite",6],["normal","Normale",9],["wide","Large",13]]) {
+    $(".reading-width").insertAdjacentHTML("beforeend",`<button title="Largeur ${name.toLowerCase()}" aria-label="${name}" role="radio" aria-checked="${width==="wide"}" data-width="${width}">
+      <svg viewBox="0 0 28 20" aria-hidden="true"><path d="M${14-r} 6h${2*r}M${14-r} 10h${2*r}M${14-r} 14h${2*r-4}"/></svg></button>`);
+  }
+  $(".reading-width").onclick = e => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    main.dataset.reading = button.dataset.width;
+    all("[data-width]").forEach(el => el.setAttribute("aria-checked",String(el===button)));
+  };
+  let matches = [], active = 0;
+  const normalize = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  function highlight(t) {
+    active = t;
+    all("nav button").forEach(el => {
+      if (Number(el.dataset.index)===t) el.setAttribute("aria-current","true");
+      else el.removeAttribute("aria-current");
+    });
+    $("output").textContent = matches.length ? (matches.indexOf(t)+1)+" / "+matches.length : "Aucun résultat";
+    if (root.host.dataset.ready) updateMode();
+  }
+  function navigate(t) {
+    if (t===undefined) return;
+    if (narrow.matches) fold(true);
+    const result = matchesByModel.get(t);
+    if (result !== undefined) changeModel(t,0,result);
+    highlight(t);
+    $("#question-"+t).scrollIntoView({block:"start"});
+  }
+  const matchesByModel = new Map();
+  function filter() {
+    const term = normalize(search.value.trim());
+    matchesByModel.clear();
+    matches = [];
+    $("nav").replaceChildren();
+    turns.forEach((turn,t) => {
+      if (!normalize(turn.title).includes(term)) {
+        const id = Object.keys(turn.answers).find(i=>normalize(turn.answers[i]).includes(term));
+        if (id===undefined) return;
+        matchesByModel.set(t,Number(id));
+      }
+      matches.push(t);
+      const button = document.createElement("button");
+      button.dataset.index = t;
+      button.textContent = turn.title;
+      button.onclick = () => navigate(t);
+      $("nav").append(button);
+    });
+    highlight(matches[0]);
+  }
+  filter();
+  search.oninput = filter;
+  const step = n => navigate(matches[(matches.indexOf(active)+n+matches.length)%matches.length]);
+  search.onkeydown = e => { if(e.key==="Enter") navigate(active); };
+  $(".prev").onclick = () => step(-1);
+  $(".next").onclick = () => step(1);
+  $(".first").onclick = () => navigate(matches[0]);
+  $(".last").onclick = () => navigate(matches.at(-1));
+  window.addEventListener("scroll",() => {
+    if (search.value) return;
+    const atEnd = window.scrollY+innerHeight >= document.documentElement.scrollHeight-2;
+    const current = atEnd ? turns.length-1 : all(".turn").findLastIndex(el => el.getBoundingClientRect().top<=120);
+    if (Math.max(0,current)!==active) highlight(Math.max(0,current));
+  },{passive:true});
+
+  // Sélection locale et aperçu du brouillon. Aucune requête vers un fournisseur.
+  function showDialog(title,text) {
+    $("#dialog-title").textContent = title;
+    $("#content").replaceChildren();
+    if (text) {
+      const excerpt = document.createElement("blockquote");
+      excerpt.textContent = text;
+      $("#content").append(excerpt);
+    }
+    $("dialog").showModal();
+  }
+  function syncBrins() {
+    document.querySelector("#brins").textContent = "Brins · "+saved.size;
+    $("#relay-brins-open").hidden = !saved.size;
+    all("article.assistant").forEach(article => {
+      const count = [...saved.values()].filter(b => b.t===Number(article.closest(".turn").dataset.turn) && b.id===Number(article.dataset.id)).length;
+      article.querySelector(".brin-marker").hidden = !count;
+      article.querySelector(".brin-marker").textContent = count+" brin"+(count>1?"s":"");
+      article.querySelector('[data-action="keep"]').setAttribute("aria-pressed",String(count>0));
+    });
+  }
+  function openBrins() {
+    showDialog("Brins retenus");
+    if (!saved.size) $("#content").textContent = "Sélectionnez un passage, puis cliquez sur le marque-page sous la réponse.";
+    for (const [key,{t,id,text}] of saved) {
+      const item = document.createElement("div");
+      item.innerHTML = `<p><strong>${models[id]}</strong> · Question ${t+1}</p><blockquote></blockquote>
+        <button>Insérer dans le brouillon</button><button class="into">Ajouter au folio</button><button>Retirer</button>`;
+      item.querySelector(".into").onclick = () => { $("dialog").close(); insertPiece(saved.get(key)); };
+      if (folio.includes(saved.get(key))) {
+        item.querySelector("button:last-child").disabled = true;
+        item.querySelector("button:last-child").textContent = "Dans le folio";
+      }
+      item.querySelector("blockquote").textContent = text;
+      item.querySelector("button").onclick = () => {
+        $("dialog").close();
+        openRelay();
+        const field = $("#relay-text");
+        field.setRangeText("« "+text+" » ("+models[id]+")\n",field.selectionStart,field.selectionEnd,"end");
+        updateDraft();
+      };
+      item.querySelector("button:last-child").onclick = () => {
+        saved.delete(key);
+        syncBrins();
+        $("dialog").close();
+        openBrins();
+      };
+      $("#content").append(item);
+    }
+  }
+  document.querySelector("#brins").onclick = $("#relay-brins-open").onclick = openBrins;
+  const targets = $("#relay-models");
+  targets.innerHTML = "<strong>Destinataires</strong>"+models.map((name,i) =>
+    `<label><input type="checkbox" value="${i}" checked> ${name}</label>`).join("");
+  const names = () => all("#relay-models :checked").map(el => models[el.value]);
+  function updateDraft() {
+    const list = names();
+    $("#relay-model").textContent = (list.length===1 ? list[0] : list.length+" modèles")+" ▾";
+    $("#relay-send").textContent = list.length===1 ? "Aperçu pour "+list[0] : "Aperçu de l’envoi";
+    $("#relay-send").disabled = !list.length || !$("#relay-text").value.trim();
+    $("#relay-status").textContent = list.length ? "Simulation · "+list.join(", ") : "Choisissez un destinataire.";
+  }
+  function menu(open) {
+    targets.hidden = !open;
+    $("#relay-model").setAttribute("aria-expanded",String(open));
+  }
+  function openRelay(ids) {
+    if (ids) all("#relay-models input").forEach(el => el.checked = ids.includes(Number(el.value)));
+    menu(false);
+    $("#relay").classList.remove("collapsed");
+    $("#relay-open").setAttribute("aria-expanded","true");
+    updateDraft();
+    $("#relay-text").focus();
+  }
+  $("#relay-open").onclick = () => openRelay();
+  $("#relay-close").onclick = () => {
+    menu(false);
+    $("#relay").classList.add("collapsed");
+    $("#relay-open").setAttribute("aria-expanded","false");
+    $("#relay-open").focus();
+  };
+  $("#relay-model").onclick = () => menu(targets.hidden);
+  targets.onchange = $("#relay-text").oninput = updateDraft;
+  $("#relay-send").onclick = () => {
+    menu(false);
+    showDialog("Aperçu de l’envoi",$("#relay-text").value);
+    const p = document.createElement("p");
+    p.textContent = "Destinataires · "+names().join(", ");
+    $("#content").prepend(p);
+    $("#content").insertAdjacentHTML("beforeend","<small>Maquette hors ligne. Aucun message n’a été envoyé.</small>");
+  };
+  root.addEventListener("keydown", e => {
+    if (e.key==="Escape" && !targets.hidden) menu(false);
+  });
+</script>
+<script src="composition.js"></script>
+<script src="analyste.js"></script>
+</html>

@@ -109,6 +109,28 @@ button { cursor: pointer; }
 .switch input:checked + .switch-track::after { transform: translateX(16px); }
 .switch input:focus-visible + .switch-track { outline: 3px solid var(--focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .switch-track, .switch-track::after { transition: none; } }
+/* « Liste des conversations »: what each row shows, and how. */
+.list-prefs-intro { margin: 0 0 12px; }
+.list-shown { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 18px; }
+.list-shown .switch { font-weight: 500; }
+.list-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.list-choices label { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; color: var(--text-strong); }
+.list-choices select { padding: 4px 8px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 5px; }
+#list-reset { margin-left: auto; padding: 5px 11px; color: var(--accent); background: none; border: 1px solid transparent; border-radius: 6px; }
+#list-reset:hover:enabled { background: var(--hover); }
+#list-reset:disabled { visibility: hidden; }
+/* Buttons when the row is pointed at, or holds the focus; always where nothing points. */
+#archives.actions-hover .archive .actions { opacity: 0; transition: opacity .15s; }
+#archives.actions-hover .archive:hover .actions, #archives.actions-hover .archive:focus-within .actions { opacity: 1; }
+@media (hover: none) { #archives.actions-hover .archive .actions { opacity: 1; } }
+/* Tighter rows: a smaller title, figures and dates on one line, smaller buttons. */
+#archives.compact .archive { padding-top: 9px; padding-bottom: 9px; row-gap: 6px; }
+#archives.compact .archive h2 { margin: 0 0 2px; font-size: 17px; }
+#archives.compact .figures, #archives.compact .dates { display: inline; font-size: 13px; color: var(--text-muted); }
+#archives.compact .figures:not([hidden]) + .dates:not([hidden])::before { content: " · "; }
+#archives.compact .actions { gap: 6px; }
+#archives.compact .actions button, #archives.compact .export select { padding: 4px 9px; font-size: 13px; }
+#archives.compact .source { font-size: 12px; }
 .archive-mark {
   width: 24px;
   height: 20px;

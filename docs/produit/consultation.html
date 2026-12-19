@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consultation · Maquette Brinfolio</title>
+<link rel="stylesheet" href="../../src/shared/tokens.css">
+<style>
+  * { box-sizing: border-box }
+  :root { color-scheme: light dark; background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; accent-color: var(--accent-solid) }
+  body { max-width: 1800px; margin: auto; padding: 0 clamp(14px, 3vw, 56px) 32px }
+  h1,h2,p { margin: 0 }
+  h1,h2,.brand { color: var(--text-strong); font: 500 clamp(26px, 2.45vw, 39px)/1.18 Georgia, serif; letter-spacing: -.025em }
+  h2,.brand { font-size: 24px }
+  small,.note { color: var(--text-muted); font-size: 13px }
+  .row,header,footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px }
+  header { padding: 17px 0; border-bottom: 1px solid var(--border) }
+  .end { margin-left: auto }
+  button,select,textarea { font: inherit; color: inherit; border: 1px solid var(--border-strong); background: var(--surface); border-radius: 8px; padding: 8px 13px; max-width: 100% }
+  button,select { cursor: pointer; font-size: 14px; font-weight: 600 }
+  button:hover,select:hover { background: var(--hover) }
+  button:disabled { opacity: .6; cursor: default }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px }
+  .primary,[aria-pressed=true] { color: white; background: var(--accent-solid); border-color: transparent }
+  .primary:hover,[aria-pressed=true]:hover { background: var(--accent-solid-hover) }
+  .plain { border-color: transparent; background: transparent; color: var(--accent) }
+  .layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 3vw; margin-top: 32px }
+  .layout.folded { grid-template-columns: minmax(0, 1fr) }
+  .folded aside { display: none }
+  .folded #mobileTour { display: block; margin-bottom: 18px }
+  main { min-width: 0; overflow-wrap: anywhere }
+  aside { border-right: 1px solid var(--border); padding-right: 16px }
+  .label { font-size: 12px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .1em }
+  nav { display: grid; gap: 8px; margin: 14px 0 24px }
+  nav button { text-align: left; padding: 13px; background: transparent; border: none; font-weight: 400 }
+  nav strong { display: block; font-size: 12px; margin-bottom: 5px }
+  nav [aria-current=true] { color: var(--accent); background: var(--accent-wash) }
+  .paper { background: var(--sunken); padding: 14px; border-radius: 10px; font-size: 14px }
+  .paper p { margin-top: 6px }
+  #mobileTour { display: none }
+  h1 { margin: 10px 0 }
+  .history { color: var(--warning); background: var(--warning-wash); border-radius: 6px; padding: 6px 10px; display: inline-block }
+  .toolbar { margin: 24px 0 14px; gap: 5px }
+  .toolbar button:not([aria-pressed=true]) { border-color: transparent; background: transparent }
+  .toolbar button:hover { text-decoration: underline }
+  .card,dialog { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 3px 8px #183e2b05 }
+  .item { display: grid; grid-template-columns: 165px 1fr auto; gap: 16px; padding: 18px; align-items: center }
+  .item + .item { border-top: 1px solid var(--border) }
+  .item p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+  .item small { display: block }
+  .item .row { gap: 4px }
+  .badge { display: inline-block; font-size: 12px; color: var(--accent); background: var(--selected); padding: 3px 8px; border-radius: 10px }
+  .grid { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 18px }
+  article { padding: 20px; display: flex; flex-direction: column; min-width: 0 }
+  .answer { font-size: 16px; line-height: 1.65; overflow: auto; max-height: 46vh; margin: 18px auto; width: min(100%, 72ch) }
+  .answer p + p { margin-top: 14px }
+  article footer { padding-top: 14px; margin-top: auto; border-top: 1px solid var(--border) }
+  #compose { margin-top: 20px; padding: 16px 18px }
+  #compose > p { margin-top: 8px }
+  dialog { width: min(540px, 94vw); color: inherit; padding: 22px; max-height: 90dvh }
+  dialog::backdrop { background: #102b2459 }
+  dialog p,fieldset,textarea { margin: 14px 0 }
+  fieldset { display: grid; gap: 7px; border: 1px solid var(--border); border-radius: 10px; padding: 14px }
+  label { cursor: pointer }
+  textarea { width: 100%; resize: vertical }
+  #clippings p { padding-bottom: 14px; border-bottom: 1px solid var(--border) }
+  @media(max-width: 1130px) {
+    aside,#fold { display: none }
+    #mobileTour { display: block; margin-bottom: 18px; width: 100% }
+    .layout { grid-template-columns: minmax(0, 1fr); margin-top: 18px }
+  }
+  @media(max-width: 800px) {
+    .item { grid-template-columns: minmax(0, 1fr); gap: 8px }
+    .item small { display: inline; margin-left: 8px }
+    header small { order: 3; width: 100% }
+    #compose button { width: 100% }
+    .toolbar { margin-top: 16px }
+    .toolbar button { padding: 7px 10px }
+  }
+</style>
+<header>
+  <img src="../../public/icons/brinfolio-48.png" width="32" height="32" alt="">
+  <span class="brand">Brinfolio</span>
+  <button id="fold" class="plain" aria-expanded="true" aria-controls="outline">Masquer le sommaire</button>
+  <small>Maquette hors ligne · Réponses fictives</small>
+  <button class="end" id="openBrins">Brins retenus · 0</button>
+</header>
+<div class="layout">
+  <aside id="outline">
+    <div class="label">Consultation</div>
+    <h2>Documentation support</h2>
+    <nav aria-label="Questions"></nav>
+    <div class="paper"><strong>Folio de départ</strong><p>Deux rédacteurs maintiennent 120 procédures. Les retours du support sont consignés dans les tickets.</p></div>
+  </aside>
+  <main>
+    <select id="mobileTour" aria-label="Choisir la question"></select>
+    <div class="label" id="count"></div>
+    <h1></h1>
+    <p id="history" class="note"></p>
+    <div class="toolbar row" role="group" aria-label="Disposition des réponses"></div>
+    <section id="responses" aria-label="Réponses"></section>
+    <div id="compose" class="card">
+      <div class="row"><strong>Prochaine question</strong>
+        <button class="end" id="restart">Repartir du même contexte</button>
+        <button class="primary" id="group">Relancer le groupe · 5</button>
+      </div>
+      <p class="note">Les modèles affichés ne déterminent pas les destinataires. Vérifiez votre sélection avant l’envoi.</p>
+    </div>
+  </main>
+</div>
+<dialog id="draft" aria-labelledby="draftTitle">
+  <form method="dialog">
+    <h2 id="draftTitle"></h2>
+    <p class="note" id="explain"></p>
+    <fieldset><legend>Destinataires</legend><div id="people"></div></fieldset>
+    <label for="message">Votre question</label>
+    <textarea id="message" rows="3" placeholder="Quelle est la première étape ?"></textarea>
+    <div id="summary" class="paper" aria-live="polite"></div>
+    <p class="note">Simulation locale · Aucun envoi réel</p>
+    <button class="primary">Fermer l’aperçu</button>
+  </form>
+</dialog>
+<dialog id="brins" aria-labelledby="brinTitle">
+  <h2 id="brinTitle">Brins retenus</h2>
+  <div id="clippings"></div>
+  <form method="dialog"><button class="primary">Revenir aux réponses</button></form>
+</dialog>
+<script src="consultation-exemple.js"></script>
+<script>
+  const $ = selector => document.querySelector(selector);
+  const saved = new Map();
+  const offsets = new Map();
+  const selections = [[0, 1, 2], [1], [0, 1, 2]];
+  const reading = [0, 1, 0];
+  let turn = 0, mode = "Aperçu", third = false;
+  const available = () => Object.keys(turns[turn].answers).map(Number);
+  const capacity = () => $("main").clientWidth >= 1240 ? 3 : $("main").clientWidth >= 820 ? 2 : 1;
+  const excerpt = (t, id) => turns[t].answers[id].split("|")[0];
+  const options = (ids, selected) => ids.map(i => `<option value="${i}" ${i === selected ? "selected" : ""}>${models[i]}</option>`).join("");
+  function chooseTurn(index) {
+    turn = index;
+    mode = available().length === 1 ? "Lire" : "Aperçu";
+    $("#mobileTour").value = String(turn);
+    document.querySelectorAll("nav button").forEach((el, i) => el.setAttribute("aria-current", String(turn === i)));
+    render();
+  }
+  function render() {
+    const ids = available(), selected = selections[turn], width = capacity();
+    const view = mode === "Comparer" && width === 1 ? "Lire" : mode;
+    const columns = view === "Comparer" ? Math.min(width, third ? 3 : 2) : 1;
+    $("#count").textContent = `Tour ${turn+1} / 3  ·  ${ids.length} réponse${ids.length > 1 ? "s" : ""}`;
+    $("h1").textContent = turns[turn].title;
+    $("#history").textContent = turns[turn].info;
+    $("#history").classList.toggle("history", turn === 2);
+    const views = width === 1 ? ["Aperçu", "Lire"] : ["Aperçu", "Comparer", "Lire"];
+    $(".toolbar").innerHTML = ids.length === 1 ? "" : views.map(name =>
+      `<button data-mode="${name}" aria-pressed="${name === view}">${name}</button>`).join("") +
+      (view === "Comparer" && width === 3 ? `<button class="end" id="third">${third ? "− Retirer" : "+ Ajouter"} une colonne</button>` : "");
+    if (view === "Aperçu") {
+      $("#responses").innerHTML = '<div class="card">' + ids.map(id => `
+        <div class="item">
+          <div><strong>${models[id]}</strong><small>${selected[0] === id ? "Référence" : "Réponse reçue"}</small></div>
+          <p>${excerpt(turn, id)}</p>
+          <div class="row">
+            <button data-read="${id}" class="plain">Lire</button>
+            ${width === 1 ? "" : `<button data-compare="${id}">${id === selected[0] ? "Comparer" : "Avec la référence"}</button>`}
+          </div>
+        </div>`).join("") + "</div>";
+      return;
+    }
+    const visible = columns === 1 ? [reading[turn]] : selected.slice(0, columns);
+    $("#responses").innerHTML = `<div class="grid" style="--columns:${columns}">` + visible.map((id, slot) => `
+      <article class="card">
+        <div class="row">
+          <select aria-label="Modèle de la colonne ${slot+1}" data-slot="${slot}">${options(ids, id)}</select>
+          ${columns > 1 && !slot ? '<span class="badge">Référence</span>' : ""}
+        </div>
+        <div tabindex="0" data-key="${turn}-${id}" class="answer">${turns[turn].answers[id].split("|").map(p => `<p>${p}</p>`).join("")}</div>
+        <footer>
+          <button data-keep="${id}" aria-pressed="${saved.has(turn+"-"+id)}">${saved.has(turn+"-"+id) ? "✓ Brin retenu" : "Retenir le début"}</button>
+          <button data-solo="${id}" class="plain">Approfondir →</button>
+        </footer>
+      </article>`).join("") + "</div>";
+    document.querySelectorAll(".answer").forEach(el => {
+      el.scrollTop = offsets.get(el.dataset.key) || 0;
+      el.onscroll = () => offsets.set(el.dataset.key, el.scrollTop);
+    });
+  }
+  function replaceSlot(slot, id) {
+    const list = selections[turn], previous = list.indexOf(id);
+    if (previous !== -1) list[previous] = list[slot];
+    list[slot] = id;
+  }
+  $("nav").innerHTML = turns.map((t, i) => `<button data-turn="${i}"><strong>0${i+1} · ${i === 1 ? "Claude seul" : "5 modèles"}</strong>${t.title}</button>`).join("");
+  const shortTitles = ["Mise à jour des pages", "Aparté avec Claude", "Essai sur une semaine"];
+  $("#mobileTour").innerHTML = shortTitles.map((title,i) => `<option value="${i}">Tour ${i+1} · ${title}</option>`).join("");
+  $("#mobileTour").onchange = e => chooseTurn(Number(e.target.value));
+  $("#responses").onchange = e => {
+    const slot = Number(e.target.dataset.slot);
+    if (mode === "Lire" || capacity() === 1) reading[turn] = Number(e.target.value);
+    else replaceSlot(slot, Number(e.target.value));
+    render();
+    $(`[data-slot="${slot}"]`).focus();
+  };
+  $(".layout").onclick = e => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    const data = button.dataset;
+    if ("turn" in data) return chooseTurn(Number(data.turn));
+    if ("solo" in data) return draft("solo", Number(data.solo));
+    if ("keep" in data) {
+      const key = turn + "-" + data.keep;
+      if (saved.has(key)) saved.delete(key);
+      else saved.set(key, {t: turn, id: Number(data.keep)});
+      $("#openBrins").textContent = "Brins retenus · " + saved.size;
+      button.setAttribute("aria-pressed", String(saved.has(key)));
+      button.textContent = saved.has(key) ? "✓ Brin retenu" : "Retenir le début";
+      return;
+    }
+    if (button.id === "restart" || button.id === "group") return draft(button.id);
+    if ("mode" in data) mode = data.mode;
+    if (button.id === "third") third = !third;
+    if ("read" in data) { reading[turn] = Number(data.read); mode = "Lire"; }
+    if ("compare" in data) {
+      if (Number(data.compare) !== selections[turn][0]) replaceSlot(1, Number(data.compare));
+      mode = "Comparer";
+    }
+    render();
+    if ("mode" in data) $(".toolbar [aria-pressed=true]").focus();
+    else if (button.id === "third") $("#third").focus();
+    else $('#responses select').focus();
+  };
+  $("#openBrins").onclick = () => {
+    $("#clippings").innerHTML = Array.from(saved.values(), ({t,id}) =>
+      `<p><strong>Tour ${t+1} · ${models[id]}</strong><br>${excerpt(t,id)}</p>`).join("") || "<p>Ouvrez une réponse et choisissez « Retenir le début ».</p>";
+    $("#brins").showModal();
+  };
+  function draft(type, id) {
+    const solo = type === "solo", fresh = type === "restart";
+    $("#draftTitle").textContent = solo ? "Approfondir avec " + models[id] : fresh ? "Repartir du même contexte" : "Relancer le groupe";
+    $("#explain").textContent = fresh ? "Nouvelles conversations avec le même extrait du folio. " + $(".paper p").textContent :
+      "Suite après le tour 3, même si vous relisez un tour antérieur. Chaque modèle garde son propre historique.";
+    $("#people").innerHTML = models.map((name,i) => solo && id !== i ? "" :
+      `<div><label><input type="checkbox" checked value="${i}" ${solo ? "disabled" : ""}> ${name}</label></div>`).join("");
+    const update = () => {
+      const names = Array.from(document.querySelectorAll("#people :checked"), el => models[el.value]);
+      $("#summary").textContent = names.length ? "Envoi simulé à " + names.join(", ") : "Choisissez au moins un modèle.";
+    };
+    $("#people").onchange = update;
+    $("#message").value = "";
+    update();
+    $("#draft").showModal();
+  }
+  chooseTurn(0);
+  let previousWidth = capacity();
+  $("#fold").onclick = () => {
+    const folded = $(".layout").classList.toggle("folded");
+    $("#fold").textContent = folded ? "Afficher le sommaire" : "Masquer le sommaire";
+    $("#fold").setAttribute("aria-expanded", String(!folded));
+    previousWidth = capacity();
+    render();
+  };
+  window.addEventListener("resize", () => {
+    if (capacity() !== previousWidth) { previousWidth = capacity(); render(); }
+  });
+</script>
+</html>

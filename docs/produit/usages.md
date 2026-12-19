@@ -9,13 +9,15 @@
 | Une conversation contient les matériaux de plusieurs livrables. | Réutiliser une même exigence, image ou comparaison dans des documents différents. | Besoin exprimé pour ce projet. La fréquence du besoin et l’effort de structuration acceptable restent à mesurer. |
 | Un ZIP existe, mais des pièces jointes peuvent manquer. | Savoir ce qui s’ouvre hors ligne et réparer une référence une seule fois. | Cas rencontré sur une conversation Gemini de 306 messages. Une citation contenait un nom de fichier alors que des pièces jointes portaient un libellé générique. |
 
-## Premier parcours à essayer
+## Parcours à essayer
+
+**Préparer les sources pour une documentation.** Partir d’une page de la base de l’entreprise et d’une mission pour Codex. Comparer le temps passé à sélectionner les passages et à résoudre les contradictions avec le travail sur export brut. [Parcours et statut des fonctionnalités](preparation-documentaire.md)
 
 **De Claude au brouillon Gemini.** Dans un tableau proposé par Claude, sélectionner une ligne, choisir « Retenir » et ajouter la note « Pour le pilote uniquement ». Le lendemain, commencer une question dans Gemini et utiliser « Insérer depuis le projet ». Vérifier dans l’aperçu que la copie exacte, la note et la source sont présentes, puis insérer le brin dans le brouillon déjà commencé. Lors de l’essai, observer si la personne retrouve ce brin sans rouvrir Claude, garde la main sur l’envoi et réutilise spontanément ce parcours sur un autre projet.
 
 **Observer les deux modes sur le même projet.** Dans Claude, une contrainte formulée pendant l’échange est proposée comme brin étiqueté `exigence`. Dans Gemini, sélectionner une option et choisir « Retenir » au moment où on la choisit, avec l’étiquette `décision`. Continuer à écrire dans la conversation. Depuis le dossier, retrouver les deux brins et ouvrir leurs passages sources.
 
-**Reprendre le projet.** Réunir quelques brins de deux conversations dans un folio « fiche de reprise » : objectif, choix faits, pistes écartées et prochaine étape. La relire, l’exporter en Markdown ou en JSON avec ses sources, puis ouvrir la conversation de destination. Mesurer la valeur de ce parcours avant d’investir dans la synthèse automatique.
+**Reprendre le projet.** Réunir des brins de plusieurs conversations dans un folio gardé, avec du texte libre pour les objectifs et la prochaine étape. Le copier, l’exporter en Markdown lisible ou balisé pour une IA, ou le reprendre dans le brouillon d’une nouvelle conversation.
 
 **Premier traitement à ajouter.** Produire un tableau intitulé « Exigences du projet » à partir des brins étiquetés `exigence` dans plusieurs conversations. Le résultat doit permettre de filtrer par priorité, de retrouver la citation justificative et de réutiliser les lignes dans un autre outil.
 

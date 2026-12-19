@@ -30,6 +30,7 @@ import {
 } from "../../data/folders";
 import { checkText, RefreshSession, refreshText } from "./refresh";
 import { liveWriter } from "./live-writer";
+import { LIST_DEFAULTS, LIST_KEY, LIST_SHOWN, listPrefs, saveListPrefs, type ListPrefs } from "./list-prefs";
 import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, type RelayProgress } from "./relay";
 import type { RelayChoices, RelayModel } from "../../capture/relay";
 import baseStyles from "../export/reader.css?raw";
@@ -58,6 +59,8 @@ type Format = "zip" | "markdown" | "ai" | "ai-copy" | "html" | "json";
 
 const providers = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
 const list = byId("archives");
+/** What each row of the list shows (« Paramètres », list-prefs.ts). */
+let shownPrefs: ListPrefs = listPrefs();
 
 /* Theme: automatic, light or dark, kept for every page of the extension. */
 const themeButton = byId("theme") as HTMLButtonElement;
@@ -1198,8 +1201,12 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   find(".provider").innerHTML = providerIcon(summary.provider);
   find(".provider").append(providers[summary.provider]);
   const folder = folderOf(summary, folders);
-  showChip(find(".folder-chip"), shownFolder() === folder?.id ? undefined : folder);
+  const prefs = shownPrefs;
+  showChip(find(".folder-chip"), shownFolder() === folder?.id || !prefs.folder ? undefined : folder);
   if (folder) item.dataset.color = folder.color;
+  find<HTMLElement>(".provider").hidden = !prefs.provider;
+  find<HTMLElement>(".tags").hidden = !prefs.tags;
+  find<HTMLElement>(".source").hidden = !prefs.source;
   const move = find<HTMLButtonElement>(".move");
   move.addEventListener("click", () => openMoveMenu(move, summary, () => void renderList()));
   item.draggable = true;
@@ -1213,17 +1220,21 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   find(".title").textContent = summary.title;
   tagEditor(find(".tags"), summary, item);
   const resources = [
-    plural(summary.messageCount, "message"),
-    summary.imageCount ? plural(summary.imageCount, "image") : "",
-    summary.fileCount ? plural(summary.fileCount, "fichier") : "",
-    formatBytes(summary.sizeBytes)
+    prefs.messages ? plural(summary.messageCount, "message") : "",
+    prefs.media && summary.imageCount ? plural(summary.imageCount, "image") : "",
+    prefs.media && summary.fileCount ? plural(summary.fileCount, "fichier") : "",
+    prefs.size ? formatBytes(summary.sizeBytes) : ""
   ].filter(Boolean);
   find(".figures").textContent = resources.join(" · ");
-  find(".dates").textContent = "Mise à jour le " + formatDate(summary.updatedAt) +
-    (summary.createdAt !== summary.updatedAt ? " · créée le " + formatDate(summary.createdAt) : "");
+  const dates = [
+    prefs.updated ? "Mise à jour le " + formatDate(summary.updatedAt) : "",
+    // The day it was first archived, when it is not that of the update shown beside it.
+    prefs.created && (summary.createdAt !== summary.updatedAt || !prefs.updated) ? "créée le " + formatDate(summary.createdAt) : ""
+  ].filter(Boolean).join(" · ");
+  find(".dates").textContent = dates.charAt(0).toLocaleUpperCase("fr") + dates.slice(1);
   find<HTMLAnchorElement>(".source").href = summary.url;
   if (match) {
-    find(".figures").textContent = plural(match.hits, "passage") + " · " + find(".figures").textContent;
+    find(".figures").textContent = [plural(match.hits, "passage"), ...resources].join(" · ");
     const excerpts = find<HTMLElement>(".excerpts");
     excerpts.replaceChildren(...excerptList(match));
     excerpts.hidden = match.excerpts.length === 0;
@@ -1234,12 +1245,69 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   find(".open").addEventListener("click", open);
   wireExporter(find(".export"), summary.key);
   find(".delete").addEventListener("click", () => void remove(summary));
+  find<HTMLElement>(".figures").hidden = !find(".figures").textContent;
+  find<HTMLElement>(".dates").hidden = !find(".dates").textContent;
   item.dataset.key = summary.key;
   wirePick(item, find<HTMLInputElement>(".pick input"), summary);
   find(".refresh").addEventListener("click", () => void runSession("update", [summary]));
   showRefresh(item);
   return item;
 }
+
+/* « Liste des conversations » in « Paramètres »: what each row shows, applied as soon as chosen. */
+function applyListPrefs(): void {
+  list.classList.toggle("actions-hover", shownPrefs.actions === "hover");
+  list.classList.toggle("compact", shownPrefs.density === "compact");
+}
+
+function showListPrefs(): void {
+  const box = byId("list-shown");
+  if (!box.childElementCount) {
+    box.replaceChildren(...LIST_SHOWN.map(({ key, label }) => {
+      const item = document.createElement("label");
+      item.className = "switch";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.setAttribute("role", "switch");
+      input.dataset.pref = key;
+      input.addEventListener("change", () => setListPrefs({ ...shownPrefs, [key]: input.checked }));
+      const track = document.createElement("span");
+      track.className = "switch-track";
+      track.setAttribute("aria-hidden", "true");
+      const text = document.createElement("span");
+      text.className = "switch-text";
+      text.textContent = label;
+      item.append(input, track, text);
+      return item;
+    }));
+  }
+  for (const input of box.querySelectorAll<HTMLInputElement>("input[data-pref]")) input.checked = shownPrefs[input.dataset.pref as keyof ListPrefs] === true;
+  (byId("list-actions") as HTMLSelectElement).value = shownPrefs.actions;
+  (byId("list-density") as HTMLSelectElement).value = shownPrefs.density;
+  (byId("list-reset") as HTMLButtonElement).disabled = JSON.stringify(shownPrefs) === JSON.stringify(LIST_DEFAULTS);
+}
+
+function setListPrefs(prefs: ListPrefs): void {
+  shownPrefs = prefs;
+  saveListPrefs(prefs);
+  showListPrefs();
+  applyListPrefs();
+  void renderList();
+}
+
+byId("list-actions").addEventListener("change", event => setListPrefs({ ...shownPrefs, actions: (event.target as HTMLSelectElement).value === "hover" ? "hover" : "always" }));
+byId("list-density").addEventListener("change", event => setListPrefs({ ...shownPrefs, density: (event.target as HTMLSelectElement).value === "compact" ? "compact" : "comfortable" }));
+byId("list-reset").addEventListener("click", () => setListPrefs({ ...LIST_DEFAULTS }));
+// Chosen in another archives page: followed here.
+addEventListener("storage", event => {
+  if (event.key !== LIST_KEY && event.key !== null) return;
+  shownPrefs = listPrefs();
+  showListPrefs();
+  applyListPrefs();
+  void renderList();
+});
+showListPrefs();
+applyListPrefs();
 
 /*
  * Several conversations at once, once « Sélectionner » is pressed: each row has a box to tick

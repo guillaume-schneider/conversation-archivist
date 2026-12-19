@@ -12,11 +12,13 @@ Le classement automatique peut repérer un passage et en conserver la source. L�
 |---|---|---|
 | brin | strand | Un passage retenu d’une conversation, avec sa source. L’unité de base. |
 | fil | (à choisir) | Ce que la personne tient pour établi, dans ses mots, avec un statut et les brins qui l’appuient. L’unité de connaissance. |
-| folio | folio | Un assemblage de brins et de fils destiné à un lecteur : fiche de reprise, tableau, contexte pour un agent. |
+| folio | folio | Une composition destinée à un lecteur ou à un agent. Le folio gardé réunit actuellement des références à des brins et du texte libre. Les fils du projet se transmettent aussi via « Contexte du dossier ». |
 | Retenir | Keep | Le geste qui crée un brin. |
 | étiquette | label | Un mot libre posé sur un brin, comme « contrainte » ou « à revoir ». |
 
 Une conversation s’appelle toujours « conversation », jamais « fil » : ce mot est réservé à la connaissance consolidée à partir de plusieurs brins, comme un fil est fait de brins tordus ensemble.
+
+Une [consultation](consultations.md) regrouperait plusieurs conversations autour d’une même question. Chaque envoi à un ou plusieurs modèles constituerait un **tour**. La personne pourrait confronter les réponses puis étayer un seul fil avec des brins provenant de plusieurs modèles.
 
 Le nom du produit se lit ainsi : on retient des brins, Brinfolio les rassemble en folios. En anglais, « brin » ne se traduit pas dans l’interface ; son origine se raconte une fois : *brin is French for strand*. [Identité](identite.md)
 
@@ -54,13 +56,15 @@ Quatre principes en découlent :
 
 **Exemple.** Trois contraintes retenues dans Claude, un tableau comparatif issu de ChatGPT et une capture annotée dans Gemini alimentent un folio « proposition client ». Les mêmes brins figurent dans le folio « cahier des charges technique ». La personne garde un seul endroit où vérifier le passage cité et deux documents conçus pour des lecteurs différents. Chaque folio peut citer le même brin avec son propre commentaire.
 
-**Le rôle de l’IA.** Elle propose, la personne valide. Elle peut suggérer des brins dans un nouvel échange, une étiquette déjà utilisée ou une relation (« ce brin semble contredire celui du 12 mars »). Une option avancée par le modèle reste une proposition tant que la personne ne l’a pas faite sienne.
+**L’Analyste est facultatif.** La personne peut comparer les réponses, retenir ses brins et composer son folio entièrement à la main. Si elle souhaite être conseillée avant de choisir, l’Analyste lui indique un passage utile, une réserve ou une question à poser. Si elle préfère déléguer le premier tri, il prépare une sélection de brins pour son objectif. Ces deux aides fonctionnent séparément ou ensemble, y compris avec une seule conversation. La personne décide de ce qu’elle garde, de ce qu’elle tient pour établi et de ce qu’elle transmet. [Conseil et présélection](composition-et-evaluation.md#deux-aides-facultatives)
+
+Le [dialogue avec l’Analyste](composition-et-evaluation.md#dialoguer-avec-lanalyste) permet de questionner une réponse, de retrouver une objection antérieure et de préparer une action. La mémoire distingue les échanges de travail, les décisions explicitement confirmées et les fils du projet. Une discussion avec l’Analyste peut rester privée à la consultation. Pour réutiliser une conclusion à l’échelle du projet, la personne choisit sa formulation, ses sources et son statut dans un fil.
 
 ## Alimenter la base pendant la conversation
 
 Deux modes complémentaires sont au cœur de la direction produit. Ils produisent les mêmes brins, utilisables dans les mêmes folios et exports.
 
-**Classement automatique.** Dans un projet où ce mode est activé, l’extension analyse les nouveaux échanges une fois la réponse terminée. Elle propose des brins, en tire une formulation courte, leur suggère une étiquette et les range dans le projet avec leurs sources. « Le fichier doit pouvoir se lire hors ligne » peut ainsi devenir un brin étiqueté `exigence`. Un choix attribué à l’utilisateur renvoie au message où il l’a exprimé. Les brins proposés automatiquement sont utilisables immédiatement et leur origine reste visible. Le choix du moteur d’analyse reste ouvert, dans le respect de la maîtrise des données décrite plus bas. Le relais existant en offre un sans serveur : envoyer les nouveaux messages à l’IA de la personne, dans une fenêtre en arrière-plan, au prix d’une conversation de plus dans son compte.
+**Classement automatique proposé.** Si la personne active la présélection après chaque réponse, l’Analyste dépose les extraits dans « À examiner » avec leur source, une justification et une étiquette suggérée. « Le fichier doit pouvoir se lire hors ligne » peut ainsi être proposé comme `exigence`. Un choix attribué à l’utilisateur renvoie au message où il l’a exprimé. La personne peut retenir le passage tel quel, corriger la sélection ou l’écarter. Les propositions restent séparées des brins retenus et du contexte transmis. [Essai d’annotation locale](annotation-locale.md)
 
 **Retenir dans la conversation.** Sur ChatGPT, Claude ou Gemini, sélectionner du texte ou utiliser l’action associée à un tableau, une image ou un bloc de code, puis « Retenir ». Le brin et sa source sont enregistrés immédiatement dans le projet courant. Une confirmation discrète indique la destination, permet d’ajouter une note ou une étiquette, d’annuler ou de changer de projet. La personne poursuit sa conversation sans formulaire ni seconde séance de tri.
 
@@ -106,7 +110,7 @@ Quand une personne délègue une tâche, elle peut déjà avoir formulé les con
 
 Un même projet peut ainsi alimenter plusieurs agents. Pour la lecture hors ligne, l’agent de développement reçoit le choix d’embarquer les images et la limite de taille retenue. L’agent de test reçoit le même critère de lecture hors ligne, un exemple d’image manquante et le résultat attendu. Si la limite de taille est encore discutée, elle apparaît parmi les brins étiquetés `question ouverte`.
 
-Pour un premier essai, prolonger le « Format IA » existant par un folio à l’échelle d’un dossier. Avant de le copier ou de l’enregistrer, afficher le texte exact, sa taille estimée, les brins inclus et la disponibilité des pièces jointes. Dater chaque export et conserver les références aux versions sources. Si un brin est remplacé, la personne peut préparer une nouvelle version du folio et voir quels folios précédents citaient l’ancien.
+Le folio peut déjà être gardé, copié ou enregistré en Markdown avec sa consigne et ses brins. Le contexte du dossier permet aussi d’exporter les fils validés et ceux à vérifier. La piste suivante est de suivre la version transmise à chaque agent et de retrouver les envois concernés quand un arbitrage évolue. [Cas de préparation documentaire](preparation-documentaire.md)
 
 ## Modifications et indépendance
 

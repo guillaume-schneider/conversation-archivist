@@ -160,3 +160,53 @@ test("several conversations are ticked, Shift ticking those between, and filed, 
   assert.deepEqual(titles(doc), order.slice(2));
   assert.equal(bar.querySelector(".selection-count").textContent, "Cochez des conversations", "nothing ticked is left; still selecting");
 });
+
+test("the list shows on each row what « Paramètres » says, in this browser, as soon as it is chosen", async t => {
+  const factory = new IDBFactory();
+  const { page, doc, toWorker, start } = library(t, factory);
+  const archive = archiveOf("gemini:prefs", "Réglages", { createdAt: "2026-12-10T10:00:00.000Z" });
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive, dropped: [] })).error, undefined);
+  start();
+  await until(() => doc.querySelectorAll(".archive").length === 1, "one row");
+  const item = () => doc.querySelector(".archive");
+  assert.match(item().querySelector(".figures").textContent, /^2 messages · \d/);
+  assert.match(item().querySelector(".dates").textContent, /^Mise à jour le .* · créée le /);
+  assert.equal(item().querySelector(".provider").hidden, false);
+
+  // The switches of « Paramètres ».
+  const switches = Object.fromEntries([...doc.querySelectorAll("#list-shown input")].map(input => [input.dataset.pref, input]));
+  assert.deepEqual(Object.keys(switches), ["provider", "folder", "tags", "messages", "media", "size", "updated", "created", "source"]);
+  assert.ok(Object.values(switches).every(input => input.checked), "all shown at first");
+  assert.equal(doc.getElementById("list-reset").disabled, true);
+  const flip = key => { switches[key].checked = !switches[key].checked; switches[key].dispatchEvent(new page.Event("change")); };
+  flip("size");
+  flip("provider");
+  flip("updated");
+  await until(() => item().querySelector(".figures").textContent === "2 messages", () => "no size: " + item().querySelector(".figures").textContent);
+  assert.equal(item().querySelector(".provider").hidden, true);
+  assert.match(item().querySelector(".dates").textContent, /^Créée le /, "the day it was created, alone");
+  flip("created");
+  await until(() => item().querySelector(".dates").hidden, "no dates at all: their line goes");
+  const actions = doc.getElementById("list-actions");
+  actions.value = "hover";
+  actions.dispatchEvent(new page.Event("change"));
+  const density = doc.getElementById("list-density");
+  density.value = "compact";
+  density.dispatchEvent(new page.Event("change"));
+  const list = doc.getElementById("archives");
+  assert.ok(list.classList.contains("actions-hover") && list.classList.contains("compact"));
+  // Kept for this browser: only what differs from the defaults.
+  assert.deepEqual(JSON.parse(page.localStorage.getItem("archivist.list")), { provider: false, size: false, updated: false, created: false, actions: "hover", density: "compact" });
+
+  // Back to the defaults.
+  doc.getElementById("list-reset").click();
+  await until(() => /^2 messages · \d/.test(item().querySelector(".figures").textContent), "size back");
+  assert.equal(page.localStorage.getItem("archivist.list"), null);
+  assert.ok(!list.classList.contains("compact"));
+
+  // Chosen in another archives page: followed here.
+  page.localStorage.setItem("archivist.list", JSON.stringify({ messages: false, size: false }));
+  page.dispatchEvent(new page.StorageEvent("storage", { key: "archivist.list" }));
+  await until(() => item().querySelector(".figures").hidden, "no figures: their line goes");
+  assert.equal(switches.messages.checked, false);
+});
