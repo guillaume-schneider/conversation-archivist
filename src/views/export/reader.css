@@ -149,11 +149,6 @@ article footer { font-size: 13px; color: var(--warning); }
 pre { padding: 18px; border-radius: 10px; background: light-dark(oklch(0.27 0.03 165), oklch(0.15 0.01 165)); color: #f0f7ef; overflow: auto; }
 code { font: .9em/1.6 Consolas, monospace; }
 :not(pre) > code { background: color-mix(in oklab, var(--text) 8%, transparent); padding: 2px 4px; border-radius: 4px; }
-table { display: block; overflow: auto; border-collapse: collapse; }
-td, th { border: 1px solid var(--border); padding: 7px 12px; vertical-align: top; }
-th { background: var(--accent-wash); text-align: left; }
-:is(td, th) > :first-child { margin-top: 0; }
-:is(td, th) > :last-child { margin-bottom: 0; }
 /* A heading is bold already: a strong inside it would render in the black weight. */
 :is(h1, h2, h3, h4, h5, h6) :is(strong, b) { font-weight: inherit; }
 

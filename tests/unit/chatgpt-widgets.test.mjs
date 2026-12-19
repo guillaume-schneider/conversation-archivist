@@ -401,3 +401,27 @@ test("the rendering kept with an archive is brought up to date, and its summary 
   assert.equal(summarize(archive).render, RENDER_VERSION);
   assert.equal(refreshDerived(archive), false);
 });
+
+test("a table is read in a card; a wide one keeps its header in view and can be copied, saved and enlarged", async () => {
+  const row = (cells, tag = "td") => "<tr>" + cells.map(cell => `<${tag}>${cell}</${tag}>`).join("") + "</tr>";
+  const wide = "<table><thead>" + row(["Fonction", "A", "B", "C", "D | E"], "th") + "</thead><tbody>" + row(["Multisource", "Oui", "Oui", "Partiel", 'Dit "oui"; ou pas']) + "</tbody></table>";
+  const small = "<table><thead>" + row(["Niveau", "Fonction"], "th") + "</thead><tbody>" + row(["Collecte", "Retenir"]) + "</tbody></table>";
+  const archive = { schemaVersion: "2.0.0", provider: "chatgpt", conversation: { title: "T", url: "https://chatgpt.com/c/1", exportedAt: "2026-12-19T00:00:00.000Z" }, sources: [], artifacts: [], attachments: [],
+    diagnostics: { status: "complete", provider: "chatgpt", messageCount: 1, sourceCount: 0, attachmentCount: 0, artifactCount: 0, warnings: [] },
+    messages: [{ id: "m", index: 0, role: "assistant", text: "x", markdown: "", html: small + wide, sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] }] };
+  const page = new JSDOM(modules.exportHtml(archive), { runScripts: "dangerously", pretendToBeVisual: true }).window;
+  let copied;
+  Object.defineProperty(page.navigator, "clipboard", { value: { writeText: async text => { copied = text; } } });
+  page.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  const cards = page.document.querySelectorAll("article .bf-table");
+  assert.equal(cards.length, 2);
+  assert.ok(!cards[0].classList.contains("bf-table-wide") && !cards[0].querySelector(".bf-table-tools"), "a small table is a plain card");
+  assert.ok(cards[1].classList.contains("bf-table-wide"));
+  const [copy, , enlarge] = cards[1].querySelectorAll(".bf-table-tools button");
+  copy.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(copied, '| Fonction | A | B | C | D \\| E |\n| --- | --- | --- | --- | --- |\n| Multisource | Oui | Oui | Partiel | Dit "oui"; ou pas |');
+  enlarge.click();
+  assert.ok(page.document.querySelector("dialog .bf-table-enlarged table"));
+  page.close();
+});

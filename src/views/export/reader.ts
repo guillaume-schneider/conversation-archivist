@@ -490,5 +490,114 @@ export function activateReader(root: Document | ShadowRoot, evaluate?: (source: 
       card.classList.toggle("bf-cite-end", wrap.getBoundingClientRect().left + Math.min(400, width * .86) > width - 8);
     });
   }
+  // Tables (docs/composants.md, bf-table): each in a card that scrolls. A wide or long one
+  // keeps its header and first column in view, and gets its tools under it: copy as Markdown, save as
+  // CSV (« ; », for spreadsheets set to French), enlarge. Made here, at reading, for every
+  // archive, old ones included: nothing of the capture changes.
+  const tableDocument = (root as ShadowRoot).ownerDocument || document;
+  const cellText = (cell: Element) => (cell.textContent ?? "").replace(/\s+/g, " ").trim();
+  const rowsOf = (table: HTMLTableElement) => Array.from(table.rows, row => Array.from(row.cells, cellText));
+  const markdownOf = (table: HTMLTableElement) => {
+    const rows = rowsOf(table);
+    if (!rows.length) return "";
+    const line = (row: string[]) => "| " + row.map(value => value.replace(/\|/g, "\\|")).join(" | ") + " |";
+    return [line(rows[0]!), line(rows[0]!.map(() => "---")), ...rows.slice(1).map(line)].join("\n");
+  };
+  const csvOf = (table: HTMLTableElement) => "\ufeff" + rowsOf(table)
+    .map(row => row.map(value => /[";\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value).join(";"))
+    .join("\r\n");
+  const copyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // A page opened from a file may not reach the clipboard API.
+      const area = tableDocument.createElement("textarea");
+      area.value = text;
+      area.style.cssText = "position:fixed;opacity:0";
+      tableDocument.body.append(area);
+      area.select();
+      const done = tableDocument.execCommand("copy");
+      area.remove();
+      return done;
+    }
+  };
+  const glyph = (path: string) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>';
+  const tool = (label: string, path: string, title: string, act: (button: HTMLButtonElement) => void) => {
+    const button = tableDocument.createElement("button");
+    button.type = "button";
+    button.title = title;
+    button.innerHTML = glyph(path) + "<span></span>";
+    button.querySelector("span")!.textContent = label;
+    button.onclick = event => {
+      event.stopPropagation();
+      act(button);
+    };
+    return button;
+  };
+  const confirm = (button: HTMLButtonElement, label: string) => {
+    const span = button.querySelector("span")!;
+    const before = span.textContent;
+    span.textContent = label;
+    button.classList.add("bf-done");
+    setTimeout(() => {
+      span.textContent = before;
+      button.classList.remove("bf-done");
+    }, 1500);
+  };
+  const toolsFor = (table: HTMLTableElement) => {
+    const tools = tableDocument.createElement("div");
+    tools.className = "bf-table-tools";
+    tools.append(
+      tool("Copier", "M9 9h11v11H9zM5 15H4V4h11v1", "Copier le tableau en Markdown", button => {
+        void copyText(markdownOf(table)).then(done => confirm(button, done ? "Copié" : "Échec"));
+      }),
+      tool("CSV", "M12 4v11m0 0-4-4m4 4 4-4M5 20h14", "Enregistrer le tableau en CSV", button => {
+        const url = URL.createObjectURL(new Blob([csvOf(table)], { type: "text/csv;charset=utf-8" }));
+        const link = tableDocument.createElement("a");
+        link.href = url;
+        link.download = "tableau.csv";
+        tableDocument.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        confirm(button, "Enregistré");
+      }),
+      tool("Agrandir", "M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6", "Afficher le tableau en grand", () => {
+        const enlarged = tableDocument.createElement("div");
+        enlarged.className = "bf-table-enlarged dialog-extra";
+        enlarged.append(table.cloneNode(true));
+        enlarged.onclick = event => event.stopPropagation();
+        dialog.append(enlarged);
+        dialog.showModal();
+      })
+    );
+    return tools;
+  };
+  const watch = typeof ResizeObserver === "function"
+    ? new ResizeObserver(entries => {
+      for (const { target } of entries) {
+        if (target.scrollWidth > target.clientWidth + 1) widen(target.parentElement!);
+      }
+    })
+    : undefined;
+  function widen(wrap: HTMLElement) {
+    if (wrap.classList.contains("bf-table-wide")) return;
+    wrap.classList.add("bf-table-wide");
+    wrap.append(toolsFor(wrap.querySelector("table")!));
+  }
+  for (const table of Array.from(root.querySelectorAll<HTMLTableElement>("article table"))) {
+    if (table.closest(".bf-table, .bf-table-enlarged")) continue;
+    const wrap = tableDocument.createElement("div");
+    wrap.className = "bf-table";
+    const scroll = tableDocument.createElement("div");
+    scroll.className = "bf-table-scroll";
+    table.replaceWith(wrap);
+    scroll.append(table);
+    wrap.append(scroll);
+    const columns = Math.max(0, ...Array.from(table.rows, row => row.cells.length));
+    if (columns > 4 || table.rows.length > 15) widen(wrap);
+    else watch?.observe(scroll);
+  }
   refresh();
 }
