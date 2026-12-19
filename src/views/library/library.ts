@@ -29,6 +29,7 @@ import {
   type ArchiveFolder, type FolderColor
 } from "../../data/folders";
 import { checkText, RefreshSession, refreshText } from "./refresh";
+import { liveWriter } from "./live-writer";
 import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, type RelayProgress } from "./relay";
 import type { RelayChoices, RelayModel } from "../../capture/relay";
 import baseStyles from "../export/reader.css?raw";
@@ -2311,6 +2312,10 @@ function liveTurn(root: ShadowRoot, question: string, name: string) {
   asked.section.textContent = question;
   const answer = article("assistant", name, archived.length + 2);
   (archived[archived.length - 1] ?? thread.querySelector(".heading")!).after(asked.element, answer.element);
+  // The reply at a steady pace, its end kept above the composer.
+  const writer = liveWriter(answer.section, {
+    limit: () => (relayForm.hidden ? innerHeight : relayForm.getBoundingClientRect().top) - 20
+  });
   return {
     asked,
     answer,
@@ -2319,19 +2324,18 @@ function liveTurn(root: ShadowRoot, question: string, name: string) {
       answer.element.classList.toggle("failed", failed);
     },
     write(html: string, markdown: string) {
-      if (html) answer.section.innerHTML = html;
-      else answer.section.textContent = markdown;
+      if (markdown) writer.write(markdown);
+      else if (html) answer.section.innerHTML = html;
+    },
+    finish(html?: string) {
+      writer.finish(html);
     },
     remove() {
+      writer.stop();
       asked.element.remove();
       answer.element.remove();
     }
   };
-}
-
-/** The window shows the end of the page: a reply growing there stays in view. */
-function atBottom(): boolean {
-  return innerHeight + scrollY >= document.documentElement.scrollHeight - 160;
 }
 
 async function sendRelay(): Promise<void> {
@@ -2358,20 +2362,23 @@ async function sendRelay(): Promise<void> {
   };
   showRelayState(steps.opening, { busy: true });
   let written = false;
+  let lastHtml = "";
   const outcome = await session.reply(text, step => {
     tellStarting(session, step.phase === "writing" ? name + " écrit…" : steps[step.phase]);
     if (relay !== session) return;
     if (step.phase === "writing") {
-      const follow = atBottom();
       written = true;
+      lastHtml = step.html;
       turn.write(step.html, step.markdown);
       turn.state("écrit…");
       showRelayState(name + " écrit…", { busy: true });
-      if (follow) turn.answer.element.scrollIntoView?.({ block: "end" });
       return;
     }
     if (step.phase === "waiting") turn.state("réfléchit…");
-    if (step.phase === "saving") turn.state("");
+    if (step.phase === "saving") {
+      turn.state("");
+      turn.finish(lastHtml);
+    }
     showRelayState(steps[step.phase], { busy: true });
   });
   starting.delete(session);
@@ -2390,6 +2397,7 @@ async function sendRelay(): Promise<void> {
     }
     // The saved archive takes the place of the turn under way, where the page stands.
     await openReader(key, "", "", { keepPlace: !started });
+    markKept();
     showRelayState(started ? "Conversation archivée. Continuez-la ici." : "Réponse ajoutée à l’archive.");
     relayText.focus();
     return;
@@ -2398,12 +2406,31 @@ async function sendRelay(): Promise<void> {
     // Nothing came back: the message is put back to be sent again.
     turn.remove();
     relayText.value ||= text;
-  } else turn.state(outcome.status === "stopped" ? "suivi arrêté" : "interrompue", outcome.status === "failed");
+  } else {
+    turn.finish(lastHtml);
+    turn.state(outcome.status === "stopped" ? "suivi arrêté" : "interrompue", outcome.status === "failed");
+  }
   if (outcome.status === "stopped") {
     showRelayState("Suivi arrêté. La réponse continue sur le site ; « Mettre à jour » la récupérera.");
     return;
   }
   showRelayState("Échec : " + outcome.reason + ".", { failed: true });
+}
+
+/** The reply just archived: a sheen passes over it once, and its header says so a moment (relay.css). */
+function markKept(): void {
+  const replies = readerRoot().querySelectorAll<HTMLElement>("article.message.assistant");
+  const reply = replies[replies.length - 1];
+  if (!reply) return;
+  reply.classList.add("bf-just-kept");
+  const badge = document.createElement("span");
+  badge.className = "kept-badge";
+  badge.textContent = "Archivée";
+  reply.querySelector("header")?.append(badge);
+  setTimeout(() => {
+    reply.classList.remove("bf-just-kept");
+    badge.remove();
+  }, 2800);
 }
 
 /** A reply whose reader was left: saved as if it were still open, then said in the list's status line. */

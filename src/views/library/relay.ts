@@ -35,7 +35,9 @@ export interface RelayTarget {
 
 const FIRST_WORDS_TIMEOUT = 90_000;
 const REPLY_TIMEOUT = 15 * 60_000;
+/** A look at the page while the reply is awaited, and while it is written (the page shows it at a steady pace between). */
 const POLL = 700;
+const POLL_WRITING = 350;
 
 export class RelaySession extends RefreshSession {
   private ready = false;
@@ -58,6 +60,10 @@ export class RelaySession extends RefreshSession {
 
   async reply(text: string, progress: (step: RelayProgress) => void): Promise<RelayOutcome> {
     if (this.busy) return { status: "failed", reason: "un message est déjà en cours" };
+    return this.beating(() => this.replyNow(text, progress));
+  }
+
+  private async replyNow(text: string, progress: (step: RelayProgress) => void): Promise<RelayOutcome> {
     this.busy = true;
     this.stopped = false;
     let markdown: string | undefined;
@@ -70,7 +76,7 @@ export class RelaySession extends RefreshSession {
       const started = Date.now();
       let previous: string | undefined;
       for (;;) {
-        await pause(POLL);
+        await pause(markdown === undefined ? POLL : POLL_WRITING);
         if (this.stopped) return { status: "stopped", ...(markdown ? { markdown } : {}) };
         const state = await this.send<RelayState>(tabId, { type: "ARCHIVIST_RELAY_STATE" });
         if (!this.archive.key && state.conversationKey) {
@@ -164,7 +170,7 @@ export class RelaySession extends RefreshSession {
     this.busy = true;
     this.stopped = false;
     try {
-      return await task();
+      return await this.beating(task);
     } finally {
       this.busy = false;
     }

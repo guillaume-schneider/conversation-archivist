@@ -38,6 +38,7 @@ function seeAlways(): void {
   for (const type of ["visibilitychange", "webkitvisibilitychange"]) {
     document.addEventListener(type, event => event.stopImmediatePropagation(), true);
   }
+  drawnNot = reallyHidden;
   unchainTimers(reallyHidden);
   watchIntersections(reallyHidden);
   runFrames();
@@ -46,7 +47,7 @@ function seeAlways(): void {
 }
 
 /** What this script did in the page, for « Diagnostiquer le site » (capture/diagnose.ts). */
-const done = { frames: 0, idle: 0 };
+const done = { frames: 0, idle: 0, beats: 0 };
 
 /**
  * The site's work « when the page is idle » (Angular's deferred parts: Gemini's model picker):
@@ -92,7 +93,7 @@ function runIdle(reallyHidden: () => boolean): void {
 function answerDiagnosis(reallyHidden: () => boolean): void {
   document.addEventListener("archivist-diagnose", () => {
     const said = "actif, " + (reallyHidden() ? "page non dessinée" : "page dessinée") + ", page chargée depuis " +
-      Math.round(performance.now() / 1000) + " s, " + done.frames + " image(s) et " + done.idle + " moment(s) d’inactivité simulés";
+      Math.round(performance.now() / 1000) + " s, " + done.frames + " image(s) et " + done.idle + " moment(s) d’inactivité simulés, " + done.beats + " battement(s) reçus";
     document.dispatchEvent(new CustomEvent("archivist-diagnose-reply", { detail: said }));
   });
 }
@@ -112,18 +113,36 @@ function unchainTimers(reallyHidden: () => boolean): void {
   const channel = new MessageChannel();
   const hops: (() => void)[] = [];
   channel.port1.onmessage = () => hops.shift()?.();
-  /** Each timer's browser timer, or undefined while it waits for its posted message. */
-  const timers = new Map<number, number | undefined>();
+  /**
+   * Each timer: when it is due, its browser timer (undefined while it waits for its posted
+   * message), and its run, once only whoever calls it first (its browser timer or a beat).
+   */
+  interface Armed { due: number; native?: number; run: () => void }
+  const timers = new Map<number, Armed>();
   let next = 1e9; // apart from the browser's own numbers
-  const arm = (id: number, run: () => void, ms: number) => {
+  const arm = (id: number, callback: () => void, ms: number) => {
+    const entry: Armed = {
+      due: performance.now() + ms,
+      run: () => {
+        if (timers.get(id) !== entry) return;
+        if (entry.native !== undefined) nativeClear(entry.native);
+        callback();
+      }
+    };
+    timers.set(id, entry);
     if (!reallyHidden()) {
-      timers.set(id, nativeSet(run, ms));
+      entry.native = nativeSet(entry.run, ms);
       return;
     }
-    timers.set(id, undefined);
-    hops.push(() => { if (timers.has(id)) timers.set(id, nativeSet(run, ms)); });
+    hops.push(() => { if (timers.get(id) === entry) entry.native = nativeSet(entry.run, ms); });
     channel.port2.postMessage(0);
   };
+  // A page the browser does not draw has its timers woken once a second at most: the beats the
+  // archives page sends while it follows this one (see onBeat) run those due meanwhile.
+  onBeat(() => {
+    const now = performance.now();
+    for (const entry of Array.from(timers.values())) if (entry.due <= now) entry.run();
+  });
   const call = (handler: TimerHandler, args: unknown[]) => {
     if (typeof handler === "function") (handler as (...rest: unknown[]) => void)(...args);
   };
@@ -152,9 +171,9 @@ function unchainTimers(reallyHidden: () => boolean): void {
       nativeClearRepeat(id);
       return;
     }
-    const timer = timers.get(id);
+    const entry = timers.get(id);
     timers.delete(id);
-    if (timer !== undefined) nativeClear(timer);
+    if (entry?.native !== undefined) nativeClear(entry.native);
   };
   window.setTimeout = setTimer as typeof window.setTimeout;
   window.setInterval = setRepeat as typeof window.setInterval;
@@ -243,7 +262,7 @@ function runFrames(): void {
   if (typeof window.requestAnimationFrame !== "function" || typeof window.cancelAnimationFrame !== "function") return;
   const nativeRequest = window.requestAnimationFrame.bind(window);
   const nativeCancel = window.cancelAnimationFrame.bind(window);
-  const pending = new Map<number, { timer: number; frame: number }>();
+  const pending = new Map<number, { timer: number; frame: number; callback: FrameRequestCallback }>();
   let next = 0;
   window.requestAnimationFrame = callback => {
     const id = ++next;
@@ -255,7 +274,7 @@ function runFrames(): void {
       nativeCancel(entry.frame);
       callback(time);
     };
-    pending.set(id, { timer: window.setTimeout(() => { done.frames++; run(performance.now()); }, 50), frame: nativeRequest(run) });
+    pending.set(id, { timer: window.setTimeout(() => { done.frames++; run(performance.now()); }, 50), frame: nativeRequest(run), callback });
     return id;
   };
   window.cancelAnimationFrame = id => {
@@ -265,6 +284,38 @@ function runFrames(): void {
     clearTimeout(entry.timer);
     nativeCancel(entry.frame);
   };
+  // A beat is a frame: those asked for since the last one run together, as the browser runs them.
+  onBeat(() => {
+    if (!pending.size) return;
+    done.frames++;
+    const time = performance.now();
+    for (const [id, entry] of Array.from(pending)) {
+      if (pending.get(id) !== entry) continue;
+      pending.delete(id);
+      clearTimeout(entry.timer);
+      nativeCancel(entry.frame);
+      entry.callback(time);
+    }
+  });
+}
+
+/**
+ * The archives page, while it follows this page (a reply being written, a conversation loading),
+ * sends it a beat every few hundredths of a second (capture/content-script.ts passes it on as
+ * this event): unlike the page's timers, the browser does not hold those back.
+ */
+const beats: (() => void)[] = [];
+/** Whether the browser really does not draw the page: when it does, it runs frames and timers itself. */
+let drawnNot: () => boolean = () => false;
+function onBeat(listener: () => void): void {
+  if (!beats.length) document.addEventListener("archivist-beat", () => {
+    if (!drawnNot()) return;
+    done.beats++;
+    for (const beat of beats) {
+      try { beat(); } catch (error) { setTimeout(() => { throw error; }); }
+    }
+  });
+  beats.push(listener);
 }
 
 if (marked()) seeAlways();

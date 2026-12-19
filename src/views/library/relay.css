@@ -82,7 +82,35 @@
 
 /* The turn under way: the question as typed, the reply as the site writes it. */
 .message.live.user section { white-space: pre-wrap; }
-.message.live section:empty::before { content: "…"; color: var(--text-faint); }
+/* Awaited: the needle alone, ready, where the reply will start. */
+.message.live.assistant > section:empty { min-height: 1.7em; }
+.message.live.assistant > section:empty::before { display: none; }
+/* Brinfolio's way of showing a reply being written (live-writer.ts). A thread is woven down its
+   margin as it grows, its tip a needle's glint; the words just written come in the accent's ink
+   that dries into the text's colour; once the site is done the thread ties a knot and fades.
+   Then, the reply archived, a sheen passes over it once and its header says so (bf-just-kept). */
+.message.live.assistant > section { position: relative; }
+.message.live.assistant > section::before { content: ""; position: absolute; top: 4px; bottom: 6px; left: -18px; width: 2px; border-radius: 2px; background: linear-gradient(to bottom, transparent, color-mix(in oklch, var(--accent) 55%, transparent) 40px, var(--accent)); opacity: 0; transition: opacity .5s ease, width .5s ease; }
+.message.live.assistant > section::after { content: ""; position: absolute; bottom: 2px; left: -21px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px color-mix(in oklch, var(--accent) 22%, transparent), 0 0 14px color-mix(in oklch, var(--accent) 70%, transparent); opacity: 0; transition: opacity .3s ease; }
+.live-weaving > section::before, .live-weaving > section::after, .live-knotted > section::before, .live-knotted > section::after { opacity: 1; }
+.live-weaving > section::after { animation: live-needle 1.4s ease-in-out infinite; }
+.live-knotted > section::after { animation: live-knot .9s cubic-bezier(.3, 1.6, .5, 1) forwards; }
+.live-knotted > section::before { animation: live-thread-rest 1.6s ease .5s forwards; }
+@keyframes live-needle { 50% { box-shadow: 0 0 0 7px color-mix(in oklch, var(--accent) 10%, transparent), 0 0 20px color-mix(in oklch, var(--accent) 85%, transparent); } }
+@keyframes live-knot { 0% { transform: scale(1); } 35% { transform: scale(1.6); } 100% { transform: scale(.75); box-shadow: none; } }
+@keyframes live-thread-rest { to { opacity: .35; } }
+.live-ink { animation: live-ink 900ms cubic-bezier(.2, .7, .3, 1) both; }
+@keyframes live-ink { from { color: var(--accent); filter: blur(2px); opacity: .25; } 35% { color: var(--accent); filter: blur(0); opacity: 1; } }
+article.bf-just-kept { isolation: isolate; }
+article.bf-just-kept::after { content: ""; position: absolute; inset: -6px -12px; z-index: -1; border-radius: 14px; pointer-events: none; background: linear-gradient(100deg, transparent 30%, color-mix(in oklch, var(--accent) 14%, transparent) 50%, transparent 70%) no-repeat; background-size: 250% 100%; animation: kept-sheen 1.3s ease-out forwards; }
+@keyframes kept-sheen { from { background-position: 120% 0; } to { background-position: -30% 0; opacity: 0; } }
+.kept-badge { margin-left: 8px; padding: 1px 8px; font-size: 12px; font-weight: 600; color: var(--accent); background: color-mix(in oklch, var(--accent) 12%, transparent); border-radius: 999px; animation: kept-badge 2.6s ease forwards; }
+@keyframes kept-badge { 0% { opacity: 0; transform: translateY(2px); } 12%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .live-weaving > section::after, .live-knotted > section::after, .live-knotted > section::before, .live-ink, article.bf-just-kept::after { animation: none; }
+  .kept-badge { animation-name: kept-badge-still; }
+  @keyframes kept-badge-still { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
+}
 .live-state { margin-left: 4px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .live-state:not(:empty)::before { content: "· "; }
 .message.live.failed .live-state { color: var(--danger); }

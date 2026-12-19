@@ -56,6 +56,11 @@ if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
     });
     return true;
   });
+  // The beats of the archives page that follows this one, passed on to capture/page-visible.ts.
+  chrome.runtime.onConnect?.addListener(port => {
+    if (port.name !== "archivist-beat") return;
+    port.onMessage.addListener(() => document.dispatchEvent(new CustomEvent("archivist-beat")));
+  });
   isolatedWindow.archivistListenerInstalled = true;
   watchArchive();
 }

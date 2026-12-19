@@ -418,11 +418,13 @@ function setUp(t, { turns, reply, address = "", title = "", site = "claude" }) {
     window.ClipboardEvent = class extends window.Event { constructor(type, init = {}) { super(type, init); this.clipboardData = init.clipboardData; } };
     window.scrollTo = () => {};
     Object.assign(window, { Blob, TextEncoder, AbortSignal });
-    const entry = { window, listener: undefined, pasted: fake.act(window, reply, fresh ? [] : turns) };
+    const entry = { window, listener: undefined, connect: undefined, beats: 0, pasted: fake.act(window, reply, fresh ? [] : turns) };
+    window.document.addEventListener("archivist-beat", () => { entry.beats++; });
     const sender = { id: "archivist", origin: new URL(url).origin, tab: { id } };
     window.chrome = {
       runtime: {
         onMessage: { addListener(fn) { entry.listener = fn; } },
+        onConnect: { addListener(fn) { entry.connect = fn; } },
         sendMessage: message => new Promise(resolve => {
           for (const fn of listeners) if (fn(message, sender, resolve) === true) return;
           resolve(undefined);
@@ -464,7 +466,16 @@ function setUp(t, { turns, reply, address = "", title = "", site = "claude" }) {
       tabs: {
         get: async id => { if (!tabs.has(id)) throw new Error("No tab"); return { id }; },
         update: async (id, { url }) => ({ id: openTab(url, id) }),
-        sendMessage: toTab
+        sendMessage: toTab,
+        // A port to the tab's content script, as the browser gives it: the beats go through it.
+        connect: (id, { name }) => {
+          const heard = [], gone = [];
+          const port = { name, postMessage: message => heard.forEach(fn => fn(message)), onMessage: { addListener: fn => heard.push(fn) }, onDisconnect: { addListener: fn => gone.push(fn) }, disconnect() {} };
+          const entry = tabs.get(id);
+          if (entry?.connect) entry.connect(port);
+          else queueMicrotask(() => gone.forEach(fn => fn()));
+          return { name, postMessage: port.postMessage, onDisconnect: { addListener: fn => gone.push(fn) }, disconnect() {} };
+        }
       }
     };
     const schedule = page.setTimeout.bind(page);
@@ -514,7 +525,7 @@ for (const site of Object.keys(sites)) test("« Répondre » sends a message int
 
   const page = setup.open();
   const doc = page.document;
-  const status = () => byId(doc, "relay-status").textContent;
+  const status = () => byId(doc, "relay-status")?.textContent ?? ""; // absent a moment while the reader is drawn again
   const field = () => byId(doc, "relay-text");
 
   // The reader of an archive offers to answer, at the end of the conversation's column;
@@ -635,7 +646,8 @@ for (const site of Object.keys(sites)) test("« Répondre » sends a message int
   await until(() => /Réponse ajoutée/.test(status()), () => "answered: " + status());
   assert.equal(open.textContent, "Répondre à " + name);
   assert.deepEqual(tabs.get(windows[0].tab).pasted, ["Propose des titres\npour le manifeste"]);
-  const partial = replies.filter(html => /^<p>Voici trois.*<\/p>$/.test(html) && !html.includes("manifeste"));
+  // Written bit by bit, the words just written in ink.
+  const partial = replies.map(html => html.replace(/<span class="live-ink"[^>]*>([^<]*)<\/span>/g, "$1")).filter(html => /^<p>Voi.*<\/p>$/.test(html) && !html.includes("manifeste"));
   assert.ok(partial.length, "the reply was shown as it came, formatted: " + replies);
 
   // Archived: the saved messages take the place of the turn under way, and the field stays below them.
@@ -662,7 +674,7 @@ for (const site of Object.keys(sites)) test("a new " + sites[site].name + " conv
   const { tabs, windows, toWorker } = setup;
   const page = setup.open();
   const doc = page.document;
-  const status = () => byId(doc, "relay-status").textContent;
+  const status = () => byId(doc, "relay-status")?.textContent ?? ""; // absent a moment while the reader is drawn again
   const field = () => byId(doc, "relay-text");
   await until(() => !doc.getElementById("list-view").hidden, "list shown");
 
@@ -812,7 +824,7 @@ test("« Répondre » says why a message could not go, keeps it, and offers to s
         const window = new JSDOM(`<main><div data-testid="user-message"><p data-testid="message-content">Bonjour</p></div><div data-testid="assistant-message"><p data-testid="message-content">Salut</p></div></main>`, { url, runScripts: "outside-only" }).window;
         Object.assign(window, { Blob, TextEncoder, AbortSignal });
         tab = { window };
-        window.chrome = { runtime: { onMessage: { addListener(fn) { tab.listener = fn; } }, sendMessage: async () => ({ archived: true, unarchived: 0 }) } };
+        window.chrome = { runtime: { onMessage: { addListener(fn) { tab.listener = fn; } }, onConnect: { addListener() {} }, sendMessage: async () => ({ archived: true, unarchived: 0 }) } };
         window.eval(bundles["capture/content-script"]);
         return { id: 7, tabs: [{ id: 1 }] };
       },
@@ -891,7 +903,13 @@ test("a page the extension opens behind acts as seen, and the person's own tabs 
   let said;
   behind.document.addEventListener("archivist-diagnose-reply", event => { said = event.detail; });
   behind.document.dispatchEvent(new behind.CustomEvent("archivist-diagnose"));
-  assert.match(said ?? "", /^actif, page non dessinée.*1 moment\(s\) d’inactivité simulés$/);
+  assert.match(said ?? "", /^actif, page non dessinée.*1 moment\(s\) d’inactivité simulés, 0 battement\(s\) reçus$/);
+  // The archives page's beats: the frames asked for and the timers due run at once, not a second later.
+  const ran = [];
+  behind.requestAnimationFrame(time => ran.push(typeof time));
+  behind.document.dispatchEvent(new behind.CustomEvent("archivist-beat"));
+  behind.document.dispatchEvent(new behind.CustomEvent("archivist-beat"));
+  assert.deepEqual(ran, ["number"], "the frame asked for runs on the beat, once");
   // A part built once it shows (Gemini's model picker): its observer is told all the same.
   const told = [];
   const watcher = new behind.IntersectionObserver(entries => told.push(...entries.map(entry => entry.isIntersecting)));
@@ -945,6 +963,14 @@ test("in the hidden window it opened, the site's timers are no chain the browser
   window.clearTimeout(window.setTimeout(() => { ran = true; }, 5));
   await new Promise(resolve => setTimeout(resolve, 40));
   assert.equal(ran, false, "cancelled, even before the browser's timer is set");
+  // A beat from the archives page runs the timers due at once, each once, and not those to come.
+  const beaten = [];
+  window.setTimeout(() => beaten.push("due"), 0);
+  window.setTimeout(() => beaten.push("later"), 60_000);
+  window.document.dispatchEvent(new window.CustomEvent("archivist-beat"));
+  assert.deepEqual(beaten, ["due"]);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.deepEqual(beaten, ["due"], "not again when its own timer would have come");
   window.close();
 });
 

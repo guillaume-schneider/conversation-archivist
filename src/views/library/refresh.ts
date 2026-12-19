@@ -30,12 +30,18 @@ const OPTIONS: ExportOptions = {
   capturePreviews: false
 };
 const PAGE_TIMEOUT = 45_000;
+/** A beat every 40 ms: 25 frames a second for the page behind, enough for text being written. */
+const BEAT = 40;
 const JOB_TIMEOUT = 10 * 60_000;
 
 export class RefreshSession {
   protected windowId: number | undefined;
   protected tabId: number | undefined;
   protected stopped = false;
+  private beatTimer: ReturnType<typeof setInterval> | undefined;
+  private beatPort: chrome.runtime.Port | undefined;
+  private beatTried = 0;
+  private beatUsers = 0;
 
   /** Stops after the current step: an update already saving is left to finish in its tab. */
   stop(): void {
@@ -48,6 +54,10 @@ export class RefreshSession {
    */
   async check(summary: ArchiveSummary, progress: (text: string) => void): Promise<CheckOutcome> {
     if (this.stopped) return { status: "stopped" };
+    return this.beating(() => this.checkNow(summary, progress));
+  }
+
+  private async checkNow(summary: ArchiveSummary, progress: (text: string) => void): Promise<CheckOutcome> {
     try {
       progress("Ouverture de la conversation…");
       const page = await this.waitForConversation(await this.open(summary.url), summary.key);
@@ -60,6 +70,10 @@ export class RefreshSession {
 
   async refresh(summary: ArchiveSummary, progress: (text: string) => void): Promise<RefreshOutcome> {
     if (this.stopped) return { status: "stopped" };
+    return this.beating(() => this.refreshNow(summary, progress));
+  }
+
+  private async refreshNow(summary: ArchiveSummary, progress: (text: string) => void): Promise<RefreshOutcome> {
     try {
       progress("Ouverture de la conversation…");
       const tabId = await this.open(summary.url);
@@ -90,6 +104,50 @@ export class RefreshSession {
       return { status: "updated", update: job.result.library };
     } catch (error) {
       return { status: "failed", reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /**
+   * While `task` runs, beats the page behind (see capture/page-visible.ts): the browser wakes
+   * the timers of a page it does not draw once a second at most, and the sites then load and
+   * write a reply at that pace. A message to the page is not held back: each one runs its
+   * frames and timers due. Only while something is under way, not while the window waits.
+   */
+  protected async beating<T>(task: () => Promise<T>): Promise<T> {
+    if (this.beatUsers++ === 0) this.beatTimer = setInterval(() => this.beat(), BEAT);
+    try {
+      return await task();
+    } finally {
+      if (--this.beatUsers === 0) {
+        clearInterval(this.beatTimer);
+        this.beatTimer = undefined;
+        this.beatPort?.disconnect();
+        this.beatPort = undefined;
+      }
+    }
+  }
+
+  private beat(): void {
+    if (this.tabId === undefined) return;
+    if (!this.beatPort) {
+      // Its content script comes once the page has loaded: until then, asked twice a second.
+      if (Date.now() - this.beatTried < 500) return;
+      this.beatTried = Date.now();
+      try {
+        const port = chrome.tabs.connect(this.tabId, { name: "archivist-beat" });
+        port.onDisconnect.addListener(() => {
+          void chrome.runtime.lastError; // a page without its script yet: tried again
+          if (this.beatPort === port) this.beatPort = undefined;
+        });
+        this.beatPort = port;
+      } catch {
+        return;
+      }
+    }
+    try {
+      this.beatPort.postMessage(0);
+    } catch {
+      this.beatPort = undefined;
     }
   }
 
