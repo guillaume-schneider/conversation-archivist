@@ -17,6 +17,9 @@ Traducteurs : ChatGPT (`src/render/chatgpt/widgets.ts`), Gemini
 styles des composants sont dans `src/views/export/components.css`, chargée après `reader.css` par
 les exports et par la page Archives.
 
+Une réponse en train de s'écrire dans la page Archives a son propre style (le fil, l'encre, le
+nœud) : voir [animation-ecriture.md](animation-ecriture.md).
+
 ## Sources de l'inventaire
 
 | Archive | Fournisseur | Messages | Ce qu'elle contient |
