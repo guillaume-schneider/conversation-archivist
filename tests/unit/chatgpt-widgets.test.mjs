@@ -402,26 +402,48 @@ test("the rendering kept with an archive is brought up to date, and its summary 
   assert.equal(refreshDerived(archive), false);
 });
 
-test("a table is read in a card; a wide one keeps its header in view and can be copied, saved and enlarged", async () => {
+test("a table is read in a box that keeps a wide one's header in view; each block has its tools", async () => {
   const row = (cells, tag = "td") => "<tr>" + cells.map(cell => `<${tag}>${cell}</${tag}>`).join("") + "</tr>";
   const wide = "<table><thead>" + row(["Fonction", "A", "B", "C", "D | E"], "th") + "</thead><tbody>" + row(["Multisource", "Oui", "Oui", "Partiel", 'Dit "oui"; ou pas']) + "</tbody></table>";
   const small = "<table><thead>" + row(["Niveau", "Fonction"], "th") + "</thead><tbody>" + row(["Collecte", "Retenir"]) + "</tbody></table>";
+  const text = "<p>Un <strong>paragraphe</strong>.</p><ul><li><p>un</p></li><li>deux</li></ul>";
   const archive = { schemaVersion: "2.0.0", provider: "chatgpt", conversation: { title: "T", url: "https://chatgpt.com/c/1", exportedAt: "2026-12-19T00:00:00.000Z" }, sources: [], artifacts: [], attachments: [],
     diagnostics: { status: "complete", provider: "chatgpt", messageCount: 1, sourceCount: 0, attachmentCount: 0, artifactCount: 0, warnings: [] },
-    messages: [{ id: "m", index: 0, role: "assistant", text: "x", markdown: "", html: small + wide, sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] }] };
+    messages: [{ id: "m", index: 0, role: "assistant", text: "x", markdown: "", html: text + small + wide, sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] }] };
   const page = new JSDOM(modules.exportHtml(archive), { runScripts: "dangerously", pretendToBeVisual: true }).window;
-  let copied;
-  Object.defineProperty(page.navigator, "clipboard", { value: { writeText: async text => { copied = text; } } });
+  const copied = [];
+  Object.defineProperty(page.navigator, "clipboard", { value: { writeText: async value => { copied.push(value); } } });
   page.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-  const cards = page.document.querySelectorAll("article .bf-table");
-  assert.equal(cards.length, 2);
-  assert.ok(!cards[0].classList.contains("bf-table-wide") && !cards[0].querySelector(".bf-table-tools"), "a small table is a plain card");
-  assert.ok(cards[1].classList.contains("bf-table-wide"));
-  const [copy, , enlarge] = cards[1].querySelectorAll(".bf-table-tools button");
-  copy.click();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(copied, '| Fonction | A | B | C | D \\| E |\n| --- | --- | --- | --- | --- |\n| Multisource | Oui | Oui | Partiel | Dit "oui"; ou pas |');
-  enlarge.click();
-  assert.ok(page.document.querySelector("dialog .bf-table-enlarged table"));
+  const doc = page.document;
+  const boxes = doc.querySelectorAll("article .bf-table");
+  assert.equal(boxes.length, 2);
+  assert.ok(!boxes[0].classList.contains("bf-table-wide"));
+  assert.ok(boxes[1].classList.contains("bf-table-wide"));
+  const point = element => element.dispatchEvent(new page.MouseEvent("mouseover", { bubbles: true }));
+  const tools = () => Array.from(doc.querySelectorAll(".bf-block-tools:not([hidden]) button"), button => button.getAttribute("aria-label"));
+  const click = async label => {
+    doc.querySelector(`.bf-block-tools button[aria-label="${label}"]`).click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  };
+  // A paragraph: copied, its formatting kept (plain text here, without ClipboardItem).
+  point(doc.querySelector("article section strong"));
+  assert.deepEqual(tools(), ["Copier"], "no « Retenir » outside the Archives page");
+  await click("Copier");
+  assert.equal(copied.pop(), "Un paragraphe.");
+  // A paragraph in a list item goes with its list.
+  point(doc.querySelector("article li p"));
+  await click("Copier");
+  assert.equal(copied.pop(), "• un\n• deux");
+  // A table: copied as cells, as Markdown; a wide one enlarged.
+  point(boxes[1].querySelector("td"));
+  assert.deepEqual(tools(), ["Copier le tableau (Word, tableur)", "Copier en Markdown", "Enregistrer en CSV", "Afficher en grand"]);
+  await click("Copier le tableau (Word, tableur)");
+  assert.equal(copied.pop(), 'Fonction\tA\tB\tC\tD | E\r\nMultisource\tOui\tOui\tPartiel\t"Dit ""oui""; ou pas"');
+  await click("Copier en Markdown");
+  assert.equal(copied.pop(), '| Fonction | A | B | C | D \\| E |\n| --- | --- | --- | --- | --- |\n| Multisource | Oui | Oui | Partiel | Dit "oui"; ou pas |');
+  await click("Afficher en grand");
+  assert.ok(doc.querySelector("dialog .bf-table-enlarged table"));
+  point(boxes[0].querySelector("td"));
+  assert.ok(!tools().includes("Afficher en grand"), "a small table is not enlarged");
   page.close();
 });

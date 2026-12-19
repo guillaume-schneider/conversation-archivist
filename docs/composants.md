@@ -88,7 +88,8 @@ Chaque composant est rattaché aux fournisseurs qui le produisent. **●** : obs
 |---|---|---|---|---|
 | **Mise en page** | | | | |
 | `bf-box`, `bf-row`, `bf-grid`, `bf-card` | Empiler, aligner, grille de colonnes, carte encadrée | ● | | |
-| `bf-table` (+ `bf-table-wide`) | Tableau sobre, comme sur les sites : filets entre les lignes, en-tête en gras, ni cadre ni fond ; large (plus de 4 colonnes, plus de 15 lignes ou débordant) : en-tête et première colonne fixes, outils discrets sous le tableau : Copier (Markdown), CSV (« ; »), Agrandir. Posé par le lecteur, sur toutes les archives | ● | ● | ● |
+| `bf-table` (+ `bf-table-wide`) | Tableau sobre, comme sur les sites : filets entre les lignes, en-tête en gras, ni cadre ni fond ; large (plus de 4 colonnes, plus de 15 lignes ou débordant) : en-tête et première colonne fixes. Posé par le lecteur, sur toutes les archives | ● | ● | ● |
+| `bf-block-tools` | Au survol d’un paragraphe, d’une liste, d’une citation, d’un titre, d’un code ou d’un tableau, des actions dans la marge : Copier (mise en forme gardée ; un tableau se colle en cellules), et pour un tableau Copier en Markdown, CSV (« ; »), Agrandir (s’il est large). Dans la page des archives, Retenir garde le bloc entier comme brin. Posé par le lecteur | ● | ● | ● |
 | `bf-divider`, `bf-spacer` | Séparer, pousser | ● | | |
 | **Texte** | | | | |
 | `bf-title`, `bf-caption`, `bf-label`, `bf-note` | Titre de bloc, légende, étiquette, note en petit gris | ● | | |

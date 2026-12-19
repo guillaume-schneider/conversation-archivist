@@ -490,11 +490,40 @@ export function activateReader(root: Document | ShadowRoot, evaluate?: (source: 
       card.classList.toggle("bf-cite-end", wrap.getBoundingClientRect().left + Math.min(400, width * .86) > width - 8);
     });
   }
-  // Tables (docs/composants.md, bf-table): each in a card that scrolls. A wide or long one
-  // keeps its header and first column in view, and gets its tools under it: copy as Markdown, save as
-  // CSV (« ; », for spreadsheets set to French), enlarge. Made here, at reading, for every
-  // archive, old ones included: nothing of the capture changes.
-  const tableDocument = (root as ShadowRoot).ownerDocument || document;
+  // Tables (docs/composants.md, bf-table): each in a box that scrolls. A wide or long one
+  // keeps its header and first column in view. Made here, at reading, for every archive, old
+  // ones included: nothing of the capture changes.
+  const page2 = (root as ShadowRoot).ownerDocument || document;
+  const watch = typeof ResizeObserver === "function"
+    ? new ResizeObserver(entries => {
+      for (const { target } of entries) {
+        if (target.scrollWidth > target.clientWidth + 1) target.parentElement!.classList.add("bf-table-wide");
+      }
+    })
+    : undefined;
+  for (const table of Array.from(root.querySelectorAll<HTMLTableElement>("article table"))) {
+    if (table.closest(".bf-table, .bf-table-enlarged")) continue;
+    const wrap = page2.createElement("div");
+    wrap.className = "bf-table";
+    const scroll = page2.createElement("div");
+    scroll.className = "bf-table-scroll";
+    table.replaceWith(wrap);
+    scroll.append(table);
+    wrap.append(scroll);
+    const columns = Math.max(0, ...Array.from(table.rows, row => row.cells.length));
+    if (columns > 4 || table.rows.length > 15) wrap.classList.add("bf-table-wide");
+    else watch?.observe(scroll);
+  }
+
+  // Block tools (docs/composants.md, bf-block-tools): over a paragraph, a list, a quote, a
+  // piece of code or a table of a message, a few actions appear in the margin. Copy keeps the
+  // formatting (HTML, with plain text beside it: a table pastes as cells in a spreadsheet);
+  // a table also copies as Markdown, saves as CSV (« ; », for spreadsheets set to French) and
+  // enlarges. Where the page keeps brins (the Archives page sets root.bfKeepBlock), « Retenir »
+  // keeps the whole block.
+  const BLOCKS = "p, ul, ol, blockquote, pre, .bf-table, h1, h2, h3, h4, h5, h6";
+  const INSIDE = "p, li, blockquote, pre, .bf-table, .bf-box, .bf-card, .bf-grid, .bf-row, details, .bf-block-tools";
+  const keepHook = () => (root as unknown as { bfKeepBlock?: (block: Element) => void }).bfKeepBlock;
   const cellText = (cell: Element) => (cell.textContent ?? "").replace(/\s+/g, " ").trim();
   const rowsOf = (table: HTMLTableElement) => Array.from(table.rows, row => Array.from(row.cells, cellText));
   const markdownOf = (table: HTMLTableElement) => {
@@ -503,101 +532,166 @@ export function activateReader(root: Document | ShadowRoot, evaluate?: (source: 
     const line = (row: string[]) => "| " + row.map(value => value.replace(/\|/g, "\\|")).join(" | ") + " |";
     return [line(rows[0]!), line(rows[0]!.map(() => "---")), ...rows.slice(1).map(line)].join("\n");
   };
-  const csvOf = (table: HTMLTableElement) => "\ufeff" + rowsOf(table)
-    .map(row => row.map(value => /[";\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value).join(";"))
+  const delimited = (table: HTMLTableElement, separator: string) => rowsOf(table)
+    .map(row => row.map(value => value.includes(separator) || /["\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value).join(separator))
     .join("\r\n");
-  const copyText = async (text: string) => {
+  /** What a block holds, for others: its parts the reader added (cards, marks' buttons) left out. */
+  const cleanCopy = (block: Element) => {
+    const copy = block.cloneNode(true) as Element;
+    copy.querySelectorAll(".bf-cite-card, .bf-block-tools, button, .brin-marker").forEach(extra => extra.remove());
+    copy.querySelectorAll("mark.brin").forEach(mark => mark.replaceWith(...Array.from(mark.childNodes)));
+    copy.querySelectorAll("img").forEach(image => { if (image.getAttribute("src")?.startsWith("blob:")) image.remove(); });
+    return copy;
+  };
+  const plainOf = (block: Element): string => {
+    if (block.matches(".bf-table")) return delimited(block.querySelector("table")!, "\t");
+    if (block.matches("ul, ol")) {
+      return Array.from(block.children, (item, n) => (block.matches("ol") ? (n + 1) + ". " : "• ") + (cleanCopy(item).textContent ?? "").replace(/\s+/g, " ").trim()).join("\n");
+    }
+    return block.matches("pre") ? (cleanCopy(block).textContent ?? "") : (cleanCopy(block).textContent ?? "").replace(/\s+/g, " ").trim();
+  };
+  const htmlOf = (block: Element) => {
+    const copy = cleanCopy(block);
+    return copy.matches(".bf-table") ? copy.querySelector("table")!.outerHTML : copy.outerHTML;
+  };
+  const copyText = async (plain: string, html?: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      if (html && typeof ClipboardItem === "function" && navigator.clipboard?.write) {
+        await navigator.clipboard.write([new ClipboardItem({
+          "text/plain": new Blob([plain], { type: "text/plain" }),
+          "text/html": new Blob([html], { type: "text/html" })
+        })]);
+      } else {
+        await navigator.clipboard.writeText(plain);
+      }
       return true;
     } catch {
       // A page opened from a file may not reach the clipboard API.
-      const area = tableDocument.createElement("textarea");
-      area.value = text;
+      const area = page2.createElement("textarea");
+      area.value = plain;
       area.style.cssText = "position:fixed;opacity:0";
-      tableDocument.body.append(area);
+      page2.body.append(area);
       area.select();
-      const done = tableDocument.execCommand("copy");
+      const done = page2.execCommand("copy");
       area.remove();
       return done;
     }
   };
-  const glyph = (path: string) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>';
-  const tool = (label: string, path: string, title: string, act: (button: HTMLButtonElement) => void) => {
-    const button = tableDocument.createElement("button");
+  const ICONS: Record<string, string> = {
+    copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+    markdown: "M3 6h18v12H3zM6 15V9l3 3 3-3v6M15 12l2 3 2-3M17 9v6",
+    csv: "M12 4v11m0 0-4-4m4 4 4-4M5 20h14",
+    enlarge: "M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6",
+    keep: "M6 4h12v16l-6-4-6 4z",
+    done: "M5 12l5 5 9-11"
+  };
+  const svg = (name: string) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[name] + '"/></svg>';
+  const tools = page2.createElement("div");
+  tools.className = "bf-block-tools";
+  tools.setAttribute("role", "toolbar");
+  tools.hidden = true;
+  let pointed: Element | undefined;
+  let hideTimer = 0;
+  const action = (icon: string, label: string, act: () => Promise<boolean | void> | boolean | void) => {
+    const button = page2.createElement("button");
     button.type = "button";
-    button.title = title;
-    button.innerHTML = glyph(path) + "<span></span>";
-    button.querySelector("span")!.textContent = label;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.innerHTML = svg(icon);
     button.onclick = event => {
       event.stopPropagation();
-      act(button);
+      void Promise.resolve(act()).then(done => {
+        if (done === false) return;
+        button.innerHTML = svg("done");
+        button.classList.add("bf-done");
+        setTimeout(() => {
+          button.innerHTML = svg(icon);
+          button.classList.remove("bf-done");
+        }, 1400);
+      });
     };
     return button;
   };
-  const confirm = (button: HTMLButtonElement, label: string) => {
-    const span = button.querySelector("span")!;
-    const before = span.textContent;
-    span.textContent = label;
-    button.classList.add("bf-done");
-    setTimeout(() => {
-      span.textContent = before;
-      button.classList.remove("bf-done");
-    }, 1500);
-  };
-  const toolsFor = (table: HTMLTableElement) => {
-    const tools = tableDocument.createElement("div");
-    tools.className = "bf-table-tools";
-    tools.append(
-      tool("Copier", "M9 9h11v11H9zM5 15H4V4h11v1", "Copier le tableau en Markdown", button => {
-        void copyText(markdownOf(table)).then(done => confirm(button, done ? "Copié" : "Échec"));
-      }),
-      tool("CSV", "M12 4v11m0 0-4-4m4 4 4-4M5 20h14", "Enregistrer le tableau en CSV", button => {
-        const url = URL.createObjectURL(new Blob([csvOf(table)], { type: "text/csv;charset=utf-8" }));
-        const link = tableDocument.createElement("a");
+  const actionsFor = (block: Element) => {
+    const list: HTMLButtonElement[] = [];
+    const table = block.matches(".bf-table") ? block.querySelector("table") : null;
+    list.push(action("copy", table ? "Copier le tableau (Word, tableur)" : block.matches("pre") ? "Copier le code" : "Copier", () => copyText(plainOf(block), block.matches("pre") ? undefined : htmlOf(block))));
+    if (table) {
+      list.push(action("markdown", "Copier en Markdown", () => copyText(markdownOf(table))));
+      list.push(action("csv", "Enregistrer en CSV", () => {
+        const url = URL.createObjectURL(new Blob(["\ufeff" + delimited(table, ";")], { type: "text/csv;charset=utf-8" }));
+        const link = page2.createElement("a");
         link.href = url;
         link.download = "tableau.csv";
-        tableDocument.body.append(link);
+        page2.body.append(link);
         link.click();
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
-        confirm(button, "Enregistré");
-      }),
-      tool("Agrandir", "M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6", "Afficher le tableau en grand", () => {
-        const enlarged = tableDocument.createElement("div");
-        enlarged.className = "bf-table-enlarged dialog-extra";
-        enlarged.append(table.cloneNode(true));
-        enlarged.onclick = event => event.stopPropagation();
-        dialog.append(enlarged);
-        dialog.showModal();
-      })
-    );
-    return tools;
-  };
-  const watch = typeof ResizeObserver === "function"
-    ? new ResizeObserver(entries => {
-      for (const { target } of entries) {
-        if (target.scrollWidth > target.clientWidth + 1) widen(target.parentElement!);
+      }));
+      if (block.matches(".bf-table-wide")) {
+        list.push(action("enlarge", "Afficher en grand", () => {
+          const enlarged = page2.createElement("div");
+          enlarged.className = "bf-table-enlarged dialog-extra";
+          enlarged.append(table.cloneNode(true));
+          enlarged.onclick = event => event.stopPropagation();
+          dialog.append(enlarged);
+          dialog.showModal();
+          return false;
+        }));
       }
-    })
-    : undefined;
-  function widen(wrap: HTMLElement) {
-    if (wrap.classList.contains("bf-table-wide")) return;
-    wrap.classList.add("bf-table-wide");
-    wrap.append(toolsFor(wrap.querySelector("table")!));
-  }
-  for (const table of Array.from(root.querySelectorAll<HTMLTableElement>("article table"))) {
-    if (table.closest(".bf-table, .bf-table-enlarged")) continue;
-    const wrap = tableDocument.createElement("div");
-    wrap.className = "bf-table";
-    const scroll = tableDocument.createElement("div");
-    scroll.className = "bf-table-scroll";
-    table.replaceWith(wrap);
-    scroll.append(table);
-    wrap.append(scroll);
-    const columns = Math.max(0, ...Array.from(table.rows, row => row.cells.length));
-    if (columns > 4 || table.rows.length > 15) widen(wrap);
-    else watch?.observe(scroll);
-  }
+    }
+    const keepBlock = keepHook();
+    if (keepBlock && !block.matches("pre")) list.push(action("keep", "Retenir ce passage", () => keepBlock(block)));
+    return list;
+  };
+  const show = (block: Element) => {
+    clearTimeout(hideTimer);
+    if (pointed === block && !tools.hidden) return;
+    const article = block.closest("article");
+    if (!article) return;
+    pointed = block;
+    tools.replaceChildren(...actionsFor(block));
+    article.append(tools);
+    tools.hidden = false;
+    // In the margin, left of the block, beside its first line; over its top right corner when
+    // the margin is too narrow (a narrow window, the widest reading).
+    const box = block.getBoundingClientRect();
+    const home = article.getBoundingClientRect();
+    const column = (article.closest(".thread")?.parentElement ?? article).getBoundingClientRect();
+    const first = Math.min(box.height, parseFloat(getComputedStyle(block).lineHeight) || 24);
+    const width = tools.offsetWidth || 30;
+    const roomy = box.left - column.left > width + 10;
+    tools.classList.toggle("bf-block-tools-over", !roomy);
+    tools.style.top = (box.top - home.top + (roomy ? Math.max(0, (first - 28) / 2) : 0)) + "px";
+    tools.style.left = (roomy ? box.left - home.left - width - 6 : box.right - home.left - tools.offsetWidth) + "px";
+  };
+  const hide = () => {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      tools.hidden = true;
+      pointed = undefined;
+    }, 250) as unknown as number;
+  };
+  const blockOf = (target: EventTarget | null): Element | undefined => {
+    let element = (target as Element | null)?.closest?.(BLOCKS) ?? null;
+    // The outermost block of a message's text: a paragraph inside a list item goes with its list.
+    while (element) {
+      const outer: Element | null = element.parentElement?.closest(INSIDE) ?? null;
+      if (!outer || outer.matches(".bf-block-tools")) break;
+      element = outer.closest(BLOCKS);
+      if (!element) return undefined;
+    }
+    return element && element.closest("article > section, article section") && (element.textContent ?? "").trim() ? element : undefined;
+  };
+  root.addEventListener("mouseover", event => {
+    if (tools.contains(event.target as Node)) return clearTimeout(hideTimer);
+    const block = blockOf(event.target);
+    if (block) show(block);
+    else if (!tools.hidden) hide();
+  });
+  root.addEventListener("mouseout", event => {
+    const to = (event as MouseEvent).relatedTarget as Node | null;
+    if (!to || !(pointed?.contains(to) || tools.contains(to))) hide();
+  });
   refresh();
 }

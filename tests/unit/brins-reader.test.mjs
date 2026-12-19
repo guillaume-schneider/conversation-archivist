@@ -252,3 +252,23 @@ test("« Compris » puts the hint away for good", async t => {
   assert.equal(host.shadowRoot.querySelector(".brin-hint"), null);
   assert.equal(page.localStorage.getItem("archivist.brins.hint"), "done");
 });
+
+test("« Retenir » of a paragraph's tools keeps the whole paragraph", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  const key = "claude:block";
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf(key, { brins: [] }), dropped: [] })).error, undefined);
+  page.history.replaceState(null, "", "?key=" + encodeURIComponent(key));
+  start();
+  const host = doc.getElementById("reader-content");
+  await until(() => host.shadowRoot?.getElementById("a1"), "reader open");
+  const root = host.shadowRoot;
+  const article = root.getElementById("a1");
+  article.querySelector("section strong").dispatchEvent(new page.MouseEvent("mouseover", { bubbles: true, composed: true }));
+  const keep = () => root.querySelector('.bf-block-tools:not([hidden]) button[aria-label="Retenir ce passage"]');
+  await until(keep, "« Retenir » among the paragraph's tools");
+  keep().click();
+  await until(() => article.querySelector("mark.brin"), "the paragraph kept");
+  const [brin] = (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key })).archive.brins;
+  assert.equal(brin.quote.exact, "L’offre gratuite limite à 100 Go par mois.");
+  assert.equal(brin.markdown, "L’offre gratuite limite à **100 Go** par mois.");
+});

@@ -90,6 +90,15 @@ function wire(root: ShadowRoot): void {
   }
   if (wired.has(root)) return;
   wired.add(root);
+  // « Retenir » of the reader's block tools (reader.ts): the whole paragraph, list, quote or table.
+  (root as ShadowRoot & { bfKeepBlock?: (block: Element) => void }).bfKeepBlock = block => {
+    const section = messageSection(block);
+    if (!section || !shown) return;
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    pick = { article: section.parentElement as HTMLElement, section, range };
+    void keep();
+  };
   root.addEventListener("click", event => {
     const mark = (event.target as Element).closest?.("mark.brin") as HTMLElement | null;
     // The end of a selection made over a kept passage is not a click on it.
