@@ -10,10 +10,10 @@ before(async () => {
   // The extension's pages load shared chunks as modules; JSDOM runs classic scripts, so
   // each entry is bundled on its own here, as the production build does for the content script.
   const entries = {
-    "assets/popup.js": "src/popup/popup.ts",
-    "assets/library.js": "src/library/library.ts",
+    "assets/popup.js": "src/views/popup/popup.ts",
+    "assets/library.js": "src/views/library/library.ts",
     "assets/service-worker.js": "src/background/service-worker.ts",
-    "assets/content-script.js": "src/content/content-script.ts"
+    "assets/content-script.js": "src/capture/content-script.ts"
   };
   scripts = new Map(await Promise.all(Object.entries(entries).map(async ([name, input]) => {
     const result = await build({
@@ -28,7 +28,7 @@ test("popup exports distinct turns and the selected resources in a readable ZIP"
   const tab = new JSDOM(readFileSync("tests/fixtures/claude-repeated.html"), {
     url: "https://claude.ai/chat/test", runScripts: "outside-only"
   }).window;
-  const popup = new JSDOM(readFileSync("src/popup/popup.html"), {
+  const popup = new JSDOM(readFileSync("src/views/popup/popup.html"), {
     runScripts: "outside-only"
   }).window;
   t.after(() => { popup.close(); tab.close(); });
@@ -231,7 +231,7 @@ test("Gemini complete export retains virtualized turns across delayed history lo
   let downloads = 0;
   tab.HTMLAnchorElement.prototype.click = () => { downloads++; };
   function openPopup() {
-    const popup = new JSDOM(readFileSync("src/popup/popup.html"), { runScripts: "outside-only" }).window;
+    const popup = new JSDOM(readFileSync("src/views/popup/popup.html"), { runScripts: "outside-only" }).window;
     popup.chrome = {
       runtime: { getManifest: () => JSON.parse(readFileSync("manifest.json", "utf8")) },
       tabs: {

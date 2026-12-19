@@ -13,14 +13,15 @@ function contentScript(): Plugin {
     async generateBundle() {
       // The content script, the one run in the page itself in the windows the extension opens,
       // and the one reading ChatGPT's widgets where the page keeps them.
-      for (const name of ["content-script", "page-visible", "dil-state"]) {
+      for (const entry of ["content-script", "page-visible", "chatgpt/dil-state"]) {
+        const name = entry.split("/").pop()!;
         const result = await build({
           configFile: false,
           logLevel: "silent",
           build: {
             write: false,
             rollupOptions: {
-              input: resolve(__dirname, "src/content/" + name + ".ts"),
+              input: resolve(__dirname, "src/capture/" + entry + ".ts"),
               output: { format: "iife", entryFileNames: "assets/" + name + ".js", inlineDynamicImports: true }
             }
           }
@@ -44,9 +45,9 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       input: {
-        popup: resolve(__dirname, "src/popup/popup.html"),
-        library: resolve(__dirname, "src/library/library.html"),
-        offscreen: resolve(__dirname, "src/library/offscreen.html"),
+        popup: resolve(__dirname, "src/views/popup/popup.html"),
+        library: resolve(__dirname, "src/views/library/library.html"),
+        offscreen: resolve(__dirname, "src/sync/offscreen.html"),
         "service-worker": resolve(__dirname, "src/background/service-worker.ts")
       },
       output: {

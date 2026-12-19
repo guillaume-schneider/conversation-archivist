@@ -15,7 +15,7 @@ const bundle = async name => {
 before(async () => {
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
-  for (const name of ["shared/brins", "shared/markdown-render", "library/merge", "library/brins", "library/store", "export/markdown-exporter", "export/html-exporter"]) {
+  for (const name of ["data/brins", "shared/markdown-render", "data/merge", "views/library/brins", "data/store", "views/export/markdown-exporter", "views/export/html-exporter"]) {
     modules[name] = await import("data:text/javascript;base64," + Buffer.from(await bundle(name)).toString("base64"));
   }
 });
@@ -36,7 +36,7 @@ const brinOf = (id, messageId, exact, extra = {}) => ({
 const reply = "L’offre gratuite limite à 100 Go par mois.\n\nL’offre Pro limite à 1 To par mois.";
 
 test("a quote finds its passage again, whatever the whitespace, and tells repeated words apart", () => {
-  const { quoteOf, findQuote } = modules["shared/brins"];
+  const { quoteOf, findQuote } = modules["data/brins"];
   const second = reply.lastIndexOf("limite");
   const quote = quoteOf(reply, second, second + "limite à 1 To".length);
   assert.equal(quote.exact, "limite à 1 To");
@@ -60,7 +60,7 @@ test("a quote finds its passage again, whatever the whitespace, and tells repeat
 });
 
 test("a brin is located in its message, in another one, in a replaced text, or nowhere", () => {
-  const { locateBrin } = modules["shared/brins"];
+  const { locateBrin } = modules["data/brins"];
   const archive = archiveOf("claude:1", [message("u1", "user", "Quelle offre ?"), message("a1", "assistant", reply)], {
     revisions: [{ messageId: "a0", role: "assistant", text: "Ancienne réponse : tout est gratuit.", markdown: "", replacedAt: "2026-12-18T12:00:00.000Z", reason: "edited" }]
   });
@@ -75,7 +75,7 @@ test("a brin is located in its message, in another one, in a replaced text, or n
 });
 
 test("new brins are cleaned, edited and deleted as tombstones", () => {
-  const { newBrin, editedBrin, brinTombstone, liveBrins } = modules["shared/brins"];
+  const { newBrin, editedBrin, brinTombstone, liveBrins } = modules["data/brins"];
   assert.throws(() => newBrin({ messageId: "a1", quote: { exact: "  ", prefix: "", suffix: "" }, markdown: "" }), /Sélectionnez/);
   const brin = newBrin({ messageId: "a1", quote: { exact: " 100\n Go ", prefix: "à ", suffix: " par" }, markdown: "", note: "  ", labels: ["#contrainte", "Contrainte", " à  revoir "] }, Date.parse("2026-12-18T11:00:00Z"));
   assert.equal(brin.quote.exact, "100 Go");
@@ -95,7 +95,7 @@ test("new brins are cleaned, edited and deleted as tombstones", () => {
 });
 
 test("two lists of brins merge one by one, deletions included", () => {
-  const { mergeBrins } = modules["shared/brins"];
+  const { mergeBrins } = modules["data/brins"];
   const a = brinOf("a", "a1", "100 Go");
   const b = brinOf("b", "a1", "1 To");
   const aNoted = { ...a, note: "assez", updatedAt: "2026-12-18T12:00:00.000Z" };
@@ -109,7 +109,7 @@ test("two lists of brins merge one by one, deletions included", () => {
 });
 
 test("brins read from a file keep only what is well formed", () => {
-  const { parseBrins } = modules["shared/brins"];
+  const { parseBrins } = modules["data/brins"];
   assert.equal(parseBrins("nope"), undefined);
   assert.equal(parseBrins([]), undefined);
   const parsed = parseBrins([
@@ -127,7 +127,7 @@ test("brins read from a file keep only what is well formed", () => {
 });
 
 test("a capture keeps the brins of the archive, and another stored version brings its own", () => {
-  const { mergeArchive } = modules["library/merge"];
+  const { mergeArchive } = modules["data/merge"];
   const messages = [message("u1", "user", "Quelle offre ?"), message("a1", "assistant", reply)];
   const stored = archiveOf("claude:2", messages, { brins: [brinOf("a", "a1", "100 Go")] });
   const capture = archiveOf("claude:2", [...messages, message("u2", "user", "Et la Pro ?")]);
@@ -143,8 +143,8 @@ test("a capture keeps the brins of the archive, and another stored version bring
 });
 
 test("brins are kept, edited and deleted in the library, and no rewrite of the archive loses them", async () => {
-  const { keepBrin, editBrin, deleteBrin, listBrins } = modules["library/brins"];
-  const { saveArchive, readArchive } = modules["library/store"];
+  const { keepBrin, editBrin, deleteBrin, listBrins } = modules["views/library/brins"];
+  const { saveArchive, readArchive } = modules["data/store"];
   const key = "claude:3";
   const before = archiveOf(key, [message("u1", "user", "Quelle offre ?"), message("a1", "assistant", reply)]);
   await saveArchive(structuredClone(before));
@@ -199,8 +199,8 @@ test("a brin's copy is formatted again from its Markdown, without letting markup
 });
 
 test("the exports list the brins after the messages, in the thread's order", () => {
-  const { exportMarkdown } = modules["export/markdown-exporter"];
-  const { exportHtml } = modules["export/html-exporter"];
+  const { exportMarkdown } = modules["views/export/markdown-exporter"];
+  const { exportHtml } = modules["views/export/html-exporter"];
   const brin = (id, messageId, exact, createdAt, extra = {}) => ({ id, messageId, quote: { exact, prefix: "", suffix: "" }, markdown: exact, createdAt, updatedAt: createdAt, ...extra });
   const archive = archiveOf("claude:host", [
     message("u1", "user", "Quelle offre <choisir> ?"),

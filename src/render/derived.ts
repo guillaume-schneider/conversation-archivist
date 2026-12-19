@@ -11,7 +11,7 @@
 
 import { MARKUP_FORMAT, renderMarkup } from "./render";
 import { RENDER_VERSION } from "./version";
-import type { ConversationArchive } from "../shared/schema";
+import type { ConversationArchive } from "../data/schema";
 
 /** Renders again, in place, the messages whose cache an older rendering made. Whether one changed. */
 export function refreshDerived(archive: ConversationArchive): boolean {

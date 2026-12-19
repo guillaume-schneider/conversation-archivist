@@ -18,10 +18,10 @@ before(async () => {
     });
     return result.output.find(entry => entry.type === "chunk").code;
   };
-  const code = await bundle("src/library/merge.ts", "es");
+  const code = await bundle("src/data/merge.ts", "es");
   merge = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
-  fingerprints = await import("data:text/javascript;base64," + Buffer.from(await bundle("src/library/fingerprint.ts", "es")).toString("base64"));
-  for (const name of ["content/content-script", "background/service-worker", "library/library", "popup/popup"]) {
+  fingerprints = await import("data:text/javascript;base64," + Buffer.from(await bundle("src/data/fingerprint.ts", "es")).toString("base64"));
+  for (const name of ["capture/content-script", "background/service-worker", "views/library/library", "views/popup/popup"]) {
     bundles[name] = await bundle("src/" + name + ".ts", "iife");
   }
 });
@@ -283,7 +283,7 @@ test("conversations are archived, updated in place, and managed from the archive
   let listener;
   Object.assign(tab, { Blob, TextEncoder, AbortSignal });
   tab.chrome = { runtime: { onMessage: { addListener(fn) { listener = fn; } }, sendMessage: message => toWorker(message) } };
-  tab.eval(bundles["content/content-script"]);
+  tab.eval(bundles["capture/content-script"]);
   const send = request => new Promise(resolve => listener(request, {}, resolve));
   const options = { destination: "library", formats: [], includeImages: true, includeAttachments: true, includeSources: true, includeArtifacts: true };
 
@@ -311,7 +311,7 @@ test("conversations are archived, updated in place, and managed from the archive
   assert.equal(again.library.added + again.library.edited + again.library.superseded, 0);
 
   // The popup tells an archived conversation apart and updates it.
-  const popup = new JSDOM(readFileSync("src/popup/popup.html"), { runScripts: "outside-only" }).window;
+  const popup = new JSDOM(readFileSync("src/views/popup/popup.html"), { runScripts: "outside-only" }).window;
   t.after(() => popup.close());
   Object.assign(popup, { indexedDB, IDBKeyRange });
   popup.chrome = {
@@ -322,7 +322,7 @@ test("conversations are archived, updated in place, and managed from the archive
       sendMessage: (_, message) => send(message)
     }
   };
-  popup.eval(bundles["popup/popup"]);
+  popup.eval(bundles["views/popup/popup"]);
   const archiveButton = popup.document.getElementById("archive");
   const idle = async () => {
     const deadline = Date.now() + 3000;
@@ -344,7 +344,7 @@ test("conversations are archived, updated in place, and managed from the archive
   assert.match((await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key: "gemini:abc123" }, "https://claude.ai")).error, /refusée/);
 
   // The archives page lists, shows, exports and deletes it.
-  const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only" }).window;
+  const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only" }).window;
   t.after(() => page.close());
   const downloads = [];
   const blobs = new Map();
@@ -354,7 +354,7 @@ test("conversations are archived, updated in place, and managed from the archive
   page.HTMLAnchorElement.prototype.click = function () { downloads.push({ name: this.download, blob: blobs.get(this.href) }); };
   let confirmed = "";
   answerQuestions(page, question => { confirmed = question; return true; });
-  page.eval(bundles["library/library"]);
+  page.eval(bundles["views/library/library"]);
   const doc = page.document;
   const until = async (check, label) => {
     const deadline = Date.now() + 3000;
@@ -464,14 +464,14 @@ test("the backup folder mirrors the library, survives a restart and restores it"
 
   const root = new FakeFolder("Archives IA");
   const openPage = factory => {
-    const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+    const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
     t.after(() => page.close());
     Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File });
     page.URL.createObjectURL = () => "blob:x";
     page.URL.revokeObjectURL = () => {};
     answerQuestions(page);
     page.showDirectoryPicker = async () => root;
-    page.eval(bundles["library/library"]);
+    page.eval(bundles["views/library/library"]);
     return page;
   };
   const until = async (check, label) => {
@@ -560,7 +560,7 @@ test("without folder access, the panel states why and each archive's ZIP restore
     }
   };
   const openPage = (factory, brave) => {
-    const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+    const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
     t.after(() => page.close());
     const blobs = new Map();
     const downloads = [];
@@ -569,7 +569,7 @@ test("without folder access, the panel states why and each archive's ZIP restore
     page.URL.createObjectURL = blob => { const url = "blob:" + blobs.size; blobs.set(url, blob); return url; };
     page.URL.revokeObjectURL = () => {};
     page.HTMLAnchorElement.prototype.click = function () { downloads.push({ name: this.download, blob: blobs.get(this.href) }); };
-    page.eval(bundles["library/library"]);
+    page.eval(bundles["views/library/library"]);
     return { page, doc: page.document, downloads };
   };
   const importFiles = async ({ page, doc }, files) => {
@@ -705,7 +705,7 @@ test("where folders cannot be picked, the copy goes to Downloads and restores fr
   await save("2026-12-18T09:00:00.000Z", "Réponse", "image-0001");
 
   const openPage = (factory, withDownloads) => {
-    const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+    const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
     t.after(() => page.close());
     Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File });
     page.navigator.brave = {};
@@ -713,7 +713,7 @@ test("where folders cannot be picked, the copy goes to Downloads and restores fr
     page.URL.createObjectURL = () => "blob:x";
     page.URL.revokeObjectURL = () => {};
     answerQuestions(page);
-    page.eval(bundles["library/library"]);
+    page.eval(bundles["views/library/library"]);
     return { page, doc: page.document };
   };
   const { page, doc } = openPage(library, true);

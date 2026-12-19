@@ -12,7 +12,7 @@ Un fil est ce que la personne tient pour établi, dans ses mots, avec un statut 
 
 ## Étape 1 — Fils, onglet « Fils », contexte du dossier
 
-**Le modèle** ([fils.ts](../src/library/fils.ts)). Un fil (`Fil`) a un `statement` (l’énoncé, 2 000 caractères au plus), un `status`, des `labels` libres comme les brins, un `folderId` (le dossier du projet, aucun pour « Sans dossier »), et ses `sources` : des brins désignés par `{ archiveKey, brinId }`, sans copie. Un fil sans source reste possible : on peut écrire ce qu’on sait sans l’avoir lu dans une conversation.
+**Le modèle** ([fils.ts](../src/data/fils.ts)). Un fil (`Fil`) a un `statement` (l’énoncé, 2 000 caractères au plus), un `status`, des `labels` libres comme les brins, un `folderId` (le dossier du projet, aucun pour « Sans dossier »), et ses `sources` : des brins désignés par `{ archiveKey, brinId }`, sans copie. Un fil sans source reste possible : on peut écrire ce qu’on sait sans l’avoir lu dans une conversation.
 
 Les statuts sont fixes, parce que le logiciel agit dessus :
 
@@ -24,7 +24,7 @@ Les statuts sont fixes, parce que le logiciel agit dessus :
 | `replaced` | Remplacé | Non |
 | `dropped` | Abandonné | Non |
 
-**Stockage et synchro.** Comme les folios : une liste dans les réglages, partagée par `fils.json` en haut de la base centrale et du dossier de sauvegarde ([list-file.ts](../src/library/list-file.ts)). Un fil change en entier : la version la plus récente gagne, une suppression en cas d’égalité, et un fil supprimé reste comme pierre tombale. Format : [schéma](schema.md#fils).
+**Stockage et synchro.** Comme les folios : une liste dans les réglages, partagée par `fils.json` en haut de la base centrale et du dossier de sauvegarde ([list-file.ts](../src/sync/list-file.ts)). Un fil change en entier : la version la plus récente gagne, une suppression en cas d’égalité, et un fil supprimé reste comme pierre tombale. Format : [schéma](schema.md#fils).
 
 **Créer un fil depuis un brin.** Dans la fenêtre d’un brin, au lecteur, une partie « Fils » montre les fils qu’il appuie, permet de le rattacher à un fil du même dossier, ou « En faire un fil » : l’énoncé proposé est la note du brin, sinon son passage, à reformuler avant de créer. Le fil est validé, dans le dossier de l’archive, avec les étiquettes du brin.
 

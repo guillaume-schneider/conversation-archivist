@@ -6,7 +6,7 @@ import { build } from "vite";
 
 const bundles = {};
 before(async () => {
-  for (const name of ["content/content-script", "background/service-worker"]) {
+  for (const name of ["capture/content-script", "background/service-worker"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
@@ -57,7 +57,7 @@ test("an archived conversation's new messages show on the extension's icon until
       })
     }
   };
-  tab.eval(bundles["content/content-script"]);
+  tab.eval(bundles["capture/content-script"]);
   const send = request => new Promise(resolve => listener(request, {}, resolve));
   const until = async (check, label) => {
     const deadline = Date.now() + 10000;

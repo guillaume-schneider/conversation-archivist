@@ -10,14 +10,14 @@ const bundles = {};
 let folios;
 let ai;
 before(async () => {
-  for (const [name, set] of [["export/folio-exporter", m => { folios = m; }], ["export/ai-exporter", m => { ai = m; }]]) {
+  for (const [name, set] of [["views/export/folio-exporter", m => { folios = m; }], ["views/export/ai-exporter", m => { ai = m; }]]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
     });
     set(await import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64")));
   }
-  for (const name of ["background/service-worker", "library/library"]) {
+  for (const name of ["background/service-worker", "views/library/library"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
@@ -50,7 +50,7 @@ function library(t) {
   const toWorker = request => new Promise(resolve => {
     for (const fn of listeners) if (fn(request, { id: "archivist", origin: "https://claude.ai" }, resolve) === true) return;
   });
-  const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => page.close());
   Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File, Response });
   page.URL.createObjectURL = () => "blob:x";
@@ -60,7 +60,7 @@ function library(t) {
   const dialogs = page.HTMLDialogElement.prototype;
   dialogs.showModal = function () { this.open = true; };
   dialogs.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new page.Event("close")); };
-  return { page, doc: page.document, toWorker, start: () => page.eval(bundles["library/library"]) };
+  return { page, doc: page.document, toWorker, start: () => page.eval(bundles["views/library/library"]) };
 }
 
 const until = async (check, label) => {

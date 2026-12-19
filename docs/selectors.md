@@ -2,7 +2,7 @@
 
 ## ChatGPT (balisage 2026-10)
 
-Depuis fin septembre / octobre 2026, aucun element ne porte plus `data-message-author-role`, `data-message-id`, `conversation-turn-*` ni `.markdown`. Detail dans `src/adapters/chatgpt-thread.ts`, fixture dans `tests/fixtures/chatgpt-2026-10.html`.
+Depuis fin septembre / octobre 2026, aucun element ne porte plus `data-message-author-role`, `data-message-id`, `conversation-turn-*` ni `.markdown`. Detail dans `src/capture/chatgpt/thread.ts`, fixture dans `tests/fixtures/chatgpt-2026-10.html`.
 
 Messages:
 

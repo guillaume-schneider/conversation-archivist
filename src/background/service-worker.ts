@@ -1,11 +1,11 @@
-import { BRIDGE_PORT, centralPaused, HOST_NAME, openHost, runsInServiceWorker } from "../library/central";
-import type { SyncReport } from "../library/folder";
-import { archivedSet, unarchived, type Fingerprint } from "../library/fingerprint";
-import { getSummary, putFile, readArchive, saveArchive } from "../library/store";
-import { syncPrefs } from "../library/sync-settings";
-import { remoteBase } from "../library/base";
-import { DRIVE_TOKEN_REQUEST, driveToken } from "../library/gdrive";
-import type { StoredArchive } from "../shared/schema";
+import { BRIDGE_PORT, centralPaused, HOST_NAME, openHost, runsInServiceWorker } from "../sync/central";
+import type { SyncReport } from "../sync/folder";
+import { archivedSet, unarchived, type Fingerprint } from "../data/fingerprint";
+import { getSummary, putFile, readArchive, saveArchive } from "../data/store";
+import { syncPrefs } from "../sync/sync-settings";
+import { remoteBase } from "../sync/base";
+import { DRIVE_TOKEN_REQUEST, driveToken } from "../sync/gdrive";
+import type { StoredArchive } from "../data/schema";
 
 const siteProviders: Record<string, string> = {
   "https://chatgpt.com": "chatgpt",
@@ -162,7 +162,7 @@ function backgroundSync(keys?: string[]): Promise<SyncReport | undefined> {
 async function openOffscreen(): Promise<void> {
   try {
     await chrome.offscreen.createDocument({
-      url: "src/library/offscreen.html",
+      url: "src/sync/offscreen.html",
       reasons: ["DOM_PARSER" as chrome.offscreen.Reason],
       justification: "Synchroniser les archives avec la base centrale."
     });

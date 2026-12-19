@@ -16,11 +16,11 @@ const bundle = async (name, format) => {
   return result.output.find(entry => entry.type === "chunk").code;
 };
 before(async () => {
-  for (const name of ["background/service-worker", "library/library"]) bundles[name] = await bundle(name, "iife");
+  for (const name of ["background/service-worker", "views/library/library"]) bundles[name] = await bundle(name, "iife");
   // The exporter runs against their own IndexedDB, like another page would.
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
-  for (const name of ["export/ai-exporter"]) {
+  for (const name of ["views/export/ai-exporter"]) {
     modules[name] = await import("data:text/javascript;base64," + Buffer.from(await bundle(name, "es")).toString("base64"));
   }
 });
@@ -45,7 +45,7 @@ function library(t, factory) {
   const toWorker = request => new Promise(resolve => {
     for (const fn of listeners) if (fn(request, { id: "archivist", origin: "https://gemini.google.com" }, resolve) === true) return;
   });
-  const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => page.close());
   const blobs = new Map();
   const downloads = [];
@@ -57,7 +57,7 @@ function library(t, factory) {
   const dialogs = page.HTMLDialogElement.prototype;
   dialogs.showModal = function () { this.open = true; };
   dialogs.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new page.Event("close")); };
-  return { page, doc: page.document, toWorker, downloads, start: () => page.eval(bundles["library/library"]) };
+  return { page, doc: page.document, toWorker, downloads, start: () => page.eval(bundles["views/library/library"]) };
 }
 
 const until = async (check, label) => {
@@ -71,7 +71,7 @@ const until = async (check, label) => {
 
 
 test("the AI format keeps turns apart, sources in their message, and images by name only", () => {
-  const { exportForAi, estimateTokens } = modules["export/ai-exporter"];
+  const { exportForAi, estimateTokens } = modules["views/export/ai-exporter"];
   const archive = archiveOf("gemini:ai", "Manifeste \"YAML\"", { tags: ["YAML", "travail"] });
   archive.conversation.createdAt = "2026-11-03T09:00:00.000Z";
   archive.messages = [

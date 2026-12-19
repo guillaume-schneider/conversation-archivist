@@ -10,12 +10,12 @@ before(async () => {
   Object.assign(globalThis, { document: dom.window.document, Node: dom.window.Node, location: new URL("https://chatgpt.com/c/1") });
   const result = await build({
     configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/export/html-exporter.ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
+    build: { write: false, minify: false, rollupOptions: { input: "src/views/export/html-exporter.ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
   });
   modules = await import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64"));
   const shared = await build({
     configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/shared/dil-expression.ts", preserveEntrySignatures: "strict", output: { format: "es" } } }
+    build: { write: false, minify: false, rollupOptions: { input: "src/render/chatgpt/dil-expression.ts", preserveEntrySignatures: "strict", output: { format: "es" } } }
   });
   expressions = await import("data:text/javascript;base64," + Buffer.from(shared.output.find(entry => entry.type === "chunk").code).toString("base64"));
 });
@@ -143,7 +143,7 @@ test("the sanitizer keeps a live simulator's attributes only in their expected s
 test("the sweep keeps a reply drawn with its layout over its longer Markdown fallback", async () => {
   const result = await build({
     configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/adapters/thread-capture.ts", preserveEntrySignatures: "strict", output: { format: "es" } } }
+    build: { write: false, minify: false, rollupOptions: { input: "src/capture/thread-capture.ts", preserveEntrySignatures: "strict", output: { format: "es" } } }
   });
   const { ThreadCapture } = await import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64"));
   const element = html => Object.assign(document.createElement("div"), { innerHTML: html });
@@ -159,7 +159,7 @@ test("the sweep keeps a reply drawn with its layout over its longer Markdown fal
 test("a site icon is copied into the reply when captured, and left out where it would load remotely", async () => {
   const shared = await build({
     configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/content/favicons.ts", preserveEntrySignatures: "strict", output: { format: "es" } } }
+    build: { write: false, minify: false, rollupOptions: { input: "src/capture/favicons.ts", preserveEntrySignatures: "strict", output: { format: "es" } } }
   });
   const { inlineFavicons } = await import("data:text/javascript;base64," + Buffer.from(shared.output.find(entry => entry.type === "chunk").code).toString("base64"));
   const asked = [];
@@ -187,7 +187,7 @@ test("a site icon is copied into the reply when captured, and left out where it 
   const archive = { schemaVersion: 1, provider: "chatgpt", conversation: { title: "T", url: "https://chatgpt.com/c/1", exportedAt: "2026-12-19T00:00:00.000Z" }, sources: [], artifacts: [], diagnostics: { status: "complete", provider: "chatgpt", messageCount: 1, sourceCount: 0, attachmentCount: 0, artifactCount: 0, warnings: [] }, attachments: [], messages: [{ id: "m", index: 0, role: "assistant", text: "", markdown: "", html: '<div class="bf-row">' + icon("c.io") + messages[0].html + "</div>", sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] }] };
   const offline = await build({
     configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/export/offline-assets.ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
+    build: { write: false, minify: false, rollupOptions: { input: "src/views/export/offline-assets.ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
   });
   const { offlineHtml } = await import("data:text/javascript;base64," + Buffer.from(offline.output.find(entry => entry.type === "chunk").code).toString("base64"));
   const page = offlineHtml(archive);
@@ -198,7 +198,7 @@ test("a site icon is copied into the reply when captured, and left out where it 
 test("the thread's messages come in the order shown, though the page mounts its turns out of order", async () => {
   const result = await build({
     configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/adapters/chatgpt-thread.ts", preserveEntrySignatures: "strict", output: { format: "es" } } }
+    build: { write: false, minify: false, rollupOptions: { input: "src/capture/chatgpt/thread.ts", preserveEntrySignatures: "strict", output: { format: "es" } } }
   });
   const { findThreadMessages } = await import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64"));
   const turn = (id, reply) => `<div data-virtualized-turn><div data-turn-key="${id}">`
@@ -241,8 +241,8 @@ test("Gemini's chips stay in their paragraph, files cited apart from pages, its 
     const result = await build({ configFile: false, logLevel: "silent", build: { write: false, minify: false, rollupOptions: { input, preserveEntrySignatures: "strict", output: { format: "es" } } } });
     return import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64"));
   };
-  const { normalizeGeminiWidgets } = await load("src/normalization/gemini-widgets.ts");
-  const { sanitizeHtml } = await load("src/normalization/html-sanitizer.ts");
+  const { normalizeGeminiWidgets } = await load("src/render/gemini/widgets.ts");
+  const { sanitizeHtml } = await load("src/render/html-sanitizer.ts");
   // As Angular builds it: a block inside the paragraph, which HTML parsing could not give.
   const chip = (title, count, label) => {
     const element = document.createElement("source-inline-chip");
@@ -277,8 +277,8 @@ test("Claude's citations become pills with their card and site icon, its icon fo
     const result = await build({ configFile: false, logLevel: "silent", build: { write: false, minify: false, rollupOptions: { input, preserveEntrySignatures: "strict", output: { format: "es" } } } });
     return import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64"));
   };
-  const { normalizeClaudeWidgets } = await load("src/normalization/claude-widgets.ts");
-  const { sanitizeHtml } = await load("src/normalization/html-sanitizer.ts");
+  const { normalizeClaudeWidgets } = await load("src/render/claude/widgets.ts");
+  const { sanitizeHtml } = await load("src/render/html-sanitizer.ts");
   const pill = (href, name, more = "") => `<span data-not-prose="" data-citations=""><span data-copy-unwrap="" style="display: contents;"><span class="inline-flex"><a href="${href}" target="_blank" class="group/tag"><span class="flex min-w-0"><span class="truncate">${name}</span><span class="relative shrink-0 whitespace-pre">${more}<span class="_arrow_xulzc"><span data-cds="Icon" aria-hidden="true">\ue015</span></span></span></span></a></span></span></span>`;
   const root = document.createElement("div");
   root.innerHTML = "<ul><li>Bon prix. " + pill("https://kimex.com/fr-fr/ecrans/ecran-motoris%C3%A9-220", "kimex.com") + "</li>"
@@ -332,7 +332,7 @@ test("a capture keeps the page's tree as XHTML, rendered again with its icons ke
   assert.equal(render.renderMarkup("<p>non <b>fermé</p>"), undefined);
 
   // Captured: the icon kept beside the capture, and the reply rendered with it.
-  const { inlineFavicons } = await bundle("src/content/favicons.ts");
+  const { inlineFavicons } = await bundle("src/capture/favicons.ts");
   globalThis.chrome = { runtime: { sendMessage: async () => ({ base64: "iVBORw0KGgo=", mime: "image/png" }) } };
   const message = { id: "m", markup: "xhtml", render: render.RENDER_VERSION, rawHtml: markup, ...plain };
   let icons;
@@ -368,7 +368,7 @@ test("a file's digest tells it apart, whatever its address or name", async () =>
 });
 
 test("an archive is read in the schema it was written with: an older one brought up to date, a newer one refused", async () => {
-  const out = await build({ configFile: false, logLevel: "silent", build: { write: false, minify: false, rollupOptions: { input: "src/shared/migrate.ts", preserveEntrySignatures: "strict", output: { format: "es" } } } });
+  const out = await build({ configFile: false, logLevel: "silent", build: { write: false, minify: false, rollupOptions: { input: "src/data/migrate.ts", preserveEntrySignatures: "strict", output: { format: "es" } } } });
   const { migrateArchive } = await import("data:text/javascript;base64," + Buffer.from(out.output.find(entry => entry.type === "chunk").code).toString("base64"));
   const older = { schemaVersion: "1.0.0", messages: [{ id: "a", icons: { x: "data:image/png;base64,QQ==" } }, { id: "b", icons: { x: "data:image/png;base64,Qg==", y: "data:image/png;base64,Qw==" } }] };
   migrateArchive(older);
@@ -384,7 +384,7 @@ test("the rendering kept with an archive is brought up to date, and its summary 
     return import("data:text/javascript;base64," + Buffer.from(out.output.find(entry => entry.type === "chunk").code).toString("base64"));
   };
   const { refreshDerived } = await bundle("src/render/derived.ts");
-  const { summarize } = await bundle("src/library/store.ts");
+  const { summarize } = await bundle("src/data/store.ts");
   const { RENDER_VERSION } = await bundle("src/render/version.ts");
   const archive = {
     key: "chatgpt:abc", provider: "chatgpt", conversation: { title: "T", url: "u" }, createdAt: "x", updatedAt: "y", attachments: [],

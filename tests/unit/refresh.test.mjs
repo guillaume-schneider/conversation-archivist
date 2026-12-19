@@ -8,7 +8,7 @@ import { build } from "vite";
 
 const bundles = {};
 before(async () => {
-  for (const name of ["content/content-script", "background/service-worker", "library/library"]) {
+  for (const name of ["capture/content-script", "background/service-worker", "views/library/library"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
@@ -56,7 +56,7 @@ test("the archives page opens a conversation in its own window, updates it and c
         })
       }
     };
-    window.eval(bundles["content/content-script"]);
+    window.eval(bundles["capture/content-script"]);
     tabs.set(id, entry);
     return id;
   };
@@ -78,7 +78,7 @@ test("the archives page opens a conversation in its own window, updates it and c
 
   // The archives page, with the windows it opens.
   const windows = [];
-  const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => page.close());
   Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File });
   answerQuestions(page);
@@ -101,7 +101,7 @@ test("the archives page opens a conversation in its own window, updates it and c
   };
   const schedule = page.setTimeout.bind(page);
   page.setTimeout = (fn, delay) => schedule(fn, (delay ?? 0) / 20);
-  page.eval(bundles["library/library"]);
+  page.eval(bundles["views/library/library"]);
   const doc = page.document;
   const until = async (check, label) => {
     const deadline = Date.now() + 10000;

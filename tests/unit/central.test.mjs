@@ -13,7 +13,7 @@ import { changeRoot, frame, handle, isCopyOf, messages, places } from "../../hos
 
 const bundles = {};
 before(async () => {
-  for (const name of ["background/service-worker", "library/library", "library/offscreen"]) {
+  for (const name of ["background/service-worker", "views/library/library", "sync/offscreen"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       // The extension's Google client ID, as the build gives it.
@@ -240,7 +240,7 @@ test("browsers share the central base: copies, updates, conflicts and deletions 
         if (offscreen) throw new Error("Only a single offscreen document may be created.");
         offscreen = new JSDOM("", { url: "https://archivist.test/" + url, runScripts: "outside-only" }).window;
         offscreen.self = context(offscreen, url);
-        offscreen.eval(bundles["library/offscreen"]);
+        offscreen.eval(bundles["sync/offscreen"]);
       },
       async closeDocument() {
         if (!offscreen) throw new Error("No offscreen document");
@@ -255,11 +255,11 @@ test("browsers share the central base: copies, updates, conflicts and deletions 
       for (const fn of worker.message) if (fn(message, { id, origin: "https://gemini.google.com", url: "https://gemini.google.com/app/shared" }, resolve) === true) return;
     });
 
-    const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+    const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
     t.after(() => page.close());
-    context(page, "src/library/library.html");
+    context(page, "src/views/library/library.html");
     answerQuestions(page);
-    page.eval(bundles["library/library"]);
+    page.eval(bundles["views/library/library"]);
     const doc = page.document;
     return {
       doc,

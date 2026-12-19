@@ -16,7 +16,7 @@ Le vocabulaire et le modèle en couches sont décrits dans [connaissance.md](pro
 
 ## Étape 1 — Modèle, stockage et synchronisation
 
-**Le brin** (`Brin`, [schema.ts](../src/shared/schema.ts)) est rangé dans l’archive dont il vient, dans `StoredArchive.brins`, comme les tags. Il suit donc l’archive dans la base centrale, Google Drive, la sauvegarde et les ZIP, sans nouveau fichier.
+**Le brin** (`Brin`, [schema.ts](../src/data/schema.ts)) est rangé dans l’archive dont il vient, dans `StoredArchive.brins`, comme les tags. Il suit donc l’archive dans la base centrale, Google Drive, la sauvegarde et les ZIP, sans nouveau fichier.
 
 ```ts
 interface Brin {
@@ -32,7 +32,7 @@ interface Brin {
 }
 ```
 
-**Retrouver le passage** ([shared/brins.ts](../src/shared/brins.ts)). `quoteOf` relève le texte exact et 32 caractères de chaque côté. `findQuote` le retrouve sans tenir compte des espaces et des retours à la ligne. Si les mêmes mots reviennent, il choisit l’endroit dont le contexte correspond le mieux. `locateBrin` donne l’état du brin dans son archive :
+**Retrouver le passage** ([data/brins.ts](../src/data/brins.ts)). `quoteOf` relève le texte exact et 32 caractères de chaque côté. `findQuote` le retrouve sans tenir compte des espaces et des retours à la ligne. Si les mêmes mots reviennent, il choisit l’endroit dont le contexte correspond le mieux. `locateBrin` donne l’état du brin dans son archive :
 
 - `found` : dans son message ;
 - `moved` : dans un autre message, parce que l’identifiant du message a changé (les identifiants calculés d’après la position changent quand la conversation s’allonge) ;
@@ -41,12 +41,12 @@ interface Brin {
 
 Dans les deux derniers cas, le brin reste lisible par sa copie.
 
-**Modifier** ([library/brins.ts](../src/library/brins.ts)). `keepBrin`, `editBrin` et `deleteBrin` passent par `updateArchive` : une seule transaction, et la date de l’archive avance pour que la synchro emporte le changement. Une suppression laisse une pierre tombale (identifiant, message, dates, `deleted`), sans rien du texte.
+**Modifier** ([views/library/brins.ts](../src/views/library/brins.ts)). `keepBrin`, `editBrin` et `deleteBrin` passent par `updateArchive` : une seule transaction, et la date de l’archive avance pour que la synchro emporte le changement. Une suppression laisse une pierre tombale (identifiant, message, dates, `deleted`), sans rien du texte.
 
-**Fusion.** Les brins de deux versions sont réunis un par un. Pour un même brin, la modification la plus récente l’emporte, et une suppression l’emporte à égalité. C’est la règle des dossiers, désormais commune ([shared/records.ts](../src/shared/records.ts)). Elle s’applique à trois endroits :
+**Fusion.** Les brins de deux versions sont réunis un par un. Pour un même brin, la modification la plus récente l’emporte, et une suppression l’emporte à égalité. C’est la règle des dossiers, désormais commune ([data/records.ts](../src/data/records.ts)). Elle s’applique à trois endroits :
 
-- **`saveArchive`** ([store.ts](../src/library/store.ts)) réunit les brins de la version enregistrée et ceux de la version écrite, dans la même transaction. Une capture, une réponse du relais, une synchro ou un import réécrivent l’archive à partir d’une version lue plus tôt : sans cela, un brin retenu entre-temps serait perdu. Ce point unique couvre tous les chemins.
-- **`mergeArchive`** ([merge.ts](../src/library/merge.ts)) réunit les brins des deux versions qu’il fusionne. Une capture de la page n’en porte aucun ; une autre version enregistrée, lors d’une synchro, peut en porter.
+- **`saveArchive`** ([store.ts](../src/data/store.ts)) réunit les brins de la version enregistrée et ceux de la version écrite, dans la même transaction. Une capture, une réponse du relais, une synchro ou un import réécrivent l’archive à partir d’une version lue plus tôt : sans cela, un brin retenu entre-temps serait perdu. Ce point unique couvre tous les chemins.
+- **`mergeArchive`** ([merge.ts](../src/data/merge.ts)) réunit les brins des deux versions qu’il fusionne. Une capture de la page n’en porte aucun ; une autre version enregistrée, lors d’une synchro, peut en porter.
 - **Lecture d’un fichier** (`restoreArchive`, `mergeVersions`). Les brins venus de la base ou d’un ZIP, qui ont pu être modifiés à la main, passent par `parseBrins` : tout ce qui est mal formé est écarté, les textes sont coupés à leur limite.
 
 **Limites.** 50 000 caractères pour le passage et sa copie, 10 000 pour la note, 20 étiquettes de 40 caractères.
@@ -59,7 +59,7 @@ Dans les deux derniers cas, le brin reste lisible par sa copie.
 
 ## Étape 2 — Retenir dans le lecteur
 
-**Fait** dans [brin-reader.ts](../src/library/brin-reader.ts) et [brins.css](../src/library/brins.css), testé par [brins-reader.test.mjs](../tests/unit/brins-reader.test.mjs). Écarts au plan ci-dessous :
+**Fait** dans [brin-reader.ts](../src/views/library/brin-reader.ts) et [brins.css](../src/views/library/brins.css), testé par [brins-reader.test.mjs](../tests/unit/brins-reader.test.mjs). Écarts au plan ci-dessous :
 
 - **Surlignage par `<mark>`**, pas par l’API CSS Custom Highlight. Son rendu dans un shadow root n’a pas pu être vérifié, alors que `<mark>` marche partout et se teste avec jsdom. Les marques ne changent pas le texte de la section : la recherche du lecteur et son sommaire, qui le lisent, ne sont pas dérangés. Un brin qui recouvre plusieurs éléments (gras, paragraphes) reçoit une marque par morceau ; les espaces entre blocs sont laissés hors des marques.
 - **Étiquettes dans un champ texte**, séparées par des virgules, avec les étiquettes en usage proposées (`datalist`). Des pastilles comme pour les tags viendront avec la vue « Brins ».
@@ -70,7 +70,7 @@ Dans les deux derniers cas, le brin reste lisible par sa copie.
 
 Le plan d’origine :
 
-Le lecteur est la page de l’archive, construite dans un shadow root ([library.ts](../src/library/library.ts), `openReader`). Chaque message y est un `<article id=…>`.
+Le lecteur est la page de l’archive, construite dans un shadow root ([library.ts](../src/views/library/library.ts), `openReader`). Chaque message y est un `<article id=…>`.
 
 - **Retenir.** Sélectionner du texte dans un message fait apparaître un bouton « Retenir » près de la sélection, avec un raccourci clavier. La sélection se lit avec `root.getSelection()` (Chrome) ou `getComposedRanges`. Le passage est relevé sur le texte affiché de la section du message (`quoteOf`), la copie est le HTML sélectionné converti en Markdown (`htmlToMarkdown`). Le brin est enregistré tout de suite.
 - **Compléter.** Une petite fenêtre ancrée à la sélection propose la note et les étiquettes, avec « Annuler ». Échap la ferme et rend le focus au texte. Les étiquettes déjà utilisées sont proposées ; le nettoyage est celui des tags (« Contrainte » = « contrainte »).
@@ -82,7 +82,7 @@ Risque à mesurer : `findQuote` compare avec `message.text`, alors que la sélec
 
 ## Étape 3 — Retrouver les brins d’un dossier
 
-**Fait** dans [brin-list.ts](../src/library/brin-list.ts), testé par [brins-view.test.mjs](../tests/unit/brins-view.test.mjs). Deux onglets, « Conversations » et « Brins », sous l’en-tête du dossier ; ils n’apparaissent qu’une fois qu’une archive porte des brins. La vue suit le dossier et le tag affichés (adresse `?view=brins&label=…`), seules les archives dont le résumé compte des brins sont lues. Les étiquettes en haut filtrent, chacune dans sa première orthographe, comme les tags. La recherche de la page cherche dans les brins quand l’onglet est ouvert. Ouvrir un brin passe par `?key=…&brin=…` : le lecteur s’ouvre et le passage clignote. Un brin dont le passage a changé le dit.
+**Fait** dans [brin-list.ts](../src/views/library/brin-list.ts), testé par [brins-view.test.mjs](../tests/unit/brins-view.test.mjs). Deux onglets, « Conversations » et « Brins », sous l’en-tête du dossier ; ils n’apparaissent qu’une fois qu’une archive porte des brins. La vue suit le dossier et le tag affichés (adresse `?view=brins&label=…`), seules les archives dont le résumé compte des brins sont lues. Les étiquettes en haut filtrent, chacune dans sa première orthographe, comme les tags. La recherche de la page cherche dans les brins quand l’onglet est ouvert. Ouvrir un brin passe par `?key=…&brin=…` : le lecteur s’ouvre et le passage clignote. Un brin dont le passage a changé le dit.
 
 Le plan d’origine :
 
@@ -92,7 +92,7 @@ Pour ne pas lire toutes les archives à chaque affichage, le résumé (`ArchiveS
 
 ## Étape 4 — Insérer un brin dans le relais
 
-**Fait** dans [brin-picker.ts](../src/library/brin-picker.ts), testé par [brins-relay.test.mjs](../tests/unit/brins-relay.test.mjs). Le bouton n’apparaît qu’une fois un premier brin retenu. Le panneau cherche d’abord dans le dossier de l’archive (ou celui choisi sur la page de première question) ; une pastille passe à tous les dossiers. Chaque choix montre la copie mise en forme (les liens n’y sont que du texte, pour ne pas quitter la page), la note et la source. Le brin s’insère au curseur, ou à la place de la sélection, comme un paragraphe à part, suivi d’une ligne vide pour continuer à écrire. La date de la source est celle où le brin a été retenu.
+**Fait** dans [brin-picker.ts](../src/views/library/brin-picker.ts), testé par [brins-relay.test.mjs](../tests/unit/brins-relay.test.mjs). Le bouton n’apparaît qu’une fois un premier brin retenu. Le panneau cherche d’abord dans le dossier de l’archive (ou celui choisi sur la page de première question) ; une pastille passe à tous les dossiers. Chaque choix montre la copie mise en forme (les liens n’y sont que du texte, pour ne pas quitter la page), la note et la source. Le brin s’insère au curseur, ou à la place de la sélection, comme un paragraphe à part, suivi d’une ligne vide pour continuer à écrire. La date de la source est celle où le brin a été retenu.
 
 Le plan d’origine :
 
@@ -108,7 +108,7 @@ L’envoi reste manuel. C’est le premier parcours d’essai de la doc produit 
 
 ## Étape 5 — Format IA d’un dossier, folio d’un dossier
 
-- **Format IA d’un dossier ou d’un tag.** [ai-exporter.ts](../src/export/ai-exporter.ts) produit une conversation ; les réunir sous un en-tête commun, avec un aperçu et l’estimation en tokens.
+- **Format IA d’un dossier ou d’un tag.** [ai-exporter.ts](../src/views/export/ai-exporter.ts) produit une conversation ; les réunir sous un en-tête commun, avec un aperçu et l’estimation en tokens.
 - **Folio du dossier.** Un aperçu des brins regroupés par étiquette, chacun avec sa case à cocher, et l’estimation en tokens. Trois sorties : « Copier » (Format IA), « Enregistrer (.md) », « Nouvelle conversation avec ce folio », qui ouvre la page de première question avec le folio comme brouillon. Cette dernière règle aussi « reprendre une conversation sur un autre site ».
 
 ```
@@ -120,7 +120,7 @@ L’envoi reste manuel. C’est le premier parcours d’essai de la doc produit 
 </folio>
 ```
 
-**Fait** dans [folio-exporter.ts](../src/export/folio-exporter.ts), `exportManyForAi` d’[ai-exporter.ts](../src/export/ai-exporter.ts) et [gather-dialog.ts](../src/library/gather-dialog.ts), testé par [folio.test.mjs](../tests/unit/folio.test.mjs). Écarts au plan :
+**Fait** dans [folio-exporter.ts](../src/views/export/folio-exporter.ts), `exportManyForAi` d’[ai-exporter.ts](../src/views/export/ai-exporter.ts) et [gather-dialog.ts](../src/views/library/gather-dialog.ts), testé par [folio.test.mjs](../tests/unit/folio.test.mjs). Écarts au plan :
 
 - **Deux boutons, une fenêtre.** « Format IA » est avec les exports : dans l’en-tête du dossier (ou de « Sans dossier »), à côté de « Exporter le dossier (ZIP) », sur la ligne du tag quand aucun dossier n’est choisi, et avec les boutons au-dessus de la liste (« Tout mettre à jour »…) pour « Toutes les archives ». Jamais deux à la fois. Il prend les conversations du dossier et du tag, ou celles que la recherche trouve. « Composer un folio » est à droite de la recherche, sous l’onglet « Brins », et prend les brins affichés (étiquette et recherche comprises). Une même fenêtre pour les deux : cases à cocher, aperçu exact du texte (coupé à 30 000 caractères, le texte entier part quand même), estimation en tokens, « Copier », « Enregistrer », « Nouvelle conversation ».
 - **Deux formats de folio** : « Pour une IA » (balisé, ci-dessus, avec un en-tête YAML et une phrase qui dit que les citations sont des passages retenus et les notes celles de l’utilisateur) et « Lisible » (Markdown : `#` titre, `##` par étiquette, citations en `>`, note, source). Le titre se change ; par défaut l’étiquette filtrée, sinon le dossier ou le tag, sinon « Folio ».
@@ -133,22 +133,22 @@ Ce premier folio n’est pas enregistré : il est calculé à partir des brins a
 
 ## Folios gardés
 
-**Fait** dans [folios.ts](../src/library/folios.ts) (modèle, fusion, `folios.json`), [folio-view.ts](../src/library/folio-view.ts) (onglet et page) et `keptFolioForAi` / `keptFolioMarkdown` d’[folio-exporter.ts](../src/export/folio-exporter.ts), testé par [folios.test.mjs](../tests/unit/folios.test.mjs). Format du fichier : [schéma](schema.md#folios-gardés).
+**Fait** dans [folios.ts](../src/data/folios.ts) (modèle, fusion, `folios.json`), [folio-view.ts](../src/views/library/folio-view.ts) (onglet et page) et `keptFolioForAi` / `keptFolioMarkdown` d’[folio-exporter.ts](../src/views/export/folio-exporter.ts), testé par [folios.test.mjs](../tests/unit/folios.test.mjs). Format du fichier : [schéma](schema.md#folios-gardés).
 
 - **Garder.** « Garder ce folio » dans la fenêtre « Composer un folio » : les brins cochés, dans l’ordre de l’aperçu, chaque section précédée de son titre en texte (« ## contrainte »), pour que le folio gardé se lise comme l’aperçu. « + Nouveau folio » dans l’onglet en crée un vide.
 - **Un troisième onglet, « Folios ».** Il ne suit ni le dossier ni le tag : un folio réunit des brins de partout. Adresse `?view=folios`, et `&folio=…` pour la page d’un folio.
 - **La page d’un folio.** Le titre se change sur place ; chaque élément a ↑, ↓ et « Retirer » ; « + Texte » ajoute un texte (enregistré en tapant), « + Brins » ouvre une recherche dans tous les brins pas encore dans le folio. En haut, le format (« Pour une IA » ou « Lisible », retenu d’une fois sur l’autre), « Copier », « Exporter (.md) », « Nouvelle conversation », « Supprimer ».
 - **Des références, pas des copies.** Un brin modifié se montre modifié dans ses folios ; supprimé, le folio dit « Ce brin n’existe plus » et le laisse hors du texte, jusqu’à ce qu’on le retire.
-- **Synchro.** `folios.json` passe par le même chemin que `folders.json` ([list-file.ts](../src/library/list-file.ts), désormais commun aux deux) : base centrale et dossier de sauvegarde. Il n’entre pas dans les ZIP : un folio cite des brins de plusieurs archives.
+- **Synchro.** `folios.json` passe par le même chemin que `folders.json` ([list-file.ts](../src/sync/list-file.ts), désormais commun aux deux) : base centrale et dossier de sauvegarde. Il n’entre pas dans les ZIP : un folio cite des brins de plusieurs archives.
 - **Format pour une IA.** Sans sections : les éléments dans l’ordre, les textes entre `<texte>` et `</texte>`.
 
 ## Étape 6 — Brins dans les exports
 
-Les brins entrent dans l’export Markdown (une section en fin de conversation) et dans le ZIP, qui les porte déjà par `conversation.json`. L’export HTML autonome viendra plus tard : [reader.ts](../src/export/reader.ts) doit y rester autonome, sans imports.
+Les brins entrent dans l’export Markdown (une section en fin de conversation) et dans le ZIP, qui les porte déjà par `conversation.json`. L’export HTML autonome viendra plus tard : [reader.ts](../src/views/export/reader.ts) doit y rester autonome, sans imports.
 
-**Fait** dans [brins-export.ts](../src/export/brins-export.ts), testé par [brins.test.mjs](../tests/unit/brins.test.mjs). Écarts au plan :
+**Fait** dans [brins-export.ts](../src/views/export/brins-export.ts), testé par [brins.test.mjs](../tests/unit/brins.test.mjs). Écarts au plan :
 
-- **HTML aussi, sans attendre** : la page exportée (fichier HTML, `conversation.html` du ZIP et des dossiers de copie) a une section « Brins (n) » après les messages, dépliée. Rien n’est ajouté à [reader.ts](../src/export/reader.ts) : c’est du HTML fixe, avec pour chaque brin un lien vers son message (`#id`). Les passages ne sont pas surlignés dans la conversation de la page exportée.
+- **HTML aussi, sans attendre** : la page exportée (fichier HTML, `conversation.html` du ZIP et des dossiers de copie) a une section « Brins (n) » après les messages, dépliée. Rien n’est ajouté à [reader.ts](../src/views/export/reader.ts) : c’est du HTML fixe, avec pour chaque brin un lien vers son message (`#id`). Les passages ne sont pas surlignés dans la conversation de la page exportée.
 - **Le lecteur de l’extension retire cette section** : il construit sa page avec le même `offlineHtml` et surligne déjà les brins dans la conversation.
 - **Ordre** : celui de la conversation (numéro du message, puis position du passage), les brins dont le passage a changé à la fin, avec la mention « le passage a changé depuis ».
 - **Markdown** : `## Brins` après les messages ; la copie mise en forme en citation, la note, puis « — Message n · #étiquettes · retenu le AAAA-MM-JJ ».

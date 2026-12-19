@@ -7,7 +7,7 @@ import { build } from "vite";
 
 const bundles = {};
 before(async () => {
-  for (const name of ["content/content-script", "content/page-visible", "background/service-worker", "library/library"]) {
+  for (const name of ["capture/content-script", "capture/page-visible", "background/service-worker", "views/library/library"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
@@ -429,8 +429,8 @@ function setUp(t, { turns, reply, address = "", title = "", site = "claude" }) {
         })
       }
     };
-    window.eval(bundles["content/page-visible"]);
-    window.eval(bundles["content/content-script"]);
+    window.eval(bundles["capture/page-visible"]);
+    window.eval(bundles["capture/content-script"]);
     tabs.set(id, entry);
     return id;
   };
@@ -446,7 +446,7 @@ function setUp(t, { turns, reply, address = "", title = "", site = "claude" }) {
 
   const windows = [];
   const open = () => {
-    const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html" + address, runScripts: "outside-only", pretendToBeVisual: true }).window;
+    const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html" + address, runScripts: "outside-only", pretendToBeVisual: true }).window;
     t.after(() => page.close());
     Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File });
     page.chrome = {
@@ -473,7 +473,7 @@ function setUp(t, { turns, reply, address = "", title = "", site = "claude" }) {
     page.saved = [];
     page.URL.createObjectURL = blob => { page.saved.push(blob); return "blob:archivist/" + page.saved.length; };
     page.URL.revokeObjectURL = () => {};
-    page.eval(bundles["library/library"]);
+    page.eval(bundles["views/library/library"]);
     return page;
   };
   return { tabs, windows, openTab, toTab, toWorker, open };
@@ -801,7 +801,7 @@ test("« Répondre » says why a message could not go, keeps it, and offers to s
 
   // The site's page without a composer: signed out, or changed.
   let tab;
-  const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html?key=claude%3Arelay-2", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html?key=claude%3Arelay-2", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => { page.close(); tab?.window.close(); });
   Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File });
   const shown = [];
@@ -813,7 +813,7 @@ test("« Répondre » says why a message could not go, keeps it, and offers to s
         Object.assign(window, { Blob, TextEncoder, AbortSignal });
         tab = { window };
         window.chrome = { runtime: { onMessage: { addListener(fn) { tab.listener = fn; } }, sendMessage: async () => ({ archived: true, unarchived: 0 }) } };
-        window.eval(bundles["content/content-script"]);
+        window.eval(bundles["capture/content-script"]);
         return { id: 7, tabs: [{ id: 1 }] };
       },
       update: async (id, change) => { shown.push([id, change]); },
@@ -826,7 +826,7 @@ test("« Répondre » says why a message could not go, keeps it, and offers to s
   };
   const schedule = page.setTimeout.bind(page);
   page.setTimeout = (fn, delay) => schedule(fn, (delay ?? 0) / 20);
-  page.eval(bundles["library/library"]);
+  page.eval(bundles["views/library/library"]);
   const doc = page.document;
   const until = async (check, label) => {
     const deadline = Date.now() + 10000;
@@ -861,7 +861,7 @@ test("a page the extension opens behind acts as seen, and the person's own tabs 
     window.cancelIdleCallback = () => {};
     // The browser's observer, silent as in a page it does not draw.
     window.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
-    window.eval(bundles["content/page-visible"]);
+    window.eval(bundles["capture/page-visible"]);
     return window;
   };
   const behind = open("https://chatgpt.com/c/abc#archivist-relay", true);
@@ -932,7 +932,7 @@ test("in the hidden window it opened, the site's timers are no chain the browser
     return setTimeout(() => { inTimer = true; try { fn(); } finally { inTimer = false; } }, ms);
   };
   window.clearTimeout = id => clearTimeout(id);
-  window.eval(bundles["content/page-visible"]);
+  window.eval(bundles["capture/page-visible"]);
 
   const done = await new Promise(resolve => window.setTimeout(() => window.setTimeout(() => resolve("second"), 5), 5));
   assert.equal(done, "second");

@@ -74,7 +74,7 @@ Menu **Audience**, puis **Publier l’application**, et confirmer « En producti
 
 ## 8. Livrer l’ID avec l’extension
 
-- Soit l’inscrire dans `BUILT_IN_CLIENT_ID`, dans `src/library/gdrive.ts`. L’ID client n’est pas un secret : il peut être commité.
+- Soit l’inscrire dans `BUILT_IN_CLIENT_ID`, dans `src/sync/gdrive.ts`. L’ID client n’est pas un secret : il peut être commité.
 - Soit le donner au build : `GOOGLE_CLIENT_ID=….apps.googleusercontent.com npm run build`.
 
 Puis `npm run build`, et recharger l’extension. Sans ID, l’option Google Drive reste grisée.

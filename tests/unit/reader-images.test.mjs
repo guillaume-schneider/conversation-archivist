@@ -7,7 +7,7 @@ import { build } from "vite";
 
 const bundles = {};
 before(async () => {
-  for (const name of ["background/service-worker", "library/library"]) {
+  for (const name of ["background/service-worker", "views/library/library"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
@@ -46,7 +46,7 @@ test("an image Gemini cites by a file name it never shows is chosen once among t
   for (const n of [1, 2, 3]) await toWorker({ type: "ARCHIVIST_LIBRARY_FILE", key: archive.key, id: "image-000" + n, mime: "image/png", base64: Buffer.from("png " + n).toString("base64") });
   assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive, dropped: [] })).error, undefined);
 
-  const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => page.close());
   Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File });
   // Each archived file gets its own address, as in the browser.
@@ -56,7 +56,7 @@ test("an image Gemini cites by a file name it never shows is chosen once among t
   const dialogs = page.HTMLDialogElement.prototype;
   dialogs.showModal = function () { this.open = true; };
   dialogs.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new page.Event("close")); };
-  page.eval(bundles["library/library"]);
+  page.eval(bundles["views/library/library"]);
   const doc = page.document;
   const until = async (check, label) => {
     const deadline = Date.now() + 5000;

@@ -8,7 +8,7 @@ import { build } from "vite";
 const bundles = {};
 let merge;
 before(async () => {
-  for (const name of ["background/service-worker", "library/library"]) {
+  for (const name of ["background/service-worker", "views/library/library"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
@@ -17,7 +17,7 @@ before(async () => {
   }
   const result = await build({
     configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/library/merge.ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
+    build: { write: false, minify: false, rollupOptions: { input: "src/data/merge.ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
   });
   merge = await import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64"));
 });
@@ -44,10 +44,10 @@ test("a conversation renamed from the list and the reader keeps its title, or ge
   const saved = archiveOf("Titre Gemini", [message("u1", "user", "Bonjour"), message("a1", "assistant", "Salut")]);
   assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: saved, dropped: [] })).error, undefined);
 
-  const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => page.close());
   Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File });
-  page.eval(bundles["library/library"]);
+  page.eval(bundles["views/library/library"]);
   const doc = page.document;
   const until = async (check, label) => {
     const deadline = Date.now() + 6000;

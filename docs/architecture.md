@@ -110,12 +110,17 @@ synchronisés et peuvent être effacés sans rien perdre.
 ## Organisation du code
 
 ```
-src/capture/<fournisseur>/   lecture de la page, scripts de page
-src/data/                    schéma, migrations, fusion, ressources, stockage local
-src/render/                  document Brinfolio (schéma, sanitizer), rendu, cache, versions
-src/render/<fournisseur>/    traducteurs
-src/views/                   lecteur, exports, composants (CSS et comportements)
-src/sync/                    dossier, base centrale, Drive : données seules
+src/capture/                 lecture des pages : contenu, extracteurs, versions de capture, favicons
+src/capture/<fournisseur>/   adaptateur du site (ChatGPT : fil, script de page dil-state)
+src/data/                    schéma, migrations, stockage local, fusion, empreintes, brins, folios, fils, dossiers, tags, recherche
+src/render/                  rendu (render.ts), version, dérivés, sanitizer, normaliseurs, Markdown
+src/render/<fournisseur>/    traducteurs vers le vocabulaire bf-*
+src/views/export/            lecteur, exports, components.css
+src/views/library/           page des archives (lecteur, brins, folios, fils, relais)
+src/views/popup/             fenêtre de l'extension
+src/sync/                    dossier, base centrale, Drive, document offscreen : données seules
+src/background/              service worker
+src/shared/                  utilitaires sans domaine (dates, formats, thème, jetons CSS)
 ```
 
 ## Décisions constantes
@@ -134,6 +139,6 @@ Chaque étape se livre seule, tests au vert.
 | 1 | **Rendu séparé** | `src/render` : capture XHTML, `renderMessage` (document inerte, traducteurs, sanitizer → document, texte, Markdown), `RENDER_VERSION`. Exports, lecteur et dossier rendent depuis la capture brute ; le HTML, le texte et le Markdown gardés ne sont qu'un cache, marqué de la version de rendu qui l'a fait. Icônes gardées à côté de la capture (`message.icons`) ; pages du dossier réécrites quand `RENDER_VERSION` change. **Fait le 2026-12-19.** |
 | 2 | **Données de page en clair** | descriptions des simulateurs (code, état des curseurs, sources et dates) : dans `message.page.layouts`, par `data-dil-source-message-id`, plus dans des attributs du balisage ; la capture les en retire et le rendu les donne aux traducteurs. Icônes : `message.icons`, vérifiées au rendu (images matricielles en données seulement). **Fait le 2026-12-19.** |
 | 3 | **Ressources par empreinte** | Icônes : une table par archive (`archive.icons`, adresse d'origine → image en données), donnée au rendu, qui remplace les adresses par les icônes gardées. Fichiers : empreinte SHA-256 relevée à chaque téléchargement ou restauration (`attachment.sha256`) ; la table « adresse d'origine → fichier » reste celle des pièces jointes. **Fait le 2026-12-19.** Un magasin commun à toutes les archives n'est pas fait : chaque sous-dossier de conversation doit rester lisible seul, et les copies identiques entre conversations sont rares. |
-| 4 | **Trois versions** | Versions de capture réservées au capteur (`shared/capture-version.ts` : les anciennes entrées de traduction retirées). `conversation.html` régénéré par version de rendu (étape 1). Schéma 2.0.0 : migration à la lecture (`shared/migrate.ts`, depuis la base locale, un dossier ou la base centrale) ; une archive d'un schéma plus récent est refusée plutôt que réécrite appauvrie. **Fait le 2026-12-19.** |
+| 4 | **Trois versions** | Versions de capture réservées au capteur (`capture/capture-version.ts` : les anciennes entrées de traduction retirées). `conversation.html` régénéré par version de rendu (étape 1). Schéma 2.0.0 : migration à la lecture (`data/migrate.ts`, depuis la base locale, un dossier ou la base centrale) ; une archive d'un schéma plus récent est refusée plutôt que réécrite appauvrie. **Fait le 2026-12-19.** |
 | 5 | **Cache des dérivés** | Le HTML, le texte et le Markdown de chaque message sont son cache, marqué `render`. Affichage, exports (HTML, Markdown, format IA) et dossier rendent à la demande ce qui est périmé (`renderMessage`, cache en mémoire). La page des archives remet les caches à jour en arrière-plan, une archive à la fois (`render/derived.ts`, `refreshCache`), sans changer `updatedAt` : rien n'est synchronisé pour ça. Le résumé de chaque archive note la version vérifiée, pour ne relire que les archives périmées. **Fait le 2026-12-19.** Écart assumé : le cache voyage avec l'archive dans le JSON (texte nécessaire à la fusion et à la recherche, et lisible sans l'extension) au lieu d'un magasin local à part. |
-| 6 | **Réorganisation** | déplacement vers `capture/`, `data/`, `render/`, `views/`, `sync/`. |
+| 6 | **Réorganisation** | Fichiers déplacés vers `capture/`, `data/`, `render/`, `views/`, `sync/`, imports et références réécrits. Les pages de l'extension ont changé d'adresse (`src/views/library/library.html`, `src/views/popup/popup.html`, `src/sync/offscreen.html`). **Fait le 2026-12-19.** |

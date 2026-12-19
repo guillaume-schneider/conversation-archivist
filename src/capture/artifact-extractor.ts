@@ -1,0 +1,35 @@
+import { htmlToMarkdown } from "../render/markdown-converter";
+import { sanitizeHtml } from "../render/html-sanitizer";
+import type { ArchivedArtifact, ArchivedMessage } from "../data/schema";
+import { stableId, textOf } from "../shared/utils";
+import type { AdapterSelectors } from "./types";
+import { findMessageWrapper } from "./message-wrapper";
+
+export function extractArtifactsFromMessages(messages: ArchivedMessage[], selectors: AdapterSelectors): ArchivedArtifact[] {
+  const artifacts: ArchivedArtifact[] = [];
+  for (const message of messages) {
+    const wrapper = findMessageWrapper(message);
+    if (!wrapper) continue;
+    const candidates = selectors.artifactCandidates.flatMap((selector) => Array.from(wrapper.querySelectorAll(selector)));
+    for (const element of candidates) {
+      const rawHtml = element.innerHTML;
+      const html = sanitizeHtml(rawHtml);
+      const language = element.getAttribute("data-language") ?? undefined;
+      const artifact: ArchivedArtifact = {
+        id: stableId("artifact", artifacts.length),
+        messageId: message.id,
+        title: element.getAttribute("aria-label") ?? element.getAttribute("data-title") ?? textOf(element).slice(0, 80),
+        artifactType: element.getAttribute("data-artifact-type") ?? "unknown",
+        text: textOf(element),
+        markdown: htmlToMarkdown(html),
+        html,
+        rawHtml,
+        warnings: rawHtml ? [] : ["ARTIFACT_CONTENT_EMPTY_OR_INACCESSIBLE"]
+      };
+      if (language) artifact.language = language;
+      artifacts.push(artifact);
+      message.artifactRefs.push(artifact.id);
+    }
+  }
+  return artifacts;
+}

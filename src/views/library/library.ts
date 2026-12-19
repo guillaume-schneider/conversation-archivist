@@ -1,0 +1,2892 @@
+import "./library.css";
+import { archiveBaseName, safeFilename } from "../export/filename";
+import { activateReader } from "../export/reader";
+import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
+import { exportJson } from "../export/json-exporter";
+import { exportMarkdown } from "../export/markdown-exporter";
+import { estimateTokens, exportForAi, exportManyForAi } from "../export/ai-exporter";
+import { folioForAi, folioMarkdown, folioSections } from "../export/folio-exporter";
+import { offlineHtml, type Asset } from "../export/offline-assets";
+import { exportZip, textEntry, writeStoredZip, zipEntries, type ZipEntry } from "../export/zip-exporter";
+import { formatBytes, formatDate, plural } from "../../shared/format";
+import { providerIcon } from "../../shared/provider-icons";
+import type { ArchiveSummary, StoredArchive } from "../../data/schema";
+import { followTheme, saveTheme, savedTheme, themeLabels, type Theme } from "../../shared/theme";
+import { bytesToBase64 } from "../../shared/utils";
+import {
+  chooseFolder, folderState, forgetFolder, importFiles, importFolder, importZip, removeArchive,
+  type FolderState, type ImportReport, type SyncReport
+} from "../../sync/folder";
+import { syncBackup } from "../../sync/backup";
+import { placeKindOf, setPlaceIcon } from "./place-icons";
+import { remoteBase, setRemoteBase } from "../../sync/base";
+import { driveSignedIn, driveToken, forgetDrive, GOOGLE_CLIENT_ID } from "../../sync/gdrive";
+import { lastSync, setSyncPrefs, syncPrefs, type SyncPrefs } from "../../sync/sync-settings";
+import { cancelSync, onSyncProgress, type SyncProgress } from "../../sync/sync-progress";
+import { browseFolder, centralFailure, centralPaused, centralPlaces, connectCentral, connectHost, HOST_PLACES, moveCentral, pauseCentral, type CentralPlace } from "../../sync/central";
+import {
+  colorLabels, createFolder, deleteFolder, editFolder, folderColors, folderOf, listFolders, moveArchive, serializeFolders,
+  type ArchiveFolder, type FolderColor
+} from "../../data/folders";
+import { checkText, RefreshSession, refreshText } from "./refresh";
+import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, type RelayProgress } from "./relay";
+import type { RelayChoices, RelayModel } from "../../capture/relay";
+import baseStyles from "../export/reader.css?raw";
+import componentStyles from "../export/components.css?raw";
+import relayStyles from "./relay.css?raw";
+import { endBrins, flashBrin, showBrins } from "./brin-reader";
+import { setUpPicker } from "./brin-picker";
+import { openGather } from "./gather-dialog";
+import { folioEntry, keepComposed, renderFolios } from "./folio-view";
+import { listFolios } from "../../data/folios";
+import { filsOf, isStatus, listFils } from "../../data/fils";
+import { inFolder, renderFils } from "./fil-view";
+import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
+import { searchArchive, searchTerms, type ArchiveMatch } from "../../data/search";
+import { listArchives, readArchive, readFiles, refreshCache, renameArchive, type StoredFile } from "../../data/store";
+import { refreshDerived } from "../../render/derived";
+import { RENDER_VERSION } from "../../render/version";
+import { cleanTag, deleteTag, hasTag, MAX_TAGS, renameTag, sameTag, setTags, tagCounts } from "../../data/tags";
+
+const readerStyles = baseStyles + "\n" + componentStyles;
+
+/** The list's renders: one started after another makes the earlier one stop, so that slower reads never show older data over newer. Declared first: the page renders as it loads. */
+let listRender = 0;
+
+type Format = "zip" | "markdown" | "ai" | "ai-copy" | "html" | "json";
+
+const providers = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+const list = byId("archives");
+
+/* Theme: automatic, light or dark, kept for every page of the extension. */
+const themeButton = byId("theme") as HTMLButtonElement;
+const themeOrder: Theme[] = ["auto", "light", "dark"];
+function showTheme(theme: Theme): void {
+  themeButton.dataset.theme = theme;
+  themeButton.querySelector(".theme-label")!.textContent = themeLabels[theme];
+  themeButton.title = "Thème : " + themeLabels[theme].toLowerCase() + " · cliquer pour changer";
+}
+followTheme(showTheme);
+showTheme(savedTheme());
+themeButton.addEventListener("click", () => {
+  const next = themeOrder[(themeOrder.indexOf(savedTheme()) + 1) % themeOrder.length]!;
+  saveTheme(next);
+  showTheme(next);
+});
+const status = byId("status");
+const settingsView = byId("settings-view");
+const settingsStatus = byId("settings-status");
+const syncAuto = byId("sync-auto") as HTMLInputElement;
+const syncEvery = byId("sync-every") as HTMLSelectElement;
+/** Shows a confirmation that goes away by itself, unless another message took its place. */
+function confirmation(text: string): void {
+  status.textContent = text;
+  setTimeout(() => { if (status.textContent === text) status.textContent = ""; }, 4000);
+}
+const reader = byId("reader");
+let readerUrls: string[] = [];
+/* « Répondre » in the reader: see sendRelay. */
+let relay: RelaySession | undefined;
+/** The models the site offered to the current session, read from its menu once. */
+let modelCache: ({ session: RelaySession } & RelayChoices) | undefined;
+/** The new conversation's filing choices, on its page until the first message. */
+let composeControls: { folder: HTMLSelectElement; tag: HTMLInputElement } | undefined;
+/** « Répondre » is optional: folded to a button unless the person opened it last time. */
+const RELAY_OPEN = "archivist.relay.open";
+/** Unfolded or folded in the conversation shown (undefined: as by default). */
+let relayExpanded: boolean | undefined;
+const relayForm = byId("relay") as HTMLFormElement;
+const relayText = byId("relay-text") as HTMLTextAreaElement;
+/** The folder of the archive the relay answers in; for a new conversation, the one chosen on its page. */
+let relayFolder = "";
+const brinPicker = setUpPicker(byId("relay-brins-open") as HTMLButtonElement, byId("relay-brins"), relayText, {
+  folder: () => composeControls?.folder.value ?? relayFolder,
+  folderName: id => folders.find(folder => folder.id === id)?.name
+});
+const relayStatus = byId("relay-status");
+
+/** The list's address (its folder), to come back to from the reader. */
+let listAddress = "";
+byId("back").addEventListener("click", () => {
+  history.pushState(null, "", location.pathname + listAddress);
+  void route();
+});
+addEventListener("popstate", () => void route());
+const search = byId("search") as HTMLInputElement;
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+search.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => void renderList(), 150);
+});
+// Archives change while this page is open whenever a conversation is updated from the popup.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && reader.hidden) void renderList().then(() => backgroundSync());
+});
+void route().then(() => backgroundSync()).then(() => refreshAllDerived());
+
+/**
+ * Brings the rendering kept with each archive up to date after RENDER_VERSION changed
+ * (render/derived.ts), one archive at a time while the page is idle: search and the AI format
+ * read it. What is shown does not wait for it: it is rendered again as it is opened.
+ */
+async function refreshAllDerived(): Promise<void> {
+  const idle = () => new Promise<void>(resolve => typeof requestIdleCallback === "function" ? requestIdleCallback(() => resolve(), { timeout: 2000 }) : setTimeout(resolve, 50));
+  const stale = (await listArchives().catch(() => [])).filter(summary => summary.render !== RENDER_VERSION);
+  for (const summary of stale) {
+    await idle();
+    await refreshCache(summary.key, refreshDerived).catch(() => undefined);
+  }
+}
+// Archived from a conversation, or received from another browser: the list follows.
+if (typeof chrome !== "undefined") {
+  chrome.runtime?.onMessage?.addListener((request: { type?: string }) => {
+    if (request?.type === "ARCHIVIST_LIBRARY_CHANGED" && reader.hidden) void renderList().then(renderBackup);
+  });
+}
+
+// « Changer de base »: every place the archives can be copied to, in one window.
+const baseDialog = byId("base-dialog") as HTMLDialogElement;
+byId("change-base").addEventListener("click", () => {
+  if (typeof baseDialog.showModal === "function") baseDialog.showModal();
+  else baseDialog.open = true;
+  void renderCentralPlaces();
+  void renderDriveOption();
+});
+function closeBaseDialog(): void {
+  if (typeof baseDialog.close === "function") baseDialog.close();
+  else baseDialog.open = false;
+}
+byId("base-close").addEventListener("click", () => closeBaseDialog());
+baseDialog.addEventListener("click", event => {
+  if (event.target === baseDialog) closeBaseDialog(); // The backdrop.
+});
+
+/** A folder of this browser's own: asked first, while the click still allows the picker. */
+byId("backup-choose").addEventListener("click", () => void folderAction(async () => {
+  const leaving = shownState?.state === "central";
+  const report = await chooseFolder();
+  await leaveRemote();
+  await pauseCentral(true);
+  closeBaseDialog();
+  return syncMessage(report) + (leaving ? " La base centrale n’est plus utilisée par ce navigateur." : "") +
+    " Si ce dossier contient déjà des sauvegardes, « Importer depuis le dossier » les restaure.";
+}));
+byId("backup-sync").addEventListener("click", () => void folderAction(async () => syncMessage(await syncBackup(true))));
+byId("central-copy").addEventListener("click", () => {
+  void navigator.clipboard.writeText(byId("central-command").textContent ?? "").then(() => { byId("central-copy").textContent = "Copiée"; });
+});
+byId("backup-import").addEventListener("click", () => void folderAction(async () => importMessage(await importFolder())));
+// Windows' folder chooser; the folder chosen is used at once.
+byId("central-browse").addEventListener("click", () => void (async () => {
+  const host = await connectHost();
+  let path = "";
+  const browse = byId("central-browse") as HTMLButtonElement;
+  browse.disabled = true;
+  try {
+    path = host ? await browseFolder(host) : "";
+  } catch (error) {
+    settingsStatus.textContent = error instanceof Error ? error.message : String(error);
+  } finally {
+    browse.disabled = false;
+  }
+  if (path) await moveCentralTo(path);
+})());
+byId("central-upgrade-copy").addEventListener("click", () => {
+  void navigator.clipboard.writeText(installCommand()).then(() => { byId("central-upgrade-copy").textContent = "Copiée"; });
+});
+byId("central-other").addEventListener("submit", event => {
+  event.preventDefault();
+  void moveCentralTo((byId("central-path") as HTMLInputElement).value.trim());
+});
+const zipInput = byId("import-file") as HTMLInputElement;
+byId("import-archive").addEventListener("click", () => zipInput.click());
+zipInput.addEventListener("change", () => {
+  const files = Array.from(zipInput.files ?? []);
+  zipInput.value = "";
+  if (!files.length) return;
+  void folderAction(async () => {
+    const total: ImportReport = { imported: 0, skipped: 0, failures: [] };
+    for (const file of files) {
+      try {
+        const report = await importZip(file);
+        if (!report.imported && !report.skipped && !report.failures.length) total.failures.push(file.name + " — aucune archive dans ce ZIP");
+        total.imported += report.imported;
+        total.skipped += report.skipped;
+        total.failures.push(...report.failures.map(item => file.name + " : " + item));
+      } catch (error) {
+        total.failures.push(file.name + " — " + (error instanceof Error ? error.message : String(error)));
+      }
+    }
+    return importMessage(total);
+  });
+});
+const directoryInput = byId("import-directory") as HTMLInputElement;
+byId("import-folder").addEventListener("click", () => directoryInput.click());
+directoryInput.addEventListener("change", () => {
+  const files = Array.from(directoryInput.files ?? []);
+  directoryInput.value = "";
+  if (!files.length) return;
+  void folderAction(async () => {
+    const report = await importFiles(files);
+    if (!report.imported && !report.skipped && !report.failures.length) {
+      return "Aucune archive dans ce dossier : choisissez le sous-dossier d’une conversation (il contient conversation.json) ou le dossier de sauvegarde.";
+    }
+    return importMessage(report);
+  });
+});
+for (const link of ["open-settings", "sync-indicator"]) {
+  byId(link).addEventListener("click", event => {
+    event.preventDefault();
+    history.pushState(null, "", "?settings");
+    void route();
+  });
+}
+byId("settings-back").addEventListener("click", event => {
+  event.preventDefault();
+  history.pushState(null, "", location.pathname + listAddress);
+  void route();
+});
+syncAuto.addEventListener("change", () => void changeSyncPrefs({ auto: syncAuto.checked }));
+syncEvery.addEventListener("change", () => void changeSyncPrefs({ every: Number(syncEvery.value) }));
+// A sync under way, wherever it runs: its progress in the masthead and the settings, and « Annuler ».
+let syncRunning = false;
+let progressQuiet: ReturnType<typeof setTimeout> | undefined;
+onSyncProgress(progress => showSyncProgress(progress));
+for (const id of ["sync-cancel", "sync-stop"]) {
+  byId(id).addEventListener("click", () => {
+    cancelSync();
+    for (const other of ["sync-cancel", "sync-stop"]) {
+      const button = byId(other) as HTMLButtonElement;
+      button.disabled = true;
+      button.textContent = "Annulation…";
+    }
+  });
+}
+
+function showSyncProgress(progress: SyncProgress): void {
+  syncRunning = !progress.finished;
+  clearTimeout(progressQuiet);
+  // A pass that stopped without a word (its document closed) does not stay shown.
+  if (syncRunning) progressQuiet = setTimeout(() => showSyncProgress({ ...progress, finished: true }), 60_000);
+  const text = "Synchronisation · " + progress.done + " / " + plural(progress.total, "conversation");
+  byId("sync-running").hidden = !syncRunning;
+  byId("sync-running-text").textContent = text;
+  byId("sync-indicator").hidden = syncRunning;
+  byId("sync-progress").hidden = !syncRunning;
+  byId("sync-now").hidden = syncRunning;
+  byId("sync-progress-text").textContent = text + " avec « " + progress.label + " »";
+  const bar = byId("sync-bar") as HTMLProgressElement;
+  bar.max = Math.max(1, progress.total);
+  bar.value = progress.done;
+  if (!syncRunning) {
+    for (const id of ["sync-cancel", "sync-stop"]) {
+      const button = byId(id) as HTMLButtonElement;
+      button.disabled = false;
+      button.textContent = "Annuler";
+    }
+  }
+}
+
+byId("sync-now").addEventListener("click", () => void folderAction(async () => syncMessage(await syncBackup(true)) || "Rien à synchroniser : choisissez d’abord où copier les archives."));
+
+async function changeSyncPrefs(change: Partial<SyncPrefs>): Promise<void> {
+  const prefs = await setSyncPrefs(change);
+  // The service worker sets the periodic sync to match.
+  await chrome.runtime?.sendMessage?.({ type: "ARCHIVIST_SYNC_SCHEDULE" })?.catch(() => undefined);
+  settingsStatus.textContent = prefs.auto
+    ? "Synchronisation automatique, toutes les " + intervalLabel(prefs.every) + "."
+    : "Synchronisation automatique désactivée.";
+  await renderBackup();
+}
+
+function intervalLabel(minutes: number): string {
+  return minutes === 60 ? "heures" : minutes % 60 === 0 ? minutes / 60 + " heures" : minutes + " minutes";
+}
+
+/** « il y a 5 min », for the last sync. */
+function since(iso: string): string {
+  const minutes = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+  if (minutes < 1) return "à l’instant";
+  if (minutes < 60) return "il y a " + minutes + " min";
+  if (minutes < 24 * 60) return "il y a " + Math.round(minutes / 60) + " h";
+  return "le " + formatDate(iso);
+}
+
+/** The settings page: where the archives are copied, and how they are synced. */
+async function openSettings(): Promise<void> {
+  endRelay();
+  closeReader();
+  byId("list-view").hidden = true;
+  settingsView.hidden = false;
+  document.title = "Paramètres · Mes archives";
+  settingsStatus.textContent = "";
+  await renderBackup();
+}
+
+async function importMessage(report: ImportReport): Promise<string> {
+  await renderList();
+  return [
+    report.imported ? plural(report.imported, "archive") + " restaurée" + (report.imported > 1 ? "s" : "") + "." : "Aucune archive à restaurer.",
+    report.skipped ? plural(report.skipped, "archive") + " déjà à jour dans l’extension." : "",
+    ...report.failures.map(item => "Échec : " + item)
+  ].filter(Boolean).join(" ");
+}
+/** Out of Google Drive, if it was the base: signed out here, the files stay in Drive. */
+async function leaveRemote(): Promise<void> {
+  if (!(await remoteBase())) return;
+  await setRemoteBase(undefined);
+  await forgetDrive();
+}
+
+byId("base-gdrive").addEventListener("click", () => void folderAction(async () => {
+  if (!GOOGLE_CLIENT_ID) return "La connexion à Google Drive n’est pas encore disponible dans cette version de l’extension.";
+  const again = await remoteBase() === "gdrive";
+  if (again && await driveSignedIn()) return "Google Drive est déjà la base de ce navigateur.";
+  // Google's window first: nothing changes if it is closed.
+  await driveToken("interactive");
+  await setRemoteBase("gdrive");
+  closeBaseDialog();
+  settingsStatus.textContent = "Google Drive connecté : vos archives y sont copiées…";
+  const report = await syncBackup(true);
+  await renderList();
+  return (again ? "Reconnecté à Google Drive. " : "Base : Google Drive. ") + syncMessage(report);
+}));
+/** The Google Drive option: to sign in to, in use, or to sign in to again. */
+async function renderDriveOption(): Promise<void> {
+  const [remote, signedIn] = await Promise.all([remoteBase(), driveSignedIn()]);
+  const available = Boolean(GOOGLE_CLIENT_ID);
+  const button = byId("base-gdrive") as HTMLButtonElement;
+  const current = remote === "gdrive";
+  setPlaceIcon(button, "gdrive");
+  button.setAttribute("aria-pressed", String(current));
+  const name = button.querySelector(".place-name")!;
+  name.textContent = "Google Drive";
+  if (current) {
+    const mark = document.createElement("span");
+    mark.className = "place-current";
+    mark.textContent = "Actuelle";
+    name.append(mark);
+  }
+  button.disabled = !available;
+  button.querySelector(".place-path")!.textContent = !available ? "Pas encore disponible dans cette version de l’extension."
+    : current && !signedIn ? "Connexion à refaire : cliquez pour vous reconnecter."
+    : current ? "Connecté · Mon Drive › Conversation Archivist"
+    : "Se connecter avec votre compte Google : un dossier « Conversation Archivist » dans votre Drive.";
+}
+
+byId("backup-forget").addEventListener("click", () => void folderAction(async () => {
+  const state = await folderState().catch(() => undefined);
+  if (!state || state.state === "none" || state.state === "unsupported") {
+    closeBaseDialog();
+    return "Aucune copie n’est configurée.";
+  }
+  const central = state.state === "central";
+  const drive = central && state.service === "gdrive";
+  if (!await askUser({
+    title: drive ? "Ne plus utiliser Google Drive dans ce navigateur ?" : central ? "Ne plus utiliser la base centrale dans ce navigateur ?" : "Ne plus copier les archives dans ce dossier ?",
+    text: ["Vos archives restent dans l’extension, et les fichiers déjà écrits restent " + (drive ? "dans Drive." : "sur le disque.")],
+    ok: drive ? "Ne plus utiliser Drive" : central ? "Ne plus utiliser la base" : "Ne plus copier"
+  })) return "";
+  await leaveRemote();
+  await pauseCentral(true);
+  await forgetFolder();
+  closeBaseDialog();
+  return drive ? "Google Drive quitté : vos archives ne sont plus que dans l’extension. Elles restent dans Drive."
+    : central ? "Base centrale quittée : vos archives ne sont plus que dans l’extension. Elle reste sur le disque." : "Dossier oublié. Ses fichiers sont toujours sur le disque.";
+}));
+
+/** Keeps the folder up to date without a click, when Chrome still grants access to it. */
+async function backgroundSync(): Promise<void> {
+  const report = await syncBackup(false).catch(() => undefined);
+  // Archives received from other browsers or deleted there change the list.
+  if (report?.pulled || report?.deletedHere) await renderList();
+  if (report?.failures.length) status.textContent = report.failures.map(item => "Copie impossible : " + item).join("\n");
+  await renderBackup();
+}
+
+async function folderAction(action: () => Promise<string>): Promise<void> {
+  const buttons = document.querySelectorAll<HTMLButtonElement>("#settings-view button:not(#sync-cancel), #base-dialog button, .toolbar button");
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    const message = await action();
+    if (message) (settingsView.hidden ? status : settingsStatus).textContent = message;
+  } catch (error) {
+    // Closing the folder picker is not an error.
+    if (!(error instanceof DOMException && error.name === "AbortError")) {
+      (settingsView.hidden ? status : settingsStatus).textContent = error instanceof Error ? error.message : String(error);
+    }
+  } finally {
+    buttons.forEach(button => { button.disabled = false; });
+    await renderBackup(); // Also disables « Choisir un dossier » again where folders are unavailable.
+  }
+}
+
+function syncMessage(report: SyncReport): string {
+  if (!report.folder) return "";
+  if (report.cancelled) {
+    const copied = (report.written ?? 0) + (report.pulled ?? 0);
+    return "Synchronisation annulée" + (copied ? " après " + plural(copied, "archive") : "") + " : le reste viendra à la prochaine synchronisation.";
+  }
+  if (!report.done && !report.failures.length) return "Accès au dossier « " + report.folder + " » refusé.";
+  const count = (n: number | undefined, one: string, many: string) => n ? n + " " + (n > 1 ? many : one) : "";
+  const changes = [
+    count(report.written, "archive copiée", "archives copiées"),
+    count(report.pulled, "archive reçue d’un autre navigateur", "archives reçues d’autres navigateurs"),
+    count(report.removed, "archive retirée", "archives retirées"),
+    count(report.deletedHere, "archive supprimée ailleurs", "archives supprimées ailleurs"),
+    count(report.restored, "archive manquante remise dans la base", "archives manquantes remises dans la base")
+  ].filter(Boolean);
+  return [
+    "Dossier « " + report.folder + " » " + (changes.length ? ": " + changes.join(", ") + "." : "déjà à jour."),
+    ...report.failures.map(item => "Échec : " + item)
+  ].join(" ");
+}
+
+const stateLabels = {
+  central: "Connectée", unsupported: "Indisponible", none: "Non configuré", disconnected: "Accès à redonner", ready: "À jour", pending: "En attente"
+};
+
+/** The state the settings show, for a click that cannot wait to ask again. */
+let shownState: FolderState | undefined;
+
+async function renderBackup(): Promise<void> {
+  const state = await folderState().catch((): FolderState => ({ state: "unsupported" }));
+  shownState = state;
+  const central = state.state === "central";
+  const connected = central || state.state === "ready" || state.state === "disconnected";
+  const downloads = "via" in state && state.via === "downloads";
+  const pendingCount = "pending" in state ? state.pending : 0;
+  const section = byId("backup");
+  section.hidden = false;
+
+  // The window's options: the one in use is pressed.
+  const choose = byId("backup-choose") as HTMLButtonElement;
+  const own = !central && connected;
+  choose.disabled = state.state === "unsupported" || (downloads && own);
+  choose.setAttribute("aria-pressed", String(own));
+  choose.querySelector(".place-name")!.textContent = downloads ? "Téléchargements" : own ? "Dossier de sauvegarde · changer de dossier" : "Dossier de sauvegarde";
+  choose.querySelector(".place-path")!.textContent = state.state === "unsupported" ? backupStatus(state)
+    : downloads ? "Téléchargements/Conversation Archivist, un sous-dossier par conversation."
+    : own && "name" in state ? "« " + state.name + " »"
+    : "Un dossier de votre choix sur cet ordinateur, mis à jour à chaque archivage.";
+  setPlaceIcon(choose, downloads ? "downloads" : "folder");
+  const forget = byId("backup-forget") as HTMLButtonElement;
+  setPlaceIcon(forget, "none");
+  forget.setAttribute("aria-pressed", String(!connected));
+  byId("backup-import").hidden = !own || downloads;
+  if (baseDialog.open) {
+    void renderCentralPlaces();
+    void renderDriveOption();
+  }
+  // Otherwise « Synchroniser maintenant », below, syncs.
+  const drive = central && state.service === "gdrive";
+  const signedOut = drive && state.signedIn === false;
+  byId("backup-sync").hidden = state.state !== "disconnected" && !signedOut;
+  byId("backup-sync").textContent = signedOut ? "Se reconnecter à Google Drive" : "Redonner l’accès et synchroniser";
+
+  const shown = signedOut ? "disconnected" : (state.state === "ready" || central) && pendingCount ? "pending" : state.state;
+  section.dataset.state = shown;
+  byId("backup-title").firstChild!.textContent = drive ? "Google Drive " : central ? "Base centrale " : "Sauvegarde ";
+  byId("backup-state").textContent = stateLabels[shown];
+  byId("backup-status").textContent = backupStatus(state);
+  renderCentralSetup((central && !drive) || Boolean(await connectHost()));
+  await renderSync(state, shown);
+}
+
+/** The switch, the interval and the last sync in the settings; the indicator in the masthead. */
+async function renderSync(state: FolderState, shown: keyof typeof stateLabels): Promise<void> {
+  const [prefs, last] = await Promise.all([syncPrefs(), lastSync()]);
+  const target = state.state === "central" || state.state === "ready" || state.state === "disconnected";
+  syncAuto.checked = prefs.auto;
+  syncEvery.value = String(prefs.every);
+  byId("sync-auto-detail").hidden = !prefs.auto;
+  byId("sync-manual-detail").hidden = prefs.auto;
+  (byId("sync-now") as HTMLButtonElement).disabled = !target;
+  const lastText = last ? "Dernière synchronisation " + since(last.at) +
+    (last.cancelled ? ", annulée." : last.done ? "." : ", " + plural(last.failures, "échec") + ".") : "";
+  byId("sync-last").textContent = !target
+    ? "Choisissez d’abord où copier les archives, ci-dessus."
+    : lastText || "Pas encore synchronisée.";
+
+  const indicator = byId("sync-indicator");
+  const pendingCount = "pending" in state ? state.pending : 0;
+  const drive = state.state === "central" && state.service === "gdrive";
+  const labels: Record<keyof typeof stateLabels, string> = {
+    central: drive ? "Google Drive connecté" : "Base centrale connectée",
+    ready: "Sauvegarde à jour",
+    pending: (drive ? "Google Drive" : state.state === "central" ? "Base centrale" : "Sauvegarde") + " · " + pendingCount + " en attente",
+    disconnected: drive ? "Google Drive : connexion à refaire" : "Sauvegarde : accès à redonner",
+    none: "Archives non sauvegardées",
+    unsupported: "Sauvegarde indisponible"
+  };
+  indicator.hidden = syncRunning;
+  indicator.dataset.state = shown;
+  setPlaceIcon(indicator, baseKind(state));
+  indicator.querySelector(".sync-label")!.textContent = labels[shown] + (target && !prefs.auto ? " · manuelle" : "");
+  indicator.title = [
+    state.state === "central" || "name" in state ? "« " + (state as { name: string }).name + " »" : "",
+    lastText,
+    "Ouvrir les paramètres"
+  ].filter(Boolean).join("\n");
+}
+
+function backupStatus(state: FolderState): string {
+  const brave = "brave" in navigator;
+  const pending = "pending" in state && state.pending ? " " + plural(state.pending, "modification") + " en attente." : "";
+  const upToDate = "pending" in state && state.pending ? "copie en cours de mise à jour." + pending : "chaque conversation y a son sous-dossier, à jour.";
+  switch (state.state) {
+    case "central":
+      if (state.service === "gdrive") {
+        return state.signedIn === false
+          ? "Google ne laisse plus l’extension écrire dans « " + state.name + " » sans une nouvelle connexion." + pending
+          : "« " + state.name + " » : partagée par tous vos navigateurs et ordinateurs connectés à ce compte Google, un sous-dossier par conversation." + pending;
+      }
+      return "« " + state.name + " » : partagée par tous vos navigateurs, un sous-dossier par conversation." + pending;
+    case "ready":
+      return "« " + state.name + " » : " + upToDate + (state.via === "downloads" ? " Pour restaurer, « Importer un dossier »." : "");
+    case "disconnected":
+      return "« " + state.name + " » : Chrome demande à nouveau l’accès après un redémarrage." + pending;
+    case "none":
+      return state.via === "downloads"
+        ? (brave ? "Brave ne laisse pas l’extension choisir un dossier. " : "") +
+          "La copie peut aller dans Téléchargements/Conversation Archivist, un sous-dossier par conversation, mis à jour à chaque archivage. Les fichiers apparaîtront dans la liste des téléchargements."
+        : "Vos archives ne sont que dans l’extension : la supprimer de Chrome les efface. Choisissez un dossier pour en garder une copie à jour, un sous-dossier par conversation.";
+    case "unsupported":
+      return (brave
+        ? "Brave désactive l’écriture dans un dossier. Pour l’activer : ouvrez brave://flags/#file-system-access-api, choisissez « Enabled », puis redémarrez Brave."
+        : "Ce navigateur ne permet pas à l’extension d’écrire dans un dossier.") +
+        " En attendant, exportez chaque archive en « ZIP complet » : « Importer une archive » la restaure.";
+  }
+}
+
+const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
+
+let renderingPlaces: Promise<void> | undefined;
+
+/** The folders the base can move to: Documents, and those of the cloud apps installed here. */
+function renderCentralPlaces(): Promise<void> {
+  renderingPlaces ??= drawCentralPlaces().finally(() => { renderingPlaces = undefined; });
+  return renderingPlaces;
+}
+
+async function drawCentralPlaces(): Promise<void> {
+  const list = byId("central-place-list");
+  const note = byId("central-places-note");
+  const other = byId("central-other");
+  const upgrade = byId("central-upgrade");
+  note.textContent = "";
+  const [host, hostPaused, remote] = await Promise.all([connectHost(), centralPaused(), remoteBase()]);
+  const paused = hostPaused || remote !== undefined;
+  renderCentralSetup(Boolean(host));
+  if (!host) {
+    // Not installed: the places it would offer, to come once it is.
+    list.replaceChildren();
+    other.hidden = true;
+    upgrade.hidden = true;
+    return;
+  }
+  // Installed before it could move: one more run of the installer.
+  upgrade.hidden = host.version >= HOST_PLACES;
+  other.hidden = !upgrade.hidden;
+  if (!upgrade.hidden) {
+    byId("central-upgrade-command").textContent = installCommand();
+    const item = document.createElement("li");
+    item.append(placeButton({ kind: "folder", label: "Dossier actuel", path: host.root }, !paused, paused));
+    list.replaceChildren(item);
+    return;
+  }
+  (byId("central-path") as HTMLInputElement).value = host.root;
+  let places: CentralPlace[];
+  try {
+    places = await centralPlaces(host);
+    knownPlaces = places;
+  } catch (error) {
+    note.textContent = "Emplacements illisibles : " + (error instanceof Error ? error.message : String(error));
+    return;
+  }
+  if (!places.some(place => samePath(place.path, host.root))) places.unshift({ kind: "folder", label: "Dossier actuel", path: host.root });
+  list.replaceChildren(...places.map(place => {
+    const item = document.createElement("li");
+    item.append(placeButton(place, !paused && samePath(place.path, host.root), true));
+    return item;
+  }));
+  if (!places.some(place => place.kind !== "documents" && place.kind !== "folder")) {
+    note.textContent = "Aucune application Google Drive, OneDrive ou Dropbox trouvée sur cet ordinateur. Installée, son dossier apparaîtra ici.";
+  }
+}
+
+/** The places the program found last, to name the base's service in the indicator. */
+let knownPlaces: CentralPlace[] = [];
+
+/** The icon of where the archives go: the service, the place on this computer, or none. */
+function baseKind(state: FolderState): string {
+  if (state.state === "central") {
+    if (state.service) return state.service;
+    return knownPlaces.find(place => samePath(place.path, state.name))?.kind ?? placeKindOf(state.name);
+  }
+  if (state.state === "none" || state.state === "unsupported") return "none";
+  return state.via === "downloads" ? "downloads" : "folder";
+}
+
+/** One place of the base: pressed while in use; otherwise a click moves the base there (or back to it). */
+function placeButton(place: CentralPlace, current: boolean, usable: boolean): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "place";
+  button.dataset.kind = place.kind;
+  button.setAttribute("aria-pressed", String(current));
+  const name = document.createElement("span");
+  name.className = "place-name";
+  name.textContent = place.label;
+  if (current) {
+    const mark = document.createElement("span");
+    mark.className = "place-current";
+    mark.textContent = "Actuelle";
+    name.append(mark);
+  }
+  const path = document.createElement("span");
+  path.className = "place-path";
+  path.textContent = place.path;
+  button.title = current ? place.path : "Utiliser la base centrale dans " + place.path;
+  button.append(name, path);
+  setPlaceIcon(button, place.kind);
+  if (!current && !usable) button.disabled = true;
+  else if (!current) button.addEventListener("click", () => void moveCentralTo(place.path));
+  return button;
+}
+
+/**
+ * Makes the base in `path` the one this browser uses: moved there for every browser of this
+ * computer if it was elsewhere, taken up again if this browser had set it aside. Then the new
+ * folder is filled: this browser's archives merged with those already there.
+ */
+function moveCentralTo(path: string): Promise<void> {
+  return folderAction(async () => {
+    if (!path) return "Indiquez un dossier.";
+    const [host, hostPaused, remote] = await Promise.all([connectHost(), centralPaused(), remoteBase()]);
+    const paused = hostPaused || remote !== undefined;
+    if (!host) return "La base centrale ne répond pas.";
+    const moving = !samePath(path, host.root);
+    if (!moving && !paused) return "La base centrale est déjà dans ce dossier.";
+    if (!await askUser({
+      title: moving ? "Utiliser la base centrale dans ce dossier ?" : "Reprendre la base centrale ?",
+      path,
+      text: moving
+        ? ["Vos archives y seront copiées et fusionnées avec celles qui s’y trouvent déjà.", "Tous les navigateurs de cet ordinateur suivront. L’ancien dossier reste sur le disque."]
+        : ["Vos archives y seront copiées et fusionnées avec celles qui s’y trouvent."],
+      ok: moving ? "Utiliser ce dossier" : "Reprendre"
+    })) return "";
+    closeBaseDialog();
+    settingsStatus.textContent = "Changement de base… vos archives sont copiées dans « " + path + " ».";
+    const root = moving ? await moveCentral(host, path) : host.root;
+    await leaveRemote();
+    await pauseCentral(false);
+    const report = await syncBackup(true);
+    await renderList();
+    return "Base centrale : « " + root + " ». " + syncMessage(report) + (moving ? " L’ancien dossier est resté sur le disque." : "");
+  });
+}
+
+function installCommand(): string {
+  const id = typeof chrome !== "undefined" ? chrome.runtime?.id ?? "" : "";
+  return "powershell -ExecutionPolicy Bypass -File host\\install.ps1 -ExtensionId " + id;
+}
+
+/** How to install the central base, while it is not answering in this browser. */
+function renderCentralSetup(installed: boolean): void {
+  const setup = byId("central-setup");
+  setup.hidden = installed;
+  if (installed) return;
+  byId("central-command").textContent = installCommand();
+  const reason = centralFailure();
+  byId("central-reason").textContent = !reason || /not found|introuvable/i.test(reason)
+    ? "Pas encore installée dans ce navigateur."
+    : "La base ne répond pas : " + reason;
+}
+
+async function route(): Promise<void> {
+  const params = new URLSearchParams(location.search);
+  const key = params.get("key");
+  if (params.has("settings")) await openSettings();
+  else if (key) {
+    await openReader(key, params.get("q") ?? "", params.get("m") ?? "");
+    // Opened from the « Brins » view: on the brin's passage.
+    const brin = params.get("brin");
+    if (brin) flashBrin(brin);
+  }
+  else if (params.has("new")) await openComposer(params.get("new") as ArchiveSummary["provider"], params.get("folder") ?? "", params.get("tag") ?? "");
+  else {
+    endRelay();
+    closeReader();
+    await renderList();
+  }
+}
+
+async function renderList(): Promise<void> {
+  const current = ++listRender;
+  let all: ArchiveSummary[];
+  let read: ArchiveFolder[];
+  try {
+    [all, read] = await Promise.all([listArchives(), listFolders()]);
+  } catch (error) {
+    status.textContent = "Archives illisibles : " + (error instanceof Error ? error.message : String(error));
+    return;
+  }
+  if (current !== listRender) return;
+  folders = read;
+  // Refreshed behind the settings, the list keeps the address to come back to.
+  if (settingsView.hidden) listAddress = location.search;
+  const total = all.reduce((sum, item) => sum + item.sizeBytes, 0);
+  byId("total").textContent = all.length
+    ? plural(all.length, "conversation") + " · " + formatBytes(total)
+    : "";
+  const pending = startingRows();
+  byId("empty").hidden = all.length > 0 || pending.length > 0;
+  allArchives = all;
+  renderFolders(all);
+  renderTags();
+  const archives = all.filter(inScope);
+  const shown = shownFolder();
+  const folder = folders.find(item => item.id === shown);
+  const tag = shownTag();
+  const placeholder = tag ? "Rechercher dans les archives #" + tag
+    : folder ? "Rechercher dans « " + folder.name + " »" : shown === "none" ? "Rechercher dans les archives sans dossier" : "Rechercher dans toutes les archives";
+  search.placeholder = placeholder;
+  search.setAttribute("aria-label", placeholder);
+  search.parentElement!.hidden = archives.length === 0;
+  const folderEmpty = byId("folder-empty");
+  folderEmpty.hidden = !all.length || archives.length > 0 || pending.length > 0;
+  folderEmpty.textContent = tag
+    ? "Aucune archive " + (folder ? "de « " + folder.name + " » " : shown === "none" ? "sans dossier " : "") + "n’a le tag #" + tag + "."
+    : folder
+    ? "Aucune archive dans « " + folder.name + " ». Glissez-en une sur le dossier, ou utilisez « Ranger »."
+    : "Toutes les archives sont rangées dans un dossier.";
+  const view = shownView();
+  const [folios, fils] = await Promise.all([listFolios().catch(() => []), listFils().catch(() => [])]);
+  if (current !== listRender) return;
+  const folioCount = folios.length;
+  const filCount = fils.filter(fil => inFolder(fil, shown) && fil.status !== "replaced" && fil.status !== "dropped").length;
+  renderTabs(view, archives.length, archives.reduce((sum, item) => sum + (item.brinCount ?? 0), 0), filCount, folioCount);
+  list.hidden = view !== "";
+  byId("brin-list").hidden = view !== "brins";
+  byId("fil-view").hidden = view !== "fils";
+  byId("folio-view").hidden = view !== "folios";
+  byId("label-filter").hidden = byId("brins-empty").hidden = true;
+  // « Format IA » sits with the exports: in the folder's heading, on the tag's line without one,
+  // over the list for all the conversations.
+  shownSummaries = archives;
+  shownBrins = [];
+  showGather();
+  if (view === "folios") return renderFolioView();
+  if (view === "fils") return renderFilView(folder?.name ?? "");
+  if (view === "brins") return renderBrinView(archives, folder ? "« " + folder.name + " »" : shown === "none" ? "les archives sans dossier" : "");
+  const terms = searchTerms(search.value);
+  if (!terms.length) {
+    byId("search-count").textContent = "";
+    list.replaceChildren(...pending, ...archives.map(summary => row(summary)));
+    return;
+  }
+  const query = search.value;
+  const matches = await findArchives(archives, terms);
+  if (query !== search.value || current !== listRender) return; // Typed on meanwhile: the next render shows that.
+  byId("search-count").textContent = matches.length
+    ? plural(matches.length, "conversation") + " · " + plural(matches.reduce((sum, match) => sum + match.hits, 0), "passage")
+    : "Aucune archive ne contient « " + query.trim() + " ».";
+  const byKey = new Map(archives.map(summary => [summary.key, summary]));
+  list.replaceChildren(...matches.map(match => row(byKey.get(match.key)!, match)));
+  shownSummaries = matches.map(match => byKey.get(match.key)!);
+  showGather();
+}
+
+/* « Format IA » of the conversations shown (with the folder's exports), « Composer un folio » of
+   the brins shown (by the search, in the « Brins » view): one text, in one window (see gather-dialog.ts). */
+
+/** The conversations the list shows, in its order: the search's finds, or all those of the folder and tag. */
+let shownSummaries: ArchiveSummary[] = [];
+/** The brins the « Brins » view shows, in its order. */
+let shownBrins: BrinRow[] = [];
+const gather = byId("gather") as HTMLButtonElement;
+
+const aiButtons = [byId("folder-ai"), byId("tag-ai"), byId("all-ai")] as HTMLButtonElement[];
+
+function showGather(): void {
+  gather.hidden = shownView() !== "brins" || shownBrins.length === 0;
+  byId("folder-ai").hidden = shownSummaries.length === 0;
+  byId("tag-ai").hidden = shownSummaries.length === 0 || !shownTag() || !!shownFolder();
+  // All the conversations: with the buttons over the list, which act on them all too.
+  byId("all-ai").hidden = shownSummaries.length === 0 || !!shownTag() || !!shownFolder();
+}
+
+/** What the list shows, in words: « Projet X », #tag, … */
+function shownScope(): { kind: "dossier" | "tag" | "archives"; name: string } {
+  const shown = shownFolder();
+  const folder = folders.find(item => item.id === shown);
+  const tag = shownTag();
+  const place = folder ? folder.name : shown === "none" ? "Archives sans dossier" : "";
+  if (tag) return { kind: "tag", name: "#" + tag + (place ? " · " + place : "") };
+  return place ? { kind: folder ? "dossier" : "archives", name: place } : { kind: "archives", name: "Toutes les archives" };
+}
+
+gather.addEventListener("click", () => openFolioDialog());
+for (const button of aiButtons) button.addEventListener("click", () => void openAiDialog(button));
+
+const saveText = (name: string, text: string) => save(name, "text/markdown", text);
+const copyText = (text: string) => navigator.clipboard.writeText(text);
+
+function openFolioDialog(): void {
+  const dialog = byId("gather-dialog") as HTMLDialogElement;
+  const scope = shownScope();
+  const query = search.value.trim();
+  const rows = shownBrins;
+  const label = shownLabel();
+  const entry = folioEntry;
+  const rowsById = new Map(rows.map(row => [row.brin.id, row]));
+  const title = label ? label.charAt(0).toLocaleUpperCase("fr") + label.slice(1) : scope.kind === "archives" && !shownFolder() ? "Folio" : scope.name;
+  openGather(dialog, {
+    heading: "Composer un folio",
+    intro: "Les brins affichés" + (label ? " « " + label + " »" : "") + (query ? " qui contiennent « " + query + " »" : "")
+      + ", groupés par étiquette, avec la source de chacun. Décochez ceux à laisser de côté.",
+    items: rows.map(row => ({
+      id: row.brin.id,
+      label: shorten(row.brin.quote.exact, 140),
+      detail: providers[row.summary.provider] + " · " + row.summary.title + (row.brin.labels?.length ? " · " + row.brin.labels.map(each => "#" + each).join(" ") : "")
+    })),
+    folio: { title },
+    text: choice => {
+      const folio = { title: choice.title, entries: choice.ids.map(id => entry(rowsById.get(id)!)) };
+      return choice.format === "ai" ? folioForAi(folio) : folioMarkdown(folio);
+    },
+    fileName: choice => safeFilename(choice.title, "folio") + (choice.format === "ai" ? ".folio.ia.md" : ".folio.md"),
+    keep: choice => {
+      const sections = folioSections(choice.ids.map(id => entry(rowsById.get(id)!)))
+        .map(section => ({ label: section.label, rows: section.entries.map(each => rowsById.get(each.brin.id)!) }));
+      void keepComposed(choice.title, sections).then(folio => showFolio(folio.id), error => {
+        status.textContent = "Folio non gardé : " + (error instanceof Error ? error.message : String(error));
+      });
+    },
+    copy: copyText, save: saveText,
+    start: startConversation
+  });
+}
+
+async function openAiDialog(button: HTMLButtonElement): Promise<void> {
+  const dialog = byId("gather-dialog") as HTMLDialogElement;
+  const scope = shownScope();
+  // The search narrows the conversations only where it looks in them.
+  const query = shownView() === "brins" ? "" : search.value.trim();
+  const summaries = shownSummaries;
+  button.disabled = true;
+  const label = button.textContent;
+  button.textContent = "Préparation…";
+  let archives: StoredArchive[];
+  try {
+    archives = (await Promise.all(summaries.map(summary => readArchive(summary.key)))).filter((archive): archive is StoredArchive => !!archive);
+  } catch (error) {
+    status.textContent = "Archives illisibles : " + (error instanceof Error ? error.message : String(error));
+    return;
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+  const byKey = new Map(archives.map(archive => [archive.key, archive]));
+  openGather(dialog, {
+    heading: "Format IA · " + scope.name,
+    intro: "Les conversations affichées" + (query ? " qui contiennent « " + query + " »" : "")
+      + ", en un seul texte qu’une IA lit bien : chacune entre ses balises, avec son titre et ses dates. Décochez celles à laisser de côté.",
+    items: summaries.filter(summary => byKey.has(summary.key)).map(summary => ({
+      id: summary.key,
+      label: summary.title,
+      detail: providers[summary.provider] + " · " + plural(summary.messageCount, "message") + " · " + formatDate(summary.updatedAt)
+    })),
+    text: choice => exportManyForAi(scope, choice.ids.map(key => byKey.get(key)!)),
+    fileName: () => safeFilename(scope.name, "archives") + ".ia.md",
+    copy: copyText, save: saveText,
+    start: startConversation
+  });
+}
+
+function shorten(text: string, length: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > length ? flat.slice(0, length - 1).trimEnd() + "…" : flat;
+}
+
+/* The « Brins » view: the brins of the archives shown, filtered by a label. See brin-list.ts. */
+
+type View = "brins" | "fils" | "folios" | "";
+const views: View[] = ["", "brins", "fils", "folios"];
+
+/** The view shown: "brins", "fils", "folios", or "" for the conversations. */
+function shownView(): View {
+  const view = new URLSearchParams(location.search).get("view") as View | null;
+  return view && views.includes(view) ? view : "";
+}
+
+/** The label the « Brins » view is filtered by, "" for none. */
+function shownLabel(): string {
+  return cleanLabel(new URLSearchParams(location.search).get("label") ?? "");
+}
+
+function showView(view: View, label = ""): void {
+  showList(shownFolder(), shownTag(), false, view, label);
+}
+
+byId("view-archives").addEventListener("click", () => showView(""));
+byId("view-brins").addEventListener("click", () => showView("brins"));
+byId("view-fils").addEventListener("click", () => showView("fils"));
+byId("view-folios").addEventListener("click", () => showView("folios"));
+byId("view-tabs").addEventListener("keydown", event => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  const tabs = ["view-archives", "view-brins", "view-fils", "view-folios"];
+  const at = views.indexOf(shownView());
+  const other = tabs[(at + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]!;
+  byId(other).click();
+  byId(other).focus();
+});
+
+/** The tabs, with their counts, once something is archived. */
+function renderTabs(view: View, archives: number, brins: number, fils: number, folios: number): void {
+  // Always there once something is archived: the « Brins » tab says what brins are, even empty.
+  byId("view-tabs").hidden = !allArchives.length && view === "";
+  for (const [id, value, count] of [["view-archives", "", archives], ["view-brins", "brins", brins], ["view-fils", "fils", fils], ["view-folios", "folios", folios]] as const) {
+    const tab = byId(id);
+    tab.setAttribute("aria-selected", String(view === value));
+    tab.tabIndex = view === value ? 0 : -1;
+    tab.querySelector(".count")!.textContent = String(count);
+  }
+}
+
+/* The « Folios » view: the folios kept, and the page of one (see folio-view.ts). They come from
+   every folder: the folder and tag shown do not narrow them. */
+
+function renderFolioView(): Promise<void> {
+  byId("folder-empty").hidden = true;
+  search.parentElement!.hidden = true;
+  byId("search-count").textContent = "";
+  return renderFolios(byId("folio-view"), new URLSearchParams(location.search).get("folio") ?? "", {
+    summaries: () => allArchives,
+    show: showFolio,
+    openBrin,
+    filterLabel: label => showView("brins", label),
+    copy: copyText,
+    save: saveText,
+    start: text => startConversation(text),
+    ask: (title, text, ok) => askUser({ title, text: [text], ok, danger: ok === "Supprimer" })
+  }).catch(error => {
+    status.textContent = "Folios illisibles : " + (error instanceof Error ? error.message : String(error));
+  });
+}
+
+/* The « Fils » view: the fils of the folder shown (see fil-view.ts). */
+
+function renderFilView(folderName: string): Promise<void> {
+  byId("folder-empty").hidden = true;
+  search.parentElement!.hidden = false;
+  const placeholder = "Rechercher dans les fils" + (folderName ? " de « " + folderName + " »" : "");
+  search.placeholder = placeholder;
+  search.setAttribute("aria-label", placeholder);
+  byId("search-count").textContent = "";
+  const params = new URLSearchParams(location.search);
+  const chosen = params.get("status");
+  return renderFils(byId("fil-view"), {
+    summaries: () => allArchives,
+    folder: shownFolder(),
+    folderName,
+    folderNames: new Map(folders.map(folder => [folder.id, folder.name])),
+    query: search.value,
+    status: isStatus(chosen) ? chosen : "",
+    focus: params.get("fil") ?? "",
+    chooseStatus: next => showFils(next),
+    refresh: () => void renderList(),
+    openBrin,
+    dialog: byId("gather-dialog") as HTMLDialogElement,
+    copy: copyText,
+    save: saveText,
+    start: text => startConversation(text),
+    ask: (title, text, ok) => askUser({ title, text: [text], ok, danger: ok === "Supprimer" })
+  }).catch(error => {
+    status.textContent = "Fils illisibles : " + (error instanceof Error ? error.message : String(error));
+  });
+}
+
+/** The « Fils » view, filtered by a status, or showing a fil. */
+function showFils(status: string, fil = ""): void {
+  const params = new URLSearchParams();
+  if (shownFolder()) params.set("folder", shownFolder());
+  if (shownTag()) params.set("tag", shownTag());
+  params.set("view", "fils");
+  if (status) params.set("status", status);
+  if (fil) params.set("fil", fil);
+  history.pushState(null, "", "?" + params.toString());
+  void route();
+}
+
+/** Opens a fil in its folder's « Fils » view, whatever its status. */
+async function openFil(id: string): Promise<void> {
+  const fil = (await listFils()).find(each => each.id === id);
+  if (!fil) return;
+  const params = new URLSearchParams({ view: "fils", status: fil.status, fil: id });
+  if (fil.folderId) params.set("folder", fil.folderId);
+  else params.set("folder", "none");
+  history.pushState(null, "", "?" + params.toString());
+  void route();
+}
+
+/** The list of folios (""), or the page of one. */
+function showFolio(id: string): void {
+  const params = new URLSearchParams();
+  if (shownFolder()) params.set("folder", shownFolder());
+  if (shownTag()) params.set("tag", shownTag());
+  params.set("view", "folios");
+  if (id) params.set("folio", id);
+  history.pushState(null, "", "?" + params.toString());
+  void route();
+}
+
+let brinRender = 0;
+
+async function renderBrinView(archives: ArchiveSummary[], scope: string): Promise<void> {
+  const current = ++brinRender;
+  byId("folder-empty").hidden = true;
+  const label = shownLabel();
+  const placeholder = "Rechercher dans les brins" + (scope ? " de " + scope : "");
+  search.placeholder = placeholder;
+  search.setAttribute("aria-label", placeholder);
+  const query = search.value;
+  let rows: BrinRow[];
+  try {
+    rows = await collectBrins(archives);
+  } catch (error) {
+    status.textContent = "Brins illisibles : " + (error instanceof Error ? error.message : String(error));
+    return;
+  }
+  if (current !== brinRender || query !== search.value || shownView() !== "brins") return;
+  search.parentElement!.hidden = rows.length === 0;
+  const filter = byId("label-filter");
+  const choose = (chosen: string) => showView("brins", chosen);
+  const chips = labelBar(rows, label, choose);
+  filter.replaceChildren(...chips);
+  filter.hidden = chips.length === 0;
+  const terms = searchTerms(query);
+  const shownRows = filterBrins(rows, label, terms);
+  const fils = await listFils().catch(() => []);
+  if (current !== brinRender) return;
+  byId("brin-list").replaceChildren(...shownRows.map(row => brinItem(row, {
+    open: openBrin, filter: choose,
+    fils: filsOf(fils, { archiveKey: row.summary.key, brinId: row.brin.id }),
+    openFil: id => void openFil(id)
+  })));
+  shownBrins = shownRows;
+  showGather();
+  byId("search-count").textContent = !terms.length ? ""
+    : shownRows.length ? brinCountText(shownRows.length, label) : "Aucun brin ne contient « " + query.trim() + " ».";
+  const empty = byId("brins-empty");
+  empty.hidden = shownRows.length > 0 || terms.length > 0;
+  empty.textContent = rows.length
+    ? "Aucun brin « " + label + " » ici."
+    : "Aucun brin ici. Dans la lecture d’une conversation, sélectionnez un passage et choisissez « Retenir ».";
+}
+
+function openBrin(row: BrinRow): void {
+  history.pushState(null, "", "?" + new URLSearchParams({ key: row.summary.key, brin: row.brin.id }).toString());
+  void route();
+}
+
+/** A conversation started from here, not archived yet: at the top of the list meanwhile. */
+interface Starting {
+  provider: ArchiveSummary["provider"];
+  title: string;
+  place: { folder: string; tag: string };
+  state: string;
+  /** Its line in the list, when shown: told how the reply goes. */
+  line?: HTMLElement;
+}
+
+const starting = new Map<RelaySession, Starting>();
+
+/** The conversations under way that the list shows: those of its folder and tag, none during a search. */
+function startingRows(): HTMLElement[] {
+  if (searchTerms(search.value).length) return [];
+  const shown = shownFolder();
+  const tag = shownTag();
+  return [...starting.values()].reverse()
+    .filter(each => (!tag || each.place.tag === tag) && (!shown || (shown === "none" ? !each.place.folder : each.place.folder === shown)))
+    .map(each => {
+      const item = document.createElement("li");
+      item.className = "archive starting";
+      item.innerHTML = '<div class="archive-main"><span class="provider"></span><h2><span class="title"></span></h2><p class="refresh-status running" role="status"></p></div>';
+      const provider = item.querySelector(".provider")!;
+      provider.innerHTML = providerIcon(each.provider);
+      provider.append(providers[each.provider]);
+      provider.setAttribute("data-provider", each.provider);
+      item.querySelector(".title")!.textContent = each.title;
+      each.line = item.querySelector<HTMLElement>(".refresh-status")!;
+      each.line.textContent = each.state + " Elle s’ouvrira ici une fois archivée.";
+      return item;
+    });
+}
+
+function tellStarting(session: RelaySession, state: string): void {
+  const entry = starting.get(session);
+  if (!entry) return;
+  entry.state = state;
+  if (entry.line) entry.line.textContent = state + " Elle s’ouvrira ici une fois archivée.";
+}
+
+/** Archives read for searching, kept while they do not change. */
+const searchCache = new Map<string, StoredArchive>();
+
+async function findArchives(archives: ArchiveSummary[], terms: string[]): Promise<ArchiveMatch[]> {
+  const matches: ArchiveMatch[] = [];
+  for (const summary of archives) {
+    let archive = searchCache.get(summary.key);
+    if (archive?.updatedAt !== summary.updatedAt) {
+      archive = await readArchive(summary.key);
+      if (!archive) continue;
+      searchCache.set(summary.key, archive);
+    }
+    const match = searchArchive(archive, terms);
+    if (match) matches.push(match);
+  }
+  return matches.sort((a, b) => b.hits - a.hits);
+}
+
+const roles: Record<string, string> = { user: "Vous", assistant: "Réponse" };
+
+function excerptList(match: ArchiveMatch): HTMLElement[] {
+  return match.excerpts.map(excerpt => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    const role = document.createElement("span");
+    role.className = "role";
+    role.textContent = roles[excerpt.role] ?? "Message";
+    button.append(role);
+    let at = 0;
+    for (const [from, to] of excerpt.marks) {
+      if (from < at) continue;
+      const mark = document.createElement("mark");
+      mark.textContent = excerpt.text.slice(from, to);
+      button.append(excerpt.text.slice(at, from), mark);
+      at = to;
+    }
+    button.append(excerpt.text.slice(at));
+    button.addEventListener("click", () => openArchive(match.key, excerpt.messageId));
+    item.append(button);
+    return item;
+  });
+}
+
+/** Opens an archive in the reader; from a search, at the message found and with the words looked for. */
+function openArchive(key: string, messageId?: string): void {
+  const params = new URLSearchParams({ key });
+  if (messageId) {
+    params.set("q", search.value.trim());
+    params.set("m", messageId);
+  }
+  history.pushState(null, "", "?" + params.toString());
+  void route();
+}
+
+function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
+  const template = byId("row") as HTMLTemplateElement;
+  const item = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+  const find = <T extends Element>(selector: string) => item.querySelector(selector) as T;
+  find(".provider").innerHTML = providerIcon(summary.provider);
+  find(".provider").append(providers[summary.provider]);
+  const folder = folderOf(summary, folders);
+  showChip(find(".folder-chip"), shownFolder() === folder?.id ? undefined : folder);
+  if (folder) item.dataset.color = folder.color;
+  const move = find<HTMLButtonElement>(".move");
+  move.addEventListener("click", () => openMoveMenu(move, summary, () => void renderList()));
+  item.draggable = true;
+  item.addEventListener("dragstart", event => {
+    event.dataTransfer?.setData(DRAG_TYPE, summary.key);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+    item.classList.add("dragging");
+  });
+  item.addEventListener("dragend", () => item.classList.remove("dragging"));
+  find(".provider").setAttribute("data-provider", summary.provider);
+  find(".title").textContent = summary.title;
+  tagEditor(find(".tags"), summary, item);
+  const resources = [
+    plural(summary.messageCount, "message"),
+    summary.imageCount ? plural(summary.imageCount, "image") : "",
+    summary.fileCount ? plural(summary.fileCount, "fichier") : "",
+    formatBytes(summary.sizeBytes)
+  ].filter(Boolean);
+  find(".figures").textContent = resources.join(" · ");
+  find(".dates").textContent = "Mise à jour le " + formatDate(summary.updatedAt) +
+    (summary.createdAt !== summary.updatedAt ? " · créée le " + formatDate(summary.createdAt) : "");
+  find<HTMLAnchorElement>(".source").href = summary.url;
+  if (match) {
+    find(".figures").textContent = plural(match.hits, "passage") + " · " + find(".figures").textContent;
+    const excerpts = find<HTMLElement>(".excerpts");
+    excerpts.replaceChildren(...excerptList(match));
+    excerpts.hidden = match.excerpts.length === 0;
+  }
+  const open = () => openArchive(summary.key, match?.excerpts[0]?.messageId);
+  find(".title").addEventListener("click", open);
+  find(".rename").addEventListener("click", () => renameInPlace(find(".title"), find(".rename"), summary.key, summary.title, () => void renderList()));
+  find(".open").addEventListener("click", open);
+  wireExporter(find(".export"), summary.key);
+  find(".delete").addEventListener("click", () => void remove(summary));
+  item.dataset.key = summary.key;
+  find(".refresh").addEventListener("click", () => void runSession("update", [summary]));
+  showRefresh(item);
+  return item;
+}
+
+const pencil = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16z"/><path d="m14 6 4 4"/></svg>';
+
+/**
+ * Swaps `title` for a field holding `current`: Enter or leaving it saves, Escape cancels, and an
+ * empty field gives the archive back the site's own title. `saved` receives the new title.
+ */
+function renameInPlace(title: HTMLElement, button: HTMLElement, key: string, current: string, saved: (title: string) => void): void {
+  const field = title.ownerDocument.createElement("input");
+  field.className = "title-field";
+  field.value = current;
+  field.maxLength = 300;
+  field.placeholder = "Laisser vide pour le titre d’origine";
+  field.setAttribute("aria-label", "Titre de la conversation");
+  title.hidden = button.hidden = true;
+  title.after(field);
+  field.focus();
+  field.select();
+  let settled = false;
+  const finish = async (save: boolean) => {
+    if (settled) return;
+    settled = true;
+    const value = field.value;
+    field.remove();
+    title.hidden = button.hidden = false;
+    button.focus();
+    if (!save || value.trim() === current) return;
+    try {
+      const summary = await renameArchive(key, value);
+      if (!summary) throw new Error("Cette archive n’existe plus.");
+      confirmation(value.trim() ? "Archive renommée « " + summary.title + " »." : "Titre d’origine rétabli : « " + summary.title + " ».");
+      saved(summary.title);
+      void backgroundSync();
+    } catch (error) {
+      status.textContent = "Renommage impossible : " + (error instanceof Error ? error.message : String(error));
+    }
+  };
+  field.addEventListener("keydown", event => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    void finish(event.key === "Enter");
+  });
+  field.addEventListener("blur", () => void finish(true));
+}
+
+/* Folders: the sidebar, the editor, the « Ranger » menu, drag and drop. See folders.ts. */
+let folders: ArchiveFolder[] = [];
+const DRAG_TYPE = "application/x-archivist-key";
+
+/** The folder shown: a folder id, "none" for the archives in no folder, "" for all of them. */
+function shownFolder(): string {
+  const value = new URLSearchParams(location.search).get("folder") ?? "";
+  return value === "none" || folders.some(folder => folder.id === value) ? value : "";
+}
+
+function inScope(summary: ArchiveSummary): boolean {
+  const tag = shownTag();
+  if (tag && !hasTag(summary, tag)) return false;
+  const shown = shownFolder();
+  if (!shown) return true;
+  const folder = folderOf(summary, folders);
+  return shown === "none" ? !folder : folder?.id === shown;
+}
+
+function showFolder(scope: string): void {
+  showList(scope, shownTag());
+}
+
+/**
+ * Lists the archives of a folder scope (see shownFolder) carrying a tag ("" for any), as
+ * conversations or as brins (the view stays as it is unless given).
+ */
+function showList(scope: string, tag: string, replace = false, view = shownView(), label = view ? shownLabel() : ""): void {
+  const params = new URLSearchParams();
+  if (scope) params.set("folder", scope);
+  if (tag) params.set("tag", tag);
+  if (view) params.set("view", view);
+  if (view && label) params.set("label", label);
+  const address = params.size ? "?" + params.toString() : location.pathname;
+  if (replace) history.replaceState(null, "", address);
+  else history.pushState(null, "", address);
+  void route();
+}
+
+function showChip(chip: HTMLElement, folder: ArchiveFolder | undefined): void {
+  chip.hidden = !folder;
+  if (!folder) return;
+  chip.dataset.color = folder.color;
+  chip.querySelector(".name")!.textContent = folder.name;
+}
+
+function renderFolders(archives: ArchiveSummary[]): void {
+  const counts = new Map<string, number>();
+  let unfiled = 0;
+  for (const summary of archives) {
+    const folder = folderOf(summary, folders);
+    if (folder) counts.set(folder.id, (counts.get(folder.id) ?? 0) + 1);
+    else unfiled++;
+  }
+  const shown = shownFolder();
+  const entry = (scope: string, label: string, count: number, folder?: ArchiveFolder) => {
+    const item = document.createElement("li");
+    item.className = "folder-item" + (scope === "" ? " all" : scope === "none" ? " none" : "");
+    if (folder) item.dataset.color = folder.color;
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "folder-link";
+    link.dataset.folder = scope;
+    if (scope === shown) link.setAttribute("aria-current", "true");
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = label;
+    const number = document.createElement("span");
+    number.className = "count";
+    number.textContent = String(count);
+    link.append(dot, name, number);
+    link.addEventListener("click", () => showFolder(scope));
+    if (scope) dropTarget(link, scope === "none" ? undefined : scope);
+    item.append(link);
+    if (folder) {
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "folder-more";
+      edit.textContent = "⋯";
+      edit.title = "Renommer, changer la couleur ou supprimer";
+      edit.setAttribute("aria-label", "Modifier le dossier « " + folder.name + " »");
+      edit.addEventListener("click", () => openEditor(folder));
+      item.append(edit);
+    }
+    return item;
+  };
+  byId("folder-list").replaceChildren(
+    entry("", "Toutes les archives", archives.length),
+    entry("none", "Sans dossier", unfiled),
+    ...folders.map(folder => entry(folder.id, folder.name, counts.get(folder.id) ?? 0, folder))
+  );
+  const folder = folders.find(item => item.id === shown);
+  const head = byId("folder-head");
+  head.hidden = !shown;
+  head.dataset.color = folder?.color ?? "";
+  byId("folder-title").textContent = folder ? folder.name : "Sans dossier";
+  byId("folder-edit").hidden = byId("folder-export").hidden = !folder;
+}
+
+function dropTarget(element: HTMLElement, folderId: string | undefined): void {
+  element.addEventListener("dragover", event => {
+    if (!event.dataTransfer?.types.includes(DRAG_TYPE)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    element.classList.add("drop-target");
+  });
+  element.addEventListener("dragleave", () => element.classList.remove("drop-target"));
+  element.addEventListener("drop", event => {
+    element.classList.remove("drop-target");
+    const key = event.dataTransfer?.getData(DRAG_TYPE);
+    if (!key) return;
+    event.preventDefault();
+    void fileArchive(key, folderId).then(() => renderList());
+  });
+}
+
+/** Files an archive, says so, and sends the change on to the backup. */
+async function fileArchive(key: string, folderId: string | undefined): Promise<ArchiveSummary | undefined> {
+  try {
+    const summary = await moveArchive(key, folderId);
+    if (!summary) throw new Error("Cette archive n’existe plus.");
+    const folder = folderOf(summary, folders);
+    confirmation(folder ? "« " + summary.title + " » rangée dans « " + folder.name + " »." : "« " + summary.title + " » n’est plus dans un dossier.");
+    void backgroundSync();
+    return summary;
+  } catch (error) {
+    status.textContent = "Rangement impossible : " + (error instanceof Error ? error.message : String(error));
+    return undefined;
+  }
+}
+
+/* Tags: on each archive (row and reader), and listed in the sidebar to filter by. See tags.ts. */
+let allArchives: ArchiveSummary[] = [];
+
+/** The tag the list is filtered by, "" for none. */
+function shownTag(): string {
+  return cleanTag(new URLSearchParams(location.search).get("tag") ?? "");
+}
+
+function showTag(tag: string): void {
+  showList(shownFolder(), tag);
+}
+
+function knownTags(): string[] {
+  return tagCounts(allArchives).map(tag => tag.name);
+}
+
+/** The sidebar's tags with their counts, and the names offered while typing a tag. */
+function renderTags(): void {
+  const tags = tagCounts(allArchives);
+  const shown = shownTag();
+  byId("tag-section").hidden = tags.length === 0;
+  byId("tag-list").replaceChildren(...tags.map(({ name, count }) => {
+    const item = document.createElement("li");
+    item.className = "tag-item";
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "tag-link";
+    if (sameTag(name, shown)) link.setAttribute("aria-current", "true");
+    const label = document.createElement("span");
+    label.className = "name";
+    label.textContent = "#" + name;
+    const number = document.createElement("span");
+    number.className = "count";
+    number.textContent = String(count);
+    link.append(label, number);
+    link.addEventListener("click", () => showTag(sameTag(name, shown) ? "" : name));
+    const rename = document.createElement("button");
+    rename.type = "button";
+    rename.className = "tag-rename";
+    rename.innerHTML = pencil;
+    rename.title = "Renommer ce tag sur toutes les archives";
+    rename.setAttribute("aria-label", "Renommer le tag #" + name);
+    rename.addEventListener("click", () => renameTagInPlace(item, link, name));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "tag-delete";
+    remove.textContent = "×";
+    remove.title = "Retirer ce tag de toutes les archives";
+    remove.setAttribute("aria-label", "Supprimer le tag #" + name);
+    remove.addEventListener("click", () => void removeTag(name, count));
+    item.append(link, rename, remove);
+    return item;
+  }));
+  const options = tags.map(({ name }) => {
+    const option = document.createElement("option");
+    option.value = name;
+    return option;
+  });
+  byId("known-tags").replaceChildren(...options);
+  const filter = byId("tag-filter");
+  filter.hidden = !shown;
+  filter.querySelector(".tag-filter-name")!.textContent = "#" + shown;
+}
+
+function renameTagInPlace(item: HTMLElement, link: HTMLElement, name: string): void {
+  const field = document.createElement("input");
+  field.className = "tag-field";
+  field.value = name;
+  field.maxLength = 40;
+  field.setAttribute("aria-label", "Nouveau nom du tag #" + name);
+  item.classList.add("editing");
+  link.hidden = true;
+  link.after(field);
+  field.focus();
+  field.select();
+  let settled = false;
+  const finish = async (save: boolean) => {
+    if (settled) return;
+    settled = true;
+    const to = cleanTag(field.value);
+    field.remove();
+    item.classList.remove("editing");
+    link.hidden = false;
+    if (!save || to === name) return;
+    try {
+      const changed = await renameTag(name, to);
+      confirmation("Tag #" + name + " renommé #" + to + " sur " + plural(changed, "archive") + ".");
+      if (sameTag(shownTag(), name)) showList(shownFolder(), to, true);
+      else await renderList();
+      void backgroundSync();
+    } catch (error) {
+      status.textContent = "Renommage impossible : " + (error instanceof Error ? error.message : String(error));
+    }
+  };
+  field.addEventListener("keydown", event => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    void finish(event.key === "Enter");
+  });
+  field.addEventListener("blur", () => void finish(true));
+}
+
+async function removeTag(name: string, count: number): Promise<void> {
+  if (!await askUser({
+    title: "Retirer le tag #" + name + " ?",
+    text: ["Il est retiré de " + plural(count, "archive") + ". Les archives restent."],
+    ok: "Retirer le tag",
+    danger: true
+  })) return;
+  try {
+    const changed = await deleteTag(name);
+    confirmation("Tag #" + name + " retiré de " + plural(changed, "archive") + ".");
+    if (sameTag(shownTag(), name)) showList(shownFolder(), "", true);
+    else await renderList();
+    void backgroundSync();
+  } catch (error) {
+    status.textContent = "Suppression impossible : " + (error instanceof Error ? error.message : String(error));
+  }
+}
+
+/**
+ * The tags of an archive in `box`: each one filters the list, × takes it off, « + Tag » opens a
+ * field where Enter or a comma adds what was typed. `row`, when given, stops being draggable
+ * while the field is open, so text can be selected in it.
+ */
+function tagEditor(box: HTMLElement, archive: { key: string; tags?: string[] }, row?: HTMLElement): void {
+  let tags = archive.tags ?? [];
+  const save = async (next: string[]): Promise<boolean> => {
+    try {
+      const summary = await setTags(archive.key, next, knownTags());
+      if (!summary) throw new Error("Cette archive n’existe plus.");
+      tags = summary.tags ?? [];
+      allArchives = allArchives.map(item => item.key === summary.key ? summary : item);
+      renderTags();
+      void backgroundSync();
+      return true;
+    } catch (error) {
+      status.textContent = "Tags impossibles à enregistrer : " + (error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  };
+  const draw = (typing = false) => {
+    box.replaceChildren(...tags.map(tag => {
+      const pill = document.createElement("span");
+      pill.className = "tag";
+      const name = document.createElement("button");
+      name.type = "button";
+      name.className = "tag-name";
+      name.textContent = "#" + tag;
+      name.title = "Voir les archives avec ce tag";
+      name.addEventListener("click", () => showTag(tag));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "tag-remove";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", "Retirer le tag #" + tag);
+      remove.addEventListener("click", () => void save(tags.filter(each => each !== tag)).then(() => draw()));
+      pill.append(name, remove);
+      return pill;
+    }));
+    if (tags.length >= MAX_TAGS) return;
+    if (typing) return type();
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "tag-add";
+    add.textContent = "+ Tag";
+    add.title = "Ajouter un tag à cette archive";
+    add.addEventListener("click", () => type());
+    box.append(add);
+  };
+  const type = () => {
+    box.querySelector(".tag-add")?.remove();
+    const field = document.createElement("input");
+    field.className = "tag-input";
+    field.maxLength = 40;
+    field.placeholder = "nouveau tag";
+    field.setAttribute("list", "known-tags");
+    field.setAttribute("aria-label", "Ajouter un tag");
+    box.append(field);
+    if (row) row.draggable = false;
+    field.focus();
+    let busy = false;
+    const close = () => {
+      if (row) row.draggable = true;
+      draw();
+    };
+    const add = async (keepTyping: boolean) => {
+      const tag = cleanTag(field.value);
+      if (busy) return;
+      if (!tag || hasTag({ tags }, tag)) {
+        if (keepTyping) field.value = "";
+        else close();
+        return;
+      }
+      busy = true;
+      const saved = await save([...tags, tag]);
+      if (row) row.draggable = !keepTyping;
+      draw(keepTyping && saved);
+    };
+    field.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === ",") {
+        event.preventDefault();
+        void add(true);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        busy = true;
+        close();
+      } else if (event.key === "Backspace" && !field.value && tags.length) {
+        event.preventDefault();
+        busy = true;
+        void save(tags.slice(0, -1)).then(() => draw(true));
+      }
+    });
+    field.addEventListener("input", () => {
+      if (!field.value.includes(",")) return;
+      field.value = field.value.replace(/,/g, "");
+      void add(true);
+    });
+    field.addEventListener("blur", () => {
+      if (!busy) void add(false);
+    });
+  };
+  draw();
+}
+
+/* The « Ranger » menu: one for the page, opened under the button that asked for it. */
+const moveMenu = byId("move-menu");
+let closeMoveMenu: (() => void) | undefined;
+
+function openMoveMenu(button: HTMLButtonElement, archive: { key: string; folderId?: string }, moved: (summary: ArchiveSummary) => void): void {
+  const reopen = closeMoveMenu && moveMenu.dataset.key === archive.key;
+  closeMoveMenu?.();
+  if (reopen) return;
+  const current = folderOf(archive, folders)?.id;
+  const choose = async (folderId: string | undefined) => {
+    closeMoveMenu?.();
+    const summary = await fileArchive(archive.key, folderId);
+    if (summary) moved(summary);
+  };
+  const item = (label: string, checked: boolean, act: () => void, color?: FolderColor) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.setAttribute("role", checked === undefined ? "menuitem" : "menuitemradio");
+    option.setAttribute("aria-checked", String(checked));
+    if (color) option.dataset.color = color;
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.setAttribute("aria-hidden", "true");
+    option.append(dot, label);
+    option.addEventListener("click", act);
+    return option;
+  };
+  const create = document.createElement("button");
+  create.type = "button";
+  create.className = "create";
+  create.setAttribute("role", "menuitem");
+  create.textContent = "+ Nouveau dossier…";
+  create.addEventListener("click", () => {
+    closeMoveMenu?.();
+    openEditor(undefined, folder => choose(folder.id));
+  });
+  moveMenu.replaceChildren(
+    item("Sans dossier", !current, () => void choose(undefined)),
+    ...folders.map(folder => item(folder.name, folder.id === current, () => void choose(folder.id), folder.color)),
+    create
+  );
+  moveMenu.dataset.key = archive.key;
+  moveMenu.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+  const box = button.getBoundingClientRect();
+  const width = moveMenu.offsetWidth || 220;
+  moveMenu.style.top = Math.round(box.bottom + 4) + "px";
+  moveMenu.style.left = Math.round(Math.max(8, Math.min(box.left, innerWidth - width - 8))) + "px";
+  const options = Array.from(moveMenu.querySelectorAll<HTMLButtonElement>("button"));
+  (options.find(option => option.getAttribute("aria-checked") === "true") ?? options[0])?.focus();
+
+  const outside = (event: Event) => {
+    if (!moveMenu.contains(event.target as Node) && event.target !== button) closeMoveMenu?.();
+  };
+  const keys = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      closeMoveMenu?.();
+      button.focus();
+      return;
+    }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const at = options.indexOf(document.activeElement as HTMLButtonElement);
+    options[(at + step + options.length) % options.length]?.focus();
+  };
+  const away = () => closeMoveMenu?.();
+  document.addEventListener("pointerdown", outside, true);
+  moveMenu.addEventListener("keydown", keys);
+  addEventListener("scroll", away, { capture: true, once: true });
+  addEventListener("resize", away, { once: true });
+  closeMoveMenu = () => {
+    moveMenu.hidden = true;
+    delete moveMenu.dataset.key;
+    button.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outside, true);
+    moveMenu.removeEventListener("keydown", keys);
+    removeEventListener("scroll", away, { capture: true });
+    removeEventListener("resize", away);
+    closeMoveMenu = undefined;
+  };
+}
+
+/* The folder editor: a name and a color, for a new folder or one to change. */
+const editor = byId("folder-editor") as HTMLDialogElement;
+const nameField = byId("folder-name") as HTMLInputElement;
+let editing: ArchiveFolder | undefined;
+let created: ((folder: ArchiveFolder) => void) | undefined;
+
+byId("swatches").replaceChildren(...folderColors.map(color => {
+  const label = document.createElement("label");
+  label.className = "swatch";
+  label.dataset.color = color;
+  label.title = colorLabels[color];
+  const input = document.createElement("input");
+  input.type = "radio";
+  input.name = "folder-color";
+  input.value = color;
+  input.setAttribute("aria-label", colorLabels[color]);
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  dot.setAttribute("aria-hidden", "true");
+  label.append(input, dot);
+  return label;
+}));
+
+// The color's name beside the swatches: colors alone are not enough to tell them apart.
+const swatchName = document.createElement("span");
+swatchName.id = "swatch-name";
+editor.querySelector(".swatches legend")!.append(swatchName);
+const showSwatchName = () => { swatchName.textContent = "· " + colorLabels[chosenColor()]; };
+byId("swatches").addEventListener("change", showSwatchName);
+
+function chosenColor(): FolderColor {
+  return (editor.querySelector<HTMLInputElement>('input[name="folder-color"]:checked')?.value ?? folderColors[0]) as FolderColor;
+}
+
+function openEditor(folder?: ArchiveFolder, then?: (folder: ArchiveFolder) => void): void {
+  editing = folder;
+  created = then;
+  byId("folder-editor-title").textContent = folder ? "Modifier le dossier" : "Nouveau dossier";
+  byId("folder-save").textContent = folder ? "Enregistrer" : "Créer";
+  byId("folder-delete").hidden = !folder;
+  byId("folder-error").textContent = "";
+  nameField.value = folder?.name ?? "";
+  // A new folder takes the first color no folder has yet.
+  const used = new Set(folders.map(item => item.color));
+  const color = folder?.color ?? folderColors.find(item => !used.has(item)) ?? folderColors[0];
+  editor.querySelector<HTMLInputElement>(`input[value="${color}"]`)!.checked = true;
+  showSwatchName();
+  editor.showModal();
+  nameField.focus();
+  nameField.select();
+}
+
+byId("new-folder").addEventListener("click", () => openEditor());
+byId("folder-edit").addEventListener("click", () => {
+  const folder = folders.find(item => item.id === shownFolder());
+  if (folder) openEditor(folder);
+});
+byId("folder-cancel").addEventListener("click", () => editor.close());
+byId("folder-form").addEventListener("submit", event => {
+  event.preventDefault();
+  void (async () => {
+    try {
+      const folder = editing
+        ? await editFolder(editing.id, { name: nameField.value, color: chosenColor() })
+        : await createFolder(nameField.value, chosenColor());
+      editor.close();
+      folders = await listFolders();
+      confirmation(editing ? "Dossier « " + folder.name + " » modifié." : "Dossier « " + folder.name + " » créé.");
+      if (created) await created(folder);
+      void backgroundSync();
+      await renderList();
+    } catch (error) {
+      byId("folder-error").textContent = error instanceof Error ? error.message : String(error);
+    }
+  })();
+});
+byId("folder-delete").addEventListener("click", () => {
+  const folder = editing;
+  if (!folder) return;
+  void listArchives().then(async archives => {
+    const count = archives.filter(item => folderOf(item, folders)?.id === folder.id).length;
+    if (!await askUser({
+      title: "Supprimer le dossier « " + folder.name + " » ?",
+      text: [count ? (count > 1 ? "Ses " + count + " archives restent, dans" : "Son archive reste, dans") + " « Sans dossier »." : "Il est vide."],
+      ok: "Supprimer le dossier",
+      danger: true
+    })) return;
+    await deleteFolder(folder.id);
+    editor.close();
+    confirmation("Dossier « " + folder.name + " » supprimé.");
+    void backgroundSync();
+    if (shownFolder() === folder.id) showFolder("");
+    else await renderList();
+  });
+});
+
+byId("tag-clear").addEventListener("click", () => showTag(""));
+byId("folder-export").addEventListener("click", () => {
+  const folder = folders.find(item => item.id === shownFolder());
+  if (folder) void exportFolder(folder, byId("folder-export") as HTMLButtonElement);
+});
+
+/** Every archive of the folder in one ZIP, with folders.json: « Importer une archive » files them back. */
+async function exportFolder(folder: ArchiveFolder, button: HTMLButtonElement): Promise<void> {
+  const archives = (await listArchives()).filter(item => folderOf(item, folders)?.id === folder.id);
+  if (!archives.length) {
+    status.textContent = "Le dossier « " + folder.name + " » est vide.";
+    return;
+  }
+  const label = button.textContent;
+  button.disabled = true;
+  try {
+    const root = safeFilename(folder.name, "dossier");
+    const entries: ZipEntry[] = [];
+    const used = new Set<string>();
+    for (const [index, summary] of archives.entries()) {
+      button.textContent = "Préparation… " + (index + 1) + "/" + archives.length;
+      const { archive, files } = await load(summary.key);
+      const base = archiveBaseName(new Date(archive.updatedAt), archive.provider, archive.conversation.title);
+      let name = base;
+      for (let n = 2; used.has(name); n++) name = base + "-" + n;
+      used.add(name);
+      entries.push(...await zipEntries(archive, root + "/" + name, true, assets(archive, files)));
+    }
+    entries.push(textEntry(root + "/folders.json", serializeFolders([folder])));
+    save(root + ".zip", "application/zip", writeStoredZip(entries));
+    confirmation("Dossier « " + folder.name + " » exporté : " + plural(archives.length, "archive") + ".");
+  } catch (error) {
+    status.textContent = "Export impossible : " + (error instanceof Error ? error.message : String(error));
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+/* Checking and updating archives from here: see refresh.ts. */
+type Line = { text: string; failed?: boolean; running?: boolean; behind?: boolean };
+type Run = "check" | "update";
+let session: RefreshSession | undefined;
+/** Each archive's last check or update line; kept across renders of the list, which saves trigger. */
+const refreshLines = new Map<string, Line>();
+/** Archives the last check found behind their conversation. */
+const behind = new Set<string>();
+const runButtons: Record<Run | "behind", HTMLButtonElement> = {
+  check: byId("check-all") as HTMLButtonElement,
+  update: byId("refresh-all") as HTMLButtonElement,
+  behind: byId("refresh-behind") as HTMLButtonElement
+};
+const WINDOW_NOTE = "Chacune s’ouvre à son tour dans une fenêtre à part, qui se ferme à la fin. Laissez cette fenêtre ouverte, même derrière les autres : " +
+  "réduite, les sites ne chargent plus les messages.";
+
+function startOrStop(kind: Run, button: HTMLButtonElement, pick: (archives: ArchiveSummary[]) => ArchiveSummary[], ask: (count: number) => string): void {
+  if (session) {
+    session.stop();
+    button.disabled = true;
+    button.textContent = "Arrêt après cette conversation…";
+    return;
+  }
+  void listArchives().then(async archives => {
+    const chosen = pick(archives.filter(inScope));
+    if (!chosen.length || !await askUser({ title: ask(chosen.length), text: [WINDOW_NOTE], ok: kind === "check" ? "Vérifier" : "Mettre à jour" })) return;
+    if (!session) void runSession(kind, chosen, button);
+  });
+}
+
+runButtons.check.addEventListener("click", () => startOrStop("check", runButtons.check, archives => archives,
+  count => "Vérifier si " + (count > 1 ? count + " conversations ont" : "la conversation a") + " de nouveaux messages ? Rien n’est enregistré."));
+runButtons.update.addEventListener("click", () => startOrStop("update", runButtons.update, archives => archives,
+  count => "Mettre à jour " + plural(count, "conversation") + " ? Comptez quelques secondes par conversation."));
+runButtons.behind.addEventListener("click", () => startOrStop("update", runButtons.behind, archives => archives.filter(item => behind.has(item.key)),
+  count => "Mettre à jour " + plural(count, "conversation") + (count > 1 ? " qui ont" : " qui a") + " du nouveau ?"));
+
+function showRefresh(item: HTMLElement): void {
+  const line = refreshLines.get(item.dataset.key ?? "");
+  const text = item.querySelector<HTMLElement>(".refresh-status")!;
+  text.hidden = !line;
+  text.textContent = line?.text ?? "";
+  text.classList.toggle("failed", Boolean(line?.failed));
+  text.classList.toggle("running", Boolean(line?.running));
+  text.classList.toggle("behind", Boolean(line?.behind));
+  const button = item.querySelector<HTMLButtonElement>(".refresh")!;
+  button.disabled = Boolean(session);
+  button.classList.toggle("wanted", behind.has(item.dataset.key ?? ""));
+}
+
+function showRunButtons(): void {
+  const labels = { check: "Vérifier les nouveaux messages", update: "Tout mettre à jour", behind: "Mettre à jour celles qui ont du nouveau (" + behind.size + ")" };
+  for (const [name, button] of Object.entries(runButtons) as [keyof typeof runButtons, HTMLButtonElement][]) {
+    if (button.dataset.running) continue;
+    button.textContent = labels[name];
+    button.disabled = Boolean(session);
+  }
+  runButtons.behind.hidden = !behind.size;
+}
+
+async function runSession(kind: Run, archives: ArchiveSummary[], button?: HTMLButtonElement): Promise<void> {
+  if (session) return;
+  const current = session = new RefreshSession();
+  if (button) {
+    button.dataset.running = "true";
+    button.textContent = kind === "check" ? "Arrêter la vérification" : "Arrêter la mise à jour";
+  }
+  showRunButtons();
+  if (button) button.disabled = false;
+  list.querySelectorAll<HTMLElement>(".archive").forEach(showRefresh);
+  let done = 0;
+  let changed = 0;
+  let failed = 0;
+  try {
+    for (const [position, summary] of archives.entries()) {
+      const prefix = archives.length > 1 ? position + 1 + "/" + archives.length + " · " : "";
+      const show = (line: Line) => {
+        refreshLines.set(summary.key, line);
+        const item = list.querySelector<HTMLElement>(`.archive[data-key="${CSS.escape(summary.key)}"]`);
+        if (item) showRefresh(item);
+        status.textContent = prefix + "« " + summary.title + " » : " + line.text;
+      };
+      show({ text: "En attente…", running: true });
+      const progress = (text: string) => show({ text, running: true });
+      if (kind === "check") {
+        const outcome = await current.check(summary, progress);
+        if (outcome.status === "stopped") { refreshLines.delete(summary.key); break; }
+        done++;
+        if (outcome.status === "failed") failed++;
+        const isBehind = outcome.status === "checked" && outcome.unarchived > 0;
+        if (isBehind) { changed++; behind.add(summary.key); } else behind.delete(summary.key);
+        show({ text: checkText(outcome), failed: outcome.status === "failed", behind: isBehind });
+      } else {
+        const outcome = await current.refresh(summary, progress);
+        if (outcome.status === "stopped") { refreshLines.delete(summary.key); break; }
+        done++;
+        if (outcome.status === "failed") failed++;
+        else {
+          behind.delete(summary.key);
+          if (outcome.update.added + outcome.update.edited + outcome.update.superseded + (outcome.update.refreshed ?? 0)) changed++;
+        }
+        show({ text: refreshText(outcome), failed: outcome.status === "failed" });
+      }
+    }
+  } finally {
+    await current.close();
+    session = undefined;
+    if (button) delete button.dataset.running;
+    showRunButtons();
+    if (button) {
+      status.textContent = (kind === "check" ? "Vérification terminée : " : "Mise à jour terminée : ") +
+        plural(done, "conversation") + " sur " + archives.length +
+        (changed ? ", " + changed + (kind === "check" ? " à mettre à jour" : " avec du nouveau") : kind === "check" && done ? ", aucune n’a de nouveau message" : "") +
+        (failed ? ", " + plural(failed, "échec") : "") + ".";
+    }
+    await renderList();
+  }
+}
+
+async function remove(summary: ArchiveSummary): Promise<void> {
+  if (!await askUser({
+    title: "Supprimer définitivement l’archive « " + summary.title + " » ?",
+    text: [formatBytes(summary.sizeBytes) + ". Sa copie de sauvegarde sera retirée aussi. La conversation d’origine n’est pas touchée."],
+    ok: "Supprimer",
+    danger: true
+  })) return;
+  try {
+    await removeArchive(summary.key);
+    await backgroundSync();
+    confirmation("Archive « " + summary.title + " » supprimée.");
+  } catch (error) {
+    status.textContent = "Suppression impossible : " + (error instanceof Error ? error.message : String(error));
+  }
+  await renderList();
+}
+
+async function load(key: string): Promise<{ archive: StoredArchive; files: Map<string, StoredFile> }> {
+  const [archive, files] = await Promise.all([readArchive(key), readFiles(key)]);
+  if (!archive) throw new Error("Cette archive n’existe plus.");
+  return { archive, files };
+}
+
+/** The archive's stored files, each under the path its attachment records. */
+function assets(archive: StoredArchive, files: Map<string, StoredFile>): Asset[] {
+  return archive.attachments.flatMap(item => {
+    const file = files.get(item.id);
+    return file && item.localPath ? [{ path: item.localPath, data: new Uint8Array(file.bytes) }] : [];
+  });
+}
+
+/** A copy whose attachments point at `url(file)` instead of their path inside the ZIP. */
+function relinked(archive: StoredArchive, files: Map<string, StoredFile>, url: (file: StoredFile) => string): StoredArchive {
+  const copy = structuredClone(archive);
+  for (const item of copy.attachments) {
+    const file = files.get(item.id);
+    if (file && item.localPath) item.localPath = url(file);
+  }
+  return copy;
+}
+
+/** The format list and its button: « Copier » when the format goes to the clipboard. */
+function wireExporter(exporter: HTMLElement, key: string): void {
+  const select = exporter.querySelector("select")!;
+  const button = exporter.querySelector("button")!;
+  select.addEventListener("change", () => {
+    button.textContent = select.value === "ai-copy" ? "Copier" : "Exporter";
+  });
+  button.addEventListener("click", () => void runExport(key, select.value as Format, button));
+}
+
+const tokenCount = (text: string) => "≈ " + estimateTokens(text).toLocaleString("fr-FR") + " tokens";
+
+async function runExport(key: string, format: Format, button: HTMLButtonElement): Promise<void> {
+  button.disabled = true;
+  const label = button.textContent;
+  button.textContent = "Préparation…";
+  try {
+    const { archive, files } = await load(key);
+    const base = archiveBaseName(new Date(archive.updatedAt), archive.provider, archive.conversation.title);
+    if (format === "zip") {
+      // Its folder goes with it, so that importing it elsewhere files it in the same one.
+      const folder = folderOf(archive, await listFolders());
+      const extra = folder ? [textEntry(base + "/folders.json", serializeFolders([folder]))] : [];
+      save(base + ".zip", "application/zip", await exportZip(archive, base, true, assets(archive, files), false, extra));
+    }
+    if (format === "markdown") save(base + ".md", "text/markdown", exportMarkdown(archive));
+    if (format === "ai") {
+      const text = exportForAi(archive);
+      save(base + ".ia.md", "text/markdown", text);
+      confirmation("Format IA enregistré · " + tokenCount(text) + ".");
+    }
+    if (format === "ai-copy") {
+      const text = exportForAi(archive);
+      await navigator.clipboard.writeText(text);
+      confirmation("Conversation copiée au format IA · " + tokenCount(text) + ". Collez-la dans une conversation avec une IA.");
+    }
+    if (format === "json") save(base + ".json", "application/json", exportJson(archive));
+    if (format === "html") {
+      // One self-contained file: images travel inside it as data URLs.
+      const page = offlineHtml(relinked(archive, files, file => "data:" + file.mime + ";base64," + bytesToBase64(new Uint8Array(file.bytes))));
+      save(base + ".html", "text/html", page);
+    }
+  } catch (error) {
+    status.textContent = "Export impossible : " + (error instanceof Error ? error.message : String(error));
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+/* « Répondre »: messages sent into the real conversation, from the reader. See relay.ts. */
+
+/** Where a new conversation goes once archived: the folder and tag shown when it was started. */
+let composePlace = { folder: "", tag: "" };
+
+/** The reader's shadow root: the archive's page, the « Répondre » field at the end of its column. */
+function readerRoot(): ShadowRoot {
+  const content = byId("reader-content");
+  return content.shadowRoot ?? content.attachShadow({ mode: "open" });
+}
+
+/**
+ * The reader without an archive: a new conversation. The site to ask, the question in the
+ * middle of the page, the model, and where to file it; the first message makes it a thread.
+ */
+async function openComposer(provider: ArchiveSummary["provider"], folder: string, tag: string): Promise<void> {
+  const draft = relayText.value;
+  // Read first, then switch in one go: closing the reader shows the list, which must not flash by.
+  [folders, allArchives] = await Promise.all([listFolders().catch(() => folders), listArchives().catch(() => allArchives)]);
+  closeReader();
+  byId("list-view").hidden = true;
+  reader.hidden = false;
+  document.title = "Nouvelle conversation · Mes archives";
+  byId("reader-title").textContent = "Nouvelle conversation";
+  reader.querySelector(".reader-actions")!.replaceChildren();
+  const name = providers[provider] ?? provider;
+  const style = document.createElement("style");
+  style.textContent = readerStyles;
+  const main = document.createElement("main");
+  main.className = "composing";
+  main.innerHTML = '<div class="thread"><div class="heading"><div class="sites compose-only" role="group" aria-label="Site"></div><h1></h1><p class="compose-only"></p></div></div>';
+  const thread = main.querySelector(".thread")!;
+  const sites = main.querySelector(".sites")!;
+  for (const each of [...relayProviders].sort((x, y) => providers[x].localeCompare(providers[y]))) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.provider = each;
+    button.setAttribute("aria-pressed", String(each === provider));
+    button.innerHTML = providerIcon(each);
+    button.append(providers[each]);
+    button.addEventListener("click", () => {
+      if (each === provider || relay?.sending) return;
+      const chosen = { folder: composeControls?.folder.value ?? folder, tag: cleanTag(composeControls?.tag.value ?? tag) };
+      const params = new URLSearchParams({ new: each });
+      if (chosen.folder) params.set("folder", chosen.folder);
+      if (chosen.tag) params.set("tag", chosen.tag);
+      history.replaceState(null, "", "?" + params.toString());
+      void openComposer(each, chosen.folder, chosen.tag);
+    });
+    sites.append(button);
+  }
+  main.querySelector("h1")!.textContent = "Que voulez-vous demander à " + name + " ?";
+  const root = readerRoot();
+  endBrins();
+  root.replaceChildren(style, main);
+  if (relay && (relay.archive.key || relay.archive.provider !== provider)) endRelay();
+  const intro = main.querySelector(".heading p")!;
+  if (!relayProviders.has(provider)) {
+    intro.textContent = "Ce site ne permet pas encore d’ouvrir une conversation d’ici.";
+    return;
+  }
+  intro.textContent = "La conversation s’ouvre sur " + new URL(newConversationUrls[provider]!).host +
+    " dans une fenêtre en arrière-plan, et s’archive à chaque réponse.";
+  localStorage.setItem(LAST_SITE, provider);
+  relay ??= RelaySession.fresh(provider);
+  mountRelay(root, "Écrire à " + name + "…", "", "Écrire à " + name, true);
+  thread.append(composePlaceRow(folder, tag));
+  relayText.value = draft;
+  relayText.focus();
+  // A gathered text (a folio, …) waits under its first line: the question goes there.
+  if (composeCaret !== undefined && draft) relayText.setSelectionRange(composeCaret, composeCaret);
+  composeCaret = undefined;
+}
+
+/** Where the caret goes in the draft of the next first question's page, when one was given. */
+let composeCaret: number | undefined;
+
+/** Where the new conversation will be filed: a folder and a tag, as the list showed them. */
+function composePlaceRow(folder: string, tag: string): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "compose-place compose-only";
+  const folderLabel = document.createElement("label");
+  folderLabel.textContent = "Ranger dans";
+  const select = document.createElement("select");
+  select.append(new Option("Sans dossier", ""), ...folders.map(item => new Option(item.name, item.id)));
+  select.value = folders.some(item => item.id === folder) ? folder : "";
+  folderLabel.append(select);
+  const tagLabel = document.createElement("label");
+  tagLabel.textContent = "Tag";
+  const input = document.createElement("input");
+  input.value = cleanTag(tag);
+  input.placeholder = "aucun";
+  input.maxLength = 40;
+  input.setAttribute("list", "compose-tags");
+  const known = document.createElement("datalist");
+  known.id = "compose-tags";
+  known.append(...knownTags().map(name => new Option(name)));
+  tagLabel.append(input, known);
+  row.append(folderLabel, tagLabel);
+  composeControls = { folder: select, tag: input };
+  return row;
+}
+
+/** The first message sent: the choices are kept, and the page becomes a thread. */
+function startThread(question: string): { folder: string; tag: string } {
+  const place = composePlace = { folder: composeControls?.folder.value ?? "", tag: cleanTag(composeControls?.tag.value ?? "") };
+  composeControls = undefined;
+  const main = readerRoot().querySelector("main.composing");
+  if (!main) return place;
+  main.classList.remove("composing");
+  const title = question.split("\n").find(line => line.trim())?.trim() ?? question;
+  main.querySelector(".heading h1")!.textContent = title.length > 90 ? title.slice(0, 89) + "…" : title;
+  return place;
+}
+
+/** Files a conversation just started from here where its list was. */
+async function placeNew(key: string, { folder, tag }: { folder: string; tag: string }): Promise<void> {
+  composePlace = { folder: "", tag: "" };
+  try {
+    if (folder) await moveArchive(key, folder);
+    if (tag) await setTags(key, [tag], knownTags());
+  } catch (error) {
+    status.textContent = "Rangement impossible : " + (error instanceof Error ? error.message : String(error));
+  }
+}
+
+function setUpRelay(archive: StoredArchive): void {
+  if (relay && relay.archive.key !== archive.key) endRelay();
+  if (!relayProviders.has(archive.provider)) {
+    relayForm.hidden = true;
+    return;
+  }
+  relay ??= new RelaySession({ key: archive.key, url: archive.conversation.url, provider: archive.provider });
+  relayFolder = archive.folderId ?? "";
+  const name = providers[archive.provider];
+  mountRelay(readerRoot(), "Répondre à " + name + "…", "Envoyé dans la vraie conversation, ouverte dans une fenêtre en arrière-plan.", "Répondre à " + name);
+}
+
+/** Puts the field at the end of the conversation's column, with its styles (the page's do not reach in). */
+function mountRelay(root: ShadowRoot, placeholder: string, hint: string, label: string, open?: boolean): void {
+  const thread = root.querySelector(".thread");
+  if (!thread) return;
+  if (!root.querySelector("style.relay")) {
+    const style = document.createElement("style");
+    style.className = "relay";
+    style.textContent = relayStyles;
+    root.append(style);
+  }
+  thread.append(relayForm);
+  relayForm.hidden = false;
+  relayText.placeholder = placeholder;
+  relayForm.dataset.label = label;
+  relayForm.dataset.hint = hint;
+  showModelLabel();
+  closeModels();
+  brinPicker.close();
+  void brinPicker.refresh();
+  // Unfolded if asked, or as left in this conversation, or else as the person last chose.
+  expandRelay(open ?? relayExpanded ?? relayOpenByDefault(), { remember: false });
+  if (!relay?.sending) showRelayState(hint);
+  else showRelayLabel();
+}
+
+
+function relayOpenByDefault(): boolean {
+  try {
+    return localStorage.getItem(RELAY_OPEN) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function expandRelay(open: boolean, { remember = true, focus = false } = {}): void {
+  relayForm.classList.toggle("collapsed", !open);
+  relayForm.querySelector("#relay-open")!.setAttribute("aria-expanded", String(open));
+  if (remember) {
+    relayExpanded = open;
+    try { localStorage.setItem(RELAY_OPEN, String(open)); } catch {}
+  }
+  showRelayLabel();
+  if (focus) (open ? relayText : relayForm.querySelector<HTMLElement>("#relay-open")!).focus();
+}
+
+/** The folded button's text: how a reply is going, or what it does. */
+function showRelayLabel(): void {
+  const busy = relayForm.classList.contains("busy");
+  relayForm.querySelector(".relay-open-label")!.textContent = busy ? relayStatus.textContent : relayForm.dataset.label ?? "Répondre";
+}
+
+/**
+ * Replies still under way when their reader was left: followed to their end all the same, saved,
+ * and their window closed then. Only closing the archives page itself stops them (it warns first).
+ */
+const leftReplies = new Set<RelaySession>();
+
+function endRelay(): void {
+  if (relay?.sending) leftReplies.add(relay);
+  else void relay?.end();
+  relay = undefined;
+  relayExpanded = undefined;
+  modelCache = undefined;
+  relayFolder = "";
+  brinPicker.close();
+  relayForm.hidden = true;
+}
+
+function showRelayState(text: string, { busy = false, failed = false } = {}): void {
+  relayStatus.textContent = text;
+  relayStatus.classList.toggle("failed", failed);
+  relayForm.classList.toggle("busy", busy);
+  relayForm.querySelector<HTMLButtonElement>("#relay-send")!.disabled = busy;
+  relayForm.querySelector<HTMLButtonElement>("#relay-model")!.disabled = busy;
+  relayForm.querySelector<HTMLElement>("#relay-stop")!.hidden = !busy;
+  relayForm.querySelector<HTMLElement>("#relay-show")!.hidden = !failed;
+  relayForm.querySelector<HTMLElement>("#relay-diagnose")!.hidden = !failed;
+  showRelayLabel();
+}
+
+/**
+ * The turn under way, written into the thread like the archived ones: the question as typed,
+ * then the reply as the site writes it. The archive replaces both once saved.
+ */
+function liveTurn(root: ShadowRoot, question: string, name: string) {
+  const thread = root.querySelector(".thread")!;
+  const archived = thread.querySelectorAll("article.message");
+  const article = (role: string, label: string, number: number) => {
+    const element = document.createElement("article");
+    element.className = "message live " + role;
+    const header = document.createElement("header");
+    const who = document.createElement("strong");
+    who.textContent = label;
+    const index = document.createElement("span");
+    index.textContent = "№ " + number;
+    const state = document.createElement("span");
+    state.className = "live-state";
+    header.append(who, index, state);
+    const section = document.createElement("section");
+    element.append(header, section);
+    return { element, section, state };
+  };
+  const asked = article("user", "Vous", archived.length + 1);
+  asked.section.textContent = question;
+  const answer = article("assistant", name, archived.length + 2);
+  (archived[archived.length - 1] ?? thread.querySelector(".heading")!).after(asked.element, answer.element);
+  return {
+    asked,
+    answer,
+    state(text: string, failed = false) {
+      answer.state.textContent = text;
+      answer.element.classList.toggle("failed", failed);
+    },
+    write(html: string, markdown: string) {
+      if (html) answer.section.innerHTML = html;
+      else answer.section.textContent = markdown;
+    },
+    remove() {
+      asked.element.remove();
+      answer.element.remove();
+    }
+  };
+}
+
+/** The window shows the end of the page: a reply growing there stays in view. */
+function atBottom(): boolean {
+  return innerHeight + scrollY >= document.documentElement.scrollHeight - 160;
+}
+
+async function sendRelay(): Promise<void> {
+  const session = relay;
+  const text = relayText.value.trim();
+  if (!session || !text || session.sending) return;
+  relayExpanded ??= true; // Talking: it stays open for this conversation, whatever the default.
+  const name = providers[session.archive.provider];
+  const started = !session.archive.key;
+  const place = started ? startThread(text) : undefined;
+  if (place) {
+    const title = text.split("\n").find(line => line.trim())?.trim() ?? text;
+    starting.set(session, { provider: session.archive.provider, title: title.length > 90 ? title.slice(0, 89) + "…" : title, place, state: "Ouverture de la conversation…" });
+  }
+  closeModels();
+  const turn = liveTurn(readerRoot(), text, name);
+  turn.answer.element.scrollIntoView?.({ block: "end" });
+  relayText.value = "";
+  const steps: Record<Exclude<RelayProgress["phase"], "writing">, string> = {
+    opening: "Ouverture de la conversation…",
+    sending: "Envoi…",
+    waiting: name + " réfléchit…",
+    saving: "Enregistrement dans l’archive…"
+  };
+  showRelayState(steps.opening, { busy: true });
+  let written = false;
+  const outcome = await session.reply(text, step => {
+    tellStarting(session, step.phase === "writing" ? name + " écrit…" : steps[step.phase]);
+    if (relay !== session) return;
+    if (step.phase === "writing") {
+      const follow = atBottom();
+      written = true;
+      turn.write(step.html, step.markdown);
+      turn.state("écrit…");
+      showRelayState(name + " écrit…", { busy: true });
+      if (follow) turn.answer.element.scrollIntoView?.({ block: "end" });
+      return;
+    }
+    if (step.phase === "waiting") turn.state("réfléchit…");
+    if (step.phase === "saving") turn.state("");
+    showRelayState(steps[step.phase], { busy: true });
+  });
+  starting.delete(session);
+  if (relay !== session) return finishLeft(session, outcome, place); // Reader left meanwhile.
+  if (outcome.status === "done") {
+    if (outcome.update.status !== "updated") {
+      turn.state("pas encore archivée", true);
+      showRelayState("Réponse reçue, mais l’archive n’a pas été mise à jour : " + refreshText(outcome.update), { failed: true });
+      return;
+    }
+    const key = outcome.update.update.summary.key;
+    if (place) {
+      await placeNew(key, place);
+      void backgroundSync();
+      history.replaceState(null, "", location.pathname + "?key=" + encodeURIComponent(key));
+    }
+    // The saved archive takes the place of the turn under way, where the page stands.
+    await openReader(key, "", "", { keepPlace: !started });
+    showRelayState(started ? "Conversation archivée. Continuez-la ici." : "Réponse ajoutée à l’archive.");
+    relayText.focus();
+    return;
+  }
+  if (!written) {
+    // Nothing came back: the message is put back to be sent again.
+    turn.remove();
+    relayText.value ||= text;
+  } else turn.state(outcome.status === "stopped" ? "suivi arrêté" : "interrompue", outcome.status === "failed");
+  if (outcome.status === "stopped") {
+    showRelayState("Suivi arrêté. La réponse continue sur le site ; « Mettre à jour » la récupérera.");
+    return;
+  }
+  showRelayState("Échec : " + outcome.reason + ".", { failed: true });
+}
+
+/** A reply whose reader was left: saved as if it were still open, then said in the list's status line. */
+async function finishLeft(session: RelaySession, outcome: RelayOutcome, place: { folder: string; tag: string } | undefined): Promise<void> {
+  leftReplies.delete(session);
+  const name = providers[session.archive.provider];
+  try {
+    if (outcome.status === "done" && outcome.update.status === "updated") {
+      const { key, title } = outcome.update.update.summary;
+      if (place) await placeNew(key, place);
+      void backgroundSync();
+      status.textContent = "Réponse de " + name + " archivée : « " + title + " ».";
+      return;
+    }
+    if (outcome.status === "stopped") return;
+    const reason = outcome.status === "failed" ? outcome.reason : refreshText(outcome.update);
+    status.textContent = "La réponse de " + name + " n’a pas pu être archivée : " + reason + ". Elle reste sur le site" +
+      (session.archive.key ? " ; « Mettre à jour » la récupérera." : ".");
+  } finally {
+    // Another reader of this conversation may have taken it up meanwhile: its own window is not this one.
+    void session.end();
+    // The archive in its place, or its line under way gone.
+    if (!byId("list-view").hidden) await renderList();
+  }
+}
+
+addEventListener("beforeunload", event => {
+  if (!relay?.sending && !leftReplies.size) return;
+  // Leaving the archives page stops the replies still followed: the browser asks first.
+  event.preventDefault();
+  event.returnValue = "";
+});
+
+/* The model: the site's own list, read from its menu, and chosen there. */
+/** The chip: the model, and its power when the site has one (« Opus 5.5 · High »). */
+function showModelLabel(): void {
+  const choices = modelCache?.session === relay ? modelCache : undefined;
+  const label = [choices?.current, choices?.power?.current].filter(Boolean).join(" · ");
+  relayForm.querySelector(".relay-model-label")!.textContent = label || "Modèle du site";
+}
+
+function modelMenu(): HTMLElement {
+  return relayForm.querySelector<HTMLElement>("#relay-models")!;
+}
+
+function closeModels(): void {
+  modelMenu().hidden = true;
+  relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "false");
+}
+
+function modelNote(text: string, className = "note"): HTMLElement {
+  const note = document.createElement("span");
+  note.className = className;
+  note.textContent = text;
+  return note;
+}
+
+function choiceButton(model: RelayModel, checked: boolean, choose: () => void, kind = "model"): HTMLElement {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.dataset.kind = kind;
+  item.setAttribute("role", "menuitemradio");
+  item.setAttribute("aria-checked", String(checked));
+  item.append(modelNote(model.label, "model-name"));
+  if (model.detail) item.append(modelNote(model.detail, "model-detail"));
+  item.addEventListener("click", choose);
+  return item;
+}
+
+async function openModels(): Promise<void> {
+  const session = relay;
+  const menu = modelMenu();
+  if (!session || !menu.hidden) return closeModels();
+  menu.hidden = false;
+  relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "true");
+  if (modelCache?.session !== session) {
+    menu.replaceChildren(modelNote("Lecture des modèles sur le site…"));
+    showRelayState("Lecture des modèles…", { busy: true });
+    try {
+      const choices = await session.models(step => {
+        if (step.phase === "opening") showRelayState("Ouverture de la conversation…", { busy: true });
+      });
+      modelCache = { session, ...choices };
+      showModelLabel();
+      showRelayState(relayForm.dataset.hint ?? "");
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      menu.replaceChildren(modelNote("Modèles illisibles : " + reason + "."), diagnoseEntry());
+      showRelayState("Modèles illisibles : " + reason.replace(/\.$/, "") + ".", { failed: true });
+      return;
+    }
+  }
+  if (relay !== session || menu.hidden) return;
+  const { models, current, power } = modelCache!;
+  const seen = modelCache!.seen?.length ? [modelNote("Aucun modèle dans les menus du site. Boutons essayés :\n" + modelCache!.seen.join("\n"), "note seen")] : [];
+  if (!models.length && !power) {
+    menu.replaceChildren(modelNote("Aucun modèle trouvé dans le menu du site."), ...seen, diagnoseEntry());
+    return;
+  }
+  menu.replaceChildren(
+    ...(power && models.length ? [modelNote("Modèle", "group-title")] : []),
+    ...models.map(model => choiceButton(model, model.label === current, () => void chooseModel(session, model.label))),
+    ...seen,
+    diagnoseEntry(),
+    // Last, held at the bottom by the chip while a long list of models scrolls above it.
+    ...(power ? [powerSlider(session, power)] : [])
+  );
+  menu.querySelector<HTMLElement>('[aria-checked="true"], input, button')?.focus();
+}
+
+/**
+ * How hard the model thinks, as a slider: the level's name above, every level named under its
+ * notch (each one a button), its description below. Set on the site once let go, the menu
+ * staying open meanwhile.
+ */
+function powerSlider(session: RelaySession, power: NonNullable<RelayChoices["power"]>): HTMLElement {
+  const { levels } = power;
+  const box = document.createElement("div");
+  box.className = "power";
+  box.style.setProperty("--steps", String(levels.length));
+  const head = document.createElement("div");
+  head.className = "power-head";
+  const name = modelNote("", "power-name");
+  head.append(modelNote("Puissance", "power-title"), name);
+  const range = document.createElement("input");
+  range.type = "range";
+  range.min = "0";
+  range.max = String(Math.max(0, levels.length - 1));
+  range.step = "1";
+  range.setAttribute("aria-label", "Puissance");
+  const notches = document.createElement("div");
+  notches.className = "power-levels";
+  const detail = modelNote("", "power-detail");
+  const show = (index: number): void => {
+    const level = levels[index];
+    if (!level) return;
+    range.value = String(index);
+    range.setAttribute("aria-valuetext", level.label);
+    range.style.setProperty("--fill", (levels.length > 1 ? (index / (levels.length - 1)) * 100 : 100) + "%");
+    name.textContent = level.label;
+    detail.textContent = level.detail ?? "";
+    notches.querySelectorAll("button").forEach((notch, at) => {
+      notch.classList.toggle("reached", at <= index);
+      notch.setAttribute("aria-pressed", String(at === index));
+    });
+  };
+  const current = (): number => Math.max(0, levels.findIndex(level => level.label === modelCache?.power?.current));
+  const commit = async (index: number): Promise<void> => {
+    const level = levels[index];
+    if (!level || level.label === modelCache?.power?.current) return;
+    box.classList.add("busy");
+    range.disabled = true;
+    await choosePower(session, level.label, index, { keepOpen: true });
+    range.disabled = false;
+    box.classList.remove("busy");
+    show(current());
+  };
+  notches.append(...levels.map((level, index) => {
+    const notch = document.createElement("button");
+    notch.type = "button";
+    notch.dataset.kind = "power";
+    notch.tabIndex = -1; // the slider takes the keyboard
+    notch.append(modelNote(level.label, "model-name"));
+    if (level.detail) notch.title = level.detail;
+    notch.addEventListener("click", () => { show(index); void commit(index); });
+    return notch;
+  }));
+  range.addEventListener("input", () => show(Number(range.value)));
+  range.addEventListener("change", () => void commit(Number(range.value)));
+  box.append(head, range, notches, detail);
+  show(current());
+  return box;
+}
+
+/** The model menu's last entry: what to do when the site no longer shows what it used to. */
+function diagnoseEntry(): HTMLElement {
+  const entry = document.createElement("button");
+  entry.type = "button";
+  entry.dataset.kind = "diagnose";
+  entry.className = "diagnose";
+  entry.textContent = "Diagnostiquer le site…";
+  entry.title = relayForm.querySelector<HTMLElement>("#relay-diagnose")!.title;
+  entry.addEventListener("click", () => void diagnoseSite());
+  return entry;
+}
+
+/** Notes what the extension finds on the site's page, into a file in the downloads (and the clipboard). */
+async function diagnoseSite(): Promise<void> {
+  const session = relay;
+  if (!session) return;
+  closeModels();
+  showRelayState("Diagnostic du site…", { busy: true });
+  try {
+    const report = await session.diagnose(step => {
+      if (step.phase === "opening") showRelayState("Ouverture de la conversation pour le diagnostic…", { busy: true });
+    });
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    save("diagnostic-" + session.archive.provider + "-" + stamp + ".txt", "text/plain;charset=utf-8", report);
+    const copied = await navigator.clipboard?.writeText(report).then(() => true, () => false) ?? false;
+    if (relay === session) showRelayState("Diagnostic enregistré dans vos téléchargements" + (copied ? ", et copié" : "") + ".");
+  } catch (error) {
+    if (relay === session) {
+      showRelayState("Diagnostic impossible : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
+    }
+  }
+}
+
+async function chooseModel(session: RelaySession, label: string): Promise<void> {
+  closeModels();
+  if (modelCache?.session === session && modelCache.current === label) return;
+  showRelayState("Changement de modèle sur le site…", { busy: true });
+  try {
+    const current = await session.chooseModel(label) ?? label;
+    if (modelCache?.session === session) modelCache.current = current;
+    if (relay !== session) return;
+    showModelLabel();
+    showRelayState("Modèle : " + current + ".");
+  } catch (error) {
+    if (relay === session) showRelayState("Échec : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
+  }
+  relayText.focus();
+}
+
+async function choosePower(session: RelaySession, label: string, index: number, { keepOpen = false } = {}): Promise<void> {
+  if (!keepOpen) closeModels();
+  if (modelCache?.session === session && modelCache.power?.current === label) return;
+  showRelayState("Changement de puissance sur le site…", { busy: true });
+  try {
+    const current = await session.choosePower(label, index) ?? label;
+    if (modelCache?.session === session && modelCache.power) modelCache.power.current = current;
+    if (relay !== session) return;
+    showModelLabel();
+    showRelayState("Puissance : " + current + ".");
+  } catch (error) {
+    if (relay === session) showRelayState("Échec : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
+  }
+  if (!keepOpen) relayText.focus();
+}
+
+byId("relay-model").addEventListener("click", () => void openModels());
+byId("relay-models").addEventListener("keydown", event => {
+  // The entries and the slider, in order; the slider's own arrows (left, right) move it.
+  const items = [...modelMenu().querySelectorAll<HTMLElement>("button:not([data-kind='power']), input")];
+  const at = items.indexOf(readerRoot().activeElement as HTMLElement);
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeModels();
+    relayForm.querySelector<HTMLElement>("#relay-model")!.focus();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+  }
+});
+document.addEventListener("click", event => {
+  if (!modelMenu().hidden && !event.composedPath().includes(relayForm.querySelector(".relay-model-wrap")!)) closeModels();
+});
+
+relayForm.addEventListener("submit", event => {
+  event.preventDefault();
+  void sendRelay();
+});
+relayText.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !relayText.value) {
+    event.preventDefault();
+    expandRelay(false, { focus: true });
+    return;
+  }
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  void sendRelay();
+});
+/* « + Nouvelle conversation »: straight to the page for the first question, on the site used last. */
+const LAST_SITE = "archivist.relay.site";
+byId("new-conversation").addEventListener("click", () => startConversation());
+
+/**
+ * Opens the page for a first question, its field holding `draft` when given (a folio, …) under
+ * a first line for the question, the caret at its end: that line also names the conversation
+ * until archived. The site used last, the folder and tag shown, unless `place` says otherwise.
+ */
+function startConversation(draft?: string, lead = "", place: { provider?: ArchiveSummary["provider"]; folder?: string } = {}): void {
+  if (draft !== undefined) {
+    relayText.value = lead + "\n\n" + draft;
+    composeCaret = lead.length;
+  }
+  const sorted = [...relayProviders].sort((a, b) => providers[a].localeCompare(providers[b]));
+  const last = localStorage.getItem(LAST_SITE) as ArchiveSummary["provider"] | null;
+  const provider = place.provider && relayProviders.has(place.provider) ? place.provider : last && relayProviders.has(last) ? last : sorted[0]!;
+  const params = new URLSearchParams({ new: provider });
+  const folder = place.folder ?? (shownFolder() !== "none" ? shownFolder() : "");
+  if (folder) params.set("folder", folder);
+  if (shownTag() && !("folder" in place)) params.set("tag", shownTag());
+  history.pushState(null, "", "?" + params.toString());
+  void route();
+}
+byId("relay-stop").addEventListener("click", () => relay?.stop());
+byId("relay-open").addEventListener("click", () => expandRelay(true, { focus: true }));
+byId("relay-close").addEventListener("click", () => expandRelay(false, { focus: true }));
+byId("relay-diagnose").addEventListener("click", () => void diagnoseSite());
+byId("relay-show").addEventListener("click", () => {
+  void relay?.show().then(shown => {
+    if (!shown) showRelayState("La fenêtre est fermée : le prochain envoi la rouvrira.");
+  });
+});
+addEventListener("pagehide", () => void relay?.end());
+
+/** Shows an archive. `keepPlace`: it is already shown, and the page stays where it is (no flash, no jump). */
+async function openReader(key: string, query = "", messageId = "", { keepPlace = false } = {}): Promise<void> {
+  const place = scrollY;
+  const previousUrls = keepPlace ? readerUrls : [];
+  if (keepPlace) readerUrls = [];
+  else {
+    closeReader();
+    byId("list-view").hidden = true;
+    reader.hidden = false;
+  }
+  const root = readerRoot();
+  if (!keepPlace) root.textContent = "Chargement…";
+  try {
+    const { archive, files } = await load(key);
+    document.title = archive.conversation.title + " · Mes archives";
+    byId("reader-title").textContent = providers[archive.provider] + " · " + formatDate(archive.updatedAt);
+    const page = offlineHtml(relinked(archive, files, file => {
+      const url = URL.createObjectURL(new Blob([file.bytes], { type: file.mime }));
+      readerUrls.push(url);
+      return url;
+    }));
+    // The archive's own page, isolated in a shadow root so its styles stay inside it.
+    const parsed = new DOMParser().parseFromString(page, "text/html");
+    // The exported page lists its brins at the end: here they are marked in the thread instead.
+    parsed.querySelector(".brins-export")?.remove();
+    root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
+    activateReader(root, evaluateDilExpression);
+    showBrins(root, archive);
+    setUpRelay(archive); // At once: on a refresh in place, the field must not blink out.
+    previousUrls.forEach(url => URL.revokeObjectURL(url));
+    const heading = root.querySelector<HTMLElement>(".heading h1");
+    if (heading) {
+      const text = document.createElement("span");
+      text.textContent = heading.textContent;
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.className = "rename";
+      rename.title = "Renommer";
+      rename.setAttribute("aria-label", "Renommer");
+      rename.innerHTML = pencil;
+      heading.replaceChildren(text, rename);
+      rename.addEventListener("click", () => renameInPlace(text, rename, key, text.textContent ?? "", title => {
+        text.textContent = title;
+        document.title = title + " · Mes archives";
+      }));
+    }
+    if (!keepPlace) reader.scrollIntoView?.();
+    else if (scrollY !== place) scrollTo({ top: place });
+    if (query) {
+      // The reader's own search then highlights the words and steps through them.
+      const field = root.querySelector<HTMLInputElement>('main input[type="search"]');
+      if (field) {
+        field.value = query;
+        field.dispatchEvent(new Event("input"));
+      }
+    }
+    const target = messageId ? root.getElementById(messageId) : null;
+    if (target) {
+      // Its results are listed in its sidebar: select the one the excerpt came from.
+      for (const button of root.querySelectorAll<HTMLButtonElement>("main nav button")) {
+        if (target.classList.contains("selected")) break;
+        button.click();
+      }
+      if (!target.classList.contains("selected")) target.scrollIntoView?.({ block: "start" });
+    }
+    const actions = reader.querySelector(".reader-actions")!;
+    const template = (byId("row") as HTMLTemplateElement).content;
+    const exporter = template.querySelector(".export")!.cloneNode(true) as HTMLElement;
+    wireExporter(exporter, key);
+    folders = await listFolders();
+    let filed: { key: string; folderId?: string } = archive;
+    showChip(byId("reader-folder"), folderOf(filed, folders));
+    const move = template.querySelector(".move")!.cloneNode(true) as HTMLButtonElement;
+    move.addEventListener("click", () => openMoveMenu(move, filed, summary => {
+      filed = summary;
+      showChip(byId("reader-folder"), folderOf(summary, folders));
+    }));
+    const resume = document.createElement("button");
+    resume.type = "button";
+    resume.className = "resume";
+    resume.textContent = "Reprendre ailleurs";
+    resume.title = "Ouvre une nouvelle conversation, sur un autre site, avec celle-ci au format IA comme premier message, pour la continuer avec tout son contexte";
+    resume.hidden = relayProviders.size === 0;
+    resume.addEventListener("click", () => void resumeElsewhere(key, filed.folderId));
+    actions.replaceChildren(resume, move, exporter);
+    allArchives = await listArchives();
+    tagEditor(byId("reader-tags"), archive);
+  } catch (error) {
+    root.textContent = error instanceof Error ? error.message : String(error);
+  }
+}
+
+/**
+ * « Reprendre ailleurs »: a new conversation whose first message is this one in « Format IA »,
+ * on the site used last unless that is this conversation's own, filed in the same folder.
+ */
+async function resumeElsewhere(key: string, folder: string | undefined): Promise<void> {
+  const archive = await readArchive(key);
+  if (!archive) return;
+  const last = localStorage.getItem(LAST_SITE) as ArchiveSummary["provider"] | null;
+  const others = [...relayProviders].filter(each => each !== archive.provider).sort((a, b) => providers[a].localeCompare(providers[b]));
+  const provider = last && last !== archive.provider && relayProviders.has(last) ? last : others[0] ?? archive.provider;
+  const lead = "Voici une conversation que j’ai eue avec " + providers[archive.provider] + ". Reprenons-la là où elle s’est arrêtée.";
+  startConversation(exportForAi(archive), lead, { provider, folder: folder ?? "" });
+}
+
+function closeReader(): void {
+  endBrins();
+  byId("reader-folder").hidden = true;
+  byId("reader-tags").replaceChildren();
+  readerUrls.forEach(url => URL.revokeObjectURL(url));
+  readerUrls = [];
+  reader.hidden = true;
+  settingsView.hidden = true;
+  byId("list-view").hidden = false;
+  document.title = "Mes archives · Brinfolio";
+}
+
+function save(name: string, type: string, data: string | Uint8Array): void {
+  const part = typeof data === "string" ? data : data.slice().buffer;
+  const url = URL.createObjectURL(new Blob([part], { type }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/**
+ * Asks before doing something, in the page's own window rather than the browser's: resolves to
+ * true once the action is chosen, false on « Annuler », Échap or a second question.
+ */
+let answerPending: ((answer: boolean) => void) | undefined;
+
+function askUser({ title, text, ok, path, danger = false }: { title: string; text: string[]; ok: string; path?: string; danger?: boolean }): Promise<boolean> {
+  const dialog = byId("ask-dialog") as HTMLDialogElement;
+  const okButton = byId("ask-ok") as HTMLButtonElement;
+  const cancel = byId("ask-cancel") as HTMLButtonElement;
+  answerPending?.(false);
+  byId("ask-title").textContent = title;
+  const paragraphs = text.map(line => {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = line;
+    return paragraph;
+  });
+  if (path) {
+    const shown = document.createElement("p");
+    shown.className = "path";
+    shown.textContent = path;
+    paragraphs.unshift(shown);
+  }
+  byId("ask-text").replaceChildren(...paragraphs);
+  okButton.textContent = ok;
+  okButton.classList.toggle("danger", danger);
+  return new Promise(resolve => {
+    const answer = (value: boolean) => {
+      if (answerPending !== answer) return;
+      answerPending = undefined;
+      okButton.onclick = cancel.onclick = dialog.oncancel = null;
+      if (typeof dialog.close === "function") dialog.close();
+      else dialog.removeAttribute("open");
+      resolve(value);
+    };
+    answerPending = answer;
+    okButton.onclick = () => answer(true);
+    cancel.onclick = () => answer(false);
+    dialog.oncancel = event => { event.preventDefault(); answer(false); };
+    if (typeof dialog.showModal === "function") {
+      if (!dialog.open) dialog.showModal();
+    } else dialog.setAttribute("open", "");
+    // Undoing nothing by mistake: on a removal, Entrée cancels.
+    (danger ? cancel : okButton).focus();
+  });
+}
+
+function byId(id: string): HTMLElement {
+  const element = document.getElementById(id);
+  if (!element) throw new Error(`Élément manquant : ${id}`);
+  return element;
+}

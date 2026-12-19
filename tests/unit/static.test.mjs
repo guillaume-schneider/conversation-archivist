@@ -10,7 +10,7 @@ test("manifest keeps permissions minimal and CSP local", () => {
   // offscreen document (it needs the DOM) on startup and every half hour (alarms);
   // identity signs in to Google Drive, the base reached through www.googleapis.com;
   // Google's favicon service (and gstatic.com, where it redirects) gives the site icons of
-  // ChatGPT's layouts, copied into the archive by the service worker (src/content/favicons.ts).
+  // ChatGPT's layouts, copied into the archive by the service worker (src/capture/favicons.ts).
   assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging", "offscreen", "alarms", "identity"]);
   const sites = ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*"];
   assert.deepEqual(manifest.host_permissions, [...sites, "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*", "https://www.googleapis.com/*", "https://www.google.com/s2/favicons*", "https://*.gstatic.com/faviconV2*"]);
@@ -21,11 +21,11 @@ test("manifest keeps permissions minimal and CSP local", () => {
 
 test("required source layout exists", () => {
   for (const path of [
-    "src/adapters/chatgpt-adapter.ts",
-    "src/adapters/claude-adapter.ts",
-    "src/adapters/gemini-adapter.ts",
-    "src/export/zip-exporter.ts",
-    "src/diagnostics/extraction-report.ts",
+    "src/capture/chatgpt/adapter.ts",
+    "src/capture/claude/adapter.ts",
+    "src/capture/gemini/adapter.ts",
+    "src/views/export/zip-exporter.ts",
+    "src/capture/extraction-report.ts",
     "docs/schema.md",
     "docs/selectors.md"
   ]) {
@@ -36,7 +36,7 @@ test("required source layout exists", () => {
 test("zip exporter is implemented without remote runtime dependency", () => {
   const pkg = JSON.parse(readFileSync("package.json", "utf8"));
   assert.equal(pkg.dependencies, undefined);
-  const zip = readFileSync("src/export/zip-exporter.ts", "utf8");
+  const zip = readFileSync("src/views/export/zip-exporter.ts", "utf8");
   assert.match(zip, /0x04034b50/);
   assert.match(zip, /crc32/);
 });
@@ -45,5 +45,5 @@ test("exported pages carry the same theme tokens as the extension's pages", () =
   const block = text => text.slice(text.indexOf(":root, :host {"), text.indexOf("}", text.indexOf(":root, :host {")) + 1);
   const shared = block(readFileSync("src/shared/tokens.css", "utf8"));
   assert.ok(shared.includes("--accent:"), "tokens found");
-  assert.equal(block(readFileSync("src/export/reader.css", "utf8")), shared);
+  assert.equal(block(readFileSync("src/views/export/reader.css", "utf8")), shared);
 });

@@ -12,9 +12,9 @@ Chaque fournisseur a un **traducteur** : il transforme le balisage de son site v
 vocabulaire à la capture. Ce qui est propre à un fournisseur s'arrête là. L'interface ne
 copie le style d'aucun site.
 
-Traducteurs : ChatGPT (`src/normalization/chatgpt-widgets.ts`), Gemini
-(`src/normalization/gemini-widgets.ts`), Claude (`src/normalization/claude-widgets.ts`). Les
-styles des composants sont dans `src/export/components.css`, chargée après `reader.css` par
+Traducteurs : ChatGPT (`src/render/chatgpt/widgets.ts`), Gemini
+(`src/render/gemini/widgets.ts`), Claude (`src/render/claude/widgets.ts`). Les
+styles des composants sont dans `src/views/export/components.css`, chargée après `reader.css` par
 les exports et par la page Archives.
 
 ## Sources de l'inventaire

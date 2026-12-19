@@ -1,6 +1,6 @@
 /**
- * Markdown back to formatted text, for the copies brins keep (see shared/brins.ts): the
- * subset normalization/markdown-converter.ts writes — paragraphs, headings, lists, quotes,
+ * Markdown back to formatted text, for the copies brins keep (see data/brins.ts): the
+ * subset render/markdown-converter.ts writes — paragraphs, headings, lists, quotes,
  * code, tables, bold, italics, links. Built element by element, never through innerHTML:
  * a copy read from a file edited by hand cannot slip markup in. Images are named, not
  * loaded; links open outside, and only http(s) ones are links.

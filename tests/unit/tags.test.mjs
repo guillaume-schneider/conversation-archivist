@@ -16,11 +16,11 @@ const bundle = async (name, format) => {
   return result.output.find(entry => entry.type === "chunk").code;
 };
 before(async () => {
-  for (const name of ["background/service-worker", "library/library"]) bundles[name] = await bundle(name, "iife");
+  for (const name of ["background/service-worker", "views/library/library"]) bundles[name] = await bundle(name, "iife");
   // The merge, the search and the export run against their own IndexedDB, like another page would.
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
-  for (const name of ["library/merge", "library/search", "export/markdown-exporter"]) {
+  for (const name of ["data/merge", "data/search", "views/export/markdown-exporter"]) {
     modules[name] = await import("data:text/javascript;base64," + Buffer.from(await bundle(name, "es")).toString("base64"));
   }
 });
@@ -45,7 +45,7 @@ function library(t, factory) {
   const toWorker = request => new Promise(resolve => {
     for (const fn of listeners) if (fn(request, { id: "archivist", origin: "https://gemini.google.com" }, resolve) === true) return;
   });
-  const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => page.close());
   const blobs = new Map();
   const downloads = [];
@@ -57,7 +57,7 @@ function library(t, factory) {
   const dialogs = page.HTMLDialogElement.prototype;
   dialogs.showModal = function () { this.open = true; };
   dialogs.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new page.Event("close")); };
-  return { page, doc: page.document, toWorker, downloads, start: () => page.eval(bundles["library/library"]) };
+  return { page, doc: page.document, toWorker, downloads, start: () => page.eval(bundles["views/library/library"]) };
 }
 
 const until = async (check, label) => {
@@ -171,17 +171,17 @@ test("the reader edits the tags of the archive it shows", async t => {
 });
 
 test("tags survive updates, are found by the search and written in Markdown", () => {
-  const { mergeArchive } = modules["library/merge"];
+  const { mergeArchive } = modules["data/merge"];
   const tagged = archiveOf("gemini:merge", "Tagged", { tags: ["YAML", "travail"] });
   const capture = archiveOf("gemini:merge", "Tagged");
   capture.messages.push(message("u2", "user", "Encore"));
   const merged = mergeArchive(tagged, capture, tagged.key, "2026-12-18T12:00:00.000Z", true);
   assert.deepEqual(merged.archive.tags, ["YAML", "travail"]);
 
-  const { searchArchive, searchTerms } = modules["library/search"];
+  const { searchArchive, searchTerms } = modules["data/search"];
   assert.ok(searchArchive(tagged, searchTerms("#yaml")), "found by its tag");
   assert.equal(searchArchive(archiveOf("gemini:other", "Other"), searchTerms("#yaml")), undefined);
 
-  const markdown = modules["export/markdown-exporter"].exportMarkdown(tagged);
+  const markdown = modules["views/export/markdown-exporter"].exportMarkdown(tagged);
   assert.match(markdown, /^- Tags : #YAML, #travail$/m);
 });

@@ -6,11 +6,11 @@
  * back to the sites.
  */
 
-import { readDescription } from "../normalization/chatgpt-widgets";
-import { normalizeRichContent } from "../normalization/code-normalizer";
-import { sanitizeHtml } from "../normalization/html-sanitizer";
-import { htmlToMarkdown } from "../normalization/markdown-converter";
-import type { ArchivedMessage, PageData } from "../shared/schema";
+import { readDescription } from "./chatgpt/widgets";
+import { normalizeRichContent } from "./code-normalizer";
+import { sanitizeHtml } from "./html-sanitizer";
+import { htmlToMarkdown } from "./markdown-converter";
+import type { ArchivedMessage, PageData } from "../data/schema";
 import { textOf } from "../shared/utils";
 
 import { RENDER_VERSION } from "./version";

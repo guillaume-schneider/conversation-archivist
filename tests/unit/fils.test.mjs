@@ -11,14 +11,14 @@ const modules = {};
 before(async () => {
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
-  for (const name of ["library/fils", "library/memory-folder", "export/fil-exporter"]) {
+  for (const name of ["data/fils", "sync/memory-folder", "views/export/fil-exporter"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
     });
     modules[name] = await import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64"));
   }
-  for (const name of ["background/service-worker", "library/library"]) {
+  for (const name of ["background/service-worker", "views/library/library"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
@@ -51,7 +51,7 @@ function library(t) {
   const toWorker = request => new Promise(resolve => {
     for (const fn of listeners) if (fn(request, { id: "archivist", origin: "https://claude.ai" }, resolve) === true) return;
   });
-  const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => page.close());
   Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File, Response });
   page.URL.createObjectURL = () => "blob:x";
@@ -61,7 +61,7 @@ function library(t) {
   const dialogs = page.HTMLDialogElement.prototype;
   dialogs.showModal = function () { this.open = true; };
   dialogs.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new page.Event("close")); };
-  return { page, doc: page.document, toWorker, start: () => page.eval(bundles["library/library"]) };
+  return { page, doc: page.document, toWorker, start: () => page.eval(bundles["views/library/library"]) };
 }
 
 const until = async (check, label) => {
@@ -75,7 +75,7 @@ const until = async (check, label) => {
 const brin = (id, messageId, exact, createdAt, extra = {}) => ({ id, messageId, quote: { exact, prefix: "", suffix: "" }, markdown: exact, createdAt, updatedAt: createdAt, ...extra });
 
 test("fils: written, sourced, given a status, merged, read back from a file, shared by fils.json", async () => {
-  const { createFil, editFil, attachSource, detachSource, deleteFil, listFils, filRecords, filsOf, mergeFils, parseFils, serializeFils, syncFilList } = modules["library/fils"];
+  const { createFil, editFil, attachSource, detachSource, deleteFil, listFils, filRecords, filsOf, mergeFils, parseFils, serializeFils, syncFilList } = modules["data/fils"];
   await assert.rejects(createFil({ statement: "   " }), /Écrivez l’énoncé/);
   const fil = await createFil({ statement: "  On héberge   sur A.\n\n\n\nCent Go suffisent. ", labels: ["décision", "Décision"], folderId: "f1",
     sources: [{ archiveKey: "claude:host", brinId: "b1" }, { archiveKey: "claude:host", brinId: "b1" }] });
@@ -102,7 +102,7 @@ test("fils: written, sourced, given a status, merged, read back from a file, sha
       sources: [{ archiveKey: "claude:host", brinId: "b1" }, { archiveKey: "claude:host" }, "rien"] }
   ] })), [{ id: "f", statement: "Bon", status: "validated", labels: ["a"], sources: [{ archiveKey: "claude:host", brinId: "b1" }], createdAt: "2026-12-19T10:00:00.000Z", updatedAt: "2026-12-19T10:00:00.000Z" }]);
 
-  const { MemoryFolder } = modules["library/memory-folder"];
+  const { MemoryFolder } = modules["sync/memory-folder"];
   const root = new MemoryFolder("base");
   await syncFilList(root, "central:base");
   const written = () => root.getFileHandle("fils.json").then(handle => handle.getFile()).then(file => file.text()).then(parseFils);
@@ -120,7 +120,7 @@ test("fils: written, sourced, given a status, merged, read back from a file, sha
 });
 
 test("a folder's context: the established first, then what is to check, each with its passages", () => {
-  const { contextForAi, contextMarkdown } = modules["export/fil-exporter"];
+  const { contextForAi, contextMarkdown } = modules["views/export/fil-exporter"];
   const context = { title: "Contexte · Site", date: "2026-12-19T10:00:00.000Z", fils: [
     { statement: "Vérifier la limite de 100 Go", status: "to-check", sources: [] },
     { statement: "On héberge sur A", status: "validated", labels: ["décision"], sources: [{ quote: "L’offre gratuite limite à 100 Go par mois.", title: "Hébergement", provider: "claude", messageNumber: 2 }] }

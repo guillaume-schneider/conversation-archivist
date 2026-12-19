@@ -18,7 +18,7 @@
       "48": "icons/brinfolio-48.png",
       "128": "icons/brinfolio-128.png"
     },
-    "default_popup": "src/popup/popup.html",
+    "default_popup": "src/views/popup/popup.html",
     "default_title": "Brinfolio"
   },
   "background": {

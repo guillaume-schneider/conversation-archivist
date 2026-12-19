@@ -16,11 +16,11 @@ const bundle = async (name, format) => {
   return result.output.find(entry => entry.type === "chunk").code;
 };
 before(async () => {
-  for (const name of ["background/service-worker", "library/library"]) bundles[name] = await bundle(name, "iife");
+  for (const name of ["background/service-worker", "views/library/library"]) bundles[name] = await bundle(name, "iife");
   // The folder list and the merge run against their own IndexedDB, like another page would.
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
-  for (const name of ["library/folders", "library/memory-folder", "library/merge"]) {
+  for (const name of ["data/folders", "sync/memory-folder", "data/merge"]) {
     modules[name] = await import("data:text/javascript;base64," + Buffer.from(await bundle(name, "es")).toString("base64"));
   }
 });
@@ -45,7 +45,7 @@ function library(t, factory) {
   const toWorker = request => new Promise(resolve => {
     for (const fn of listeners) if (fn(request, { id: "archivist", origin: "https://gemini.google.com" }, resolve) === true) return;
   });
-  const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => page.close());
   const blobs = new Map();
   const downloads = [];
@@ -57,7 +57,7 @@ function library(t, factory) {
   const dialogs = page.HTMLDialogElement.prototype;
   dialogs.showModal = function () { this.open = true; };
   dialogs.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new page.Event("close")); };
-  return { page, doc: page.document, toWorker, downloads, start: () => page.eval(bundles["library/library"]) };
+  return { page, doc: page.document, toWorker, downloads, start: () => page.eval(bundles["views/library/library"]) };
 }
 
 const until = async (check, label) => {
@@ -211,7 +211,7 @@ test("a ZIP carries its folder: imported into an empty library, the archive come
 });
 
 test("folders from two browsers merge: the later change wins, a deletion stays deleted", async () => {
-  const { mergeFolders, parseFolders, createFolder, editFolder, deleteFolder, folderRecords, listFolders, syncFolderList } = modules["library/folders"];
+  const { mergeFolders, parseFolders, createFolder, editFolder, deleteFolder, folderRecords, listFolders, syncFolderList } = modules["data/folders"];
   const a = { id: "a", name: "A", color: "vert", updatedAt: "2026-12-18T10:00:00.000Z" };
   const later = { ...a, name: "A bis", updatedAt: "2026-12-18T11:00:00.000Z" };
   assert.deepEqual(mergeFolders([a], [later]), [later]);
@@ -225,7 +225,7 @@ test("folders from two browsers merge: the later change wins, a deletion stays d
     .map(folder => folder.color), ["sauge", "framboise"]);
 
   // This browser's folders reach folders.json, and the other browser's come back.
-  const { MemoryFolder } = modules["library/memory-folder"];
+  const { MemoryFolder } = modules["sync/memory-folder"];
   const root = new MemoryFolder("base");
   const mine = await createFolder("Travail", "bleu");
   await syncFolderList(root, "central:base");
@@ -247,7 +247,7 @@ test("folders from two browsers merge: the later change wins, a deletion stays d
   assert.deepEqual((await listFolders()).map(folder => folder.name), ["Boulot"]);
 
   // Updates from the site keep the folder; another stored version decides where it is.
-  const { mergeArchive } = modules["library/merge"];
+  const { mergeArchive } = modules["data/merge"];
   const filed = archiveOf("gemini:merge", "Filed", { folderId: mine.id });
   const capture = archiveOf("gemini:merge", "Filed");
   delete capture.folderId;

@@ -1,4 +1,4 @@
-import type { Provider } from "./schema";
+import type { Provider } from "../data/schema";
 
 /*
  * Logos of the services, to tell archives apart at a glance. Paths from Simple Icons (CC0):

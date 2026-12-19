@@ -1,4 +1,4 @@
-import type { DiagnosticWarning, MessageRole } from "./schema";
+import type { DiagnosticWarning, MessageRole } from "../data/schema";
 import { later, sleep } from "./clock";
 
 export function textOf(element: Element | null | undefined): string {

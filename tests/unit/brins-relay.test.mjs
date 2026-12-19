@@ -8,7 +8,7 @@ import { build } from "vite";
 
 const bundles = {};
 before(async () => {
-  for (const name of ["background/service-worker", "library/library"]) {
+  for (const name of ["background/service-worker", "views/library/library"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
@@ -40,7 +40,7 @@ function library(t, factory = new IDBFactory()) {
   const toWorker = request => new Promise(resolve => {
     for (const fn of listeners) if (fn(request, { id: "archivist", origin: "https://claude.ai" }, resolve) === true) return;
   });
-  const page = new JSDOM(readFileSync("src/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => page.close());
   Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File, Response });
   page.URL.createObjectURL = () => "blob:x";
@@ -50,7 +50,7 @@ function library(t, factory = new IDBFactory()) {
   const dialogs = page.HTMLDialogElement.prototype;
   dialogs.showModal = function () { this.open = true; };
   dialogs.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new page.Event("close")); };
-  return { page, doc: page.document, toWorker, start: () => page.eval(bundles["library/library"]) };
+  return { page, doc: page.document, toWorker, start: () => page.eval(bundles["views/library/library"]) };
 }
 
 const until = async (check, label) => {
@@ -89,7 +89,7 @@ test("« Insérer un brin » puts a brin of the folder in the draft, with its no
     brins: [brin("b4", "u1", "Quelle offre", "2026-12-18T14:00:00.000Z")] });
   await putSetting(factory, "folders", [{ id: "f1", name: "Projet", color: "bleu", updatedAt: "2026-12-18T10:00:00.000Z" }]);
   page.history.replaceState(null, "", "?key=claude%3Ahost");
-  page.eval(bundles["library/library"]);
+  page.eval(bundles["views/library/library"]);
   const host = doc.getElementById("reader-content");
   const open = () => host.shadowRoot?.getElementById("relay-brins-open");
   await until(() => open() && !open().hidden, "« Insérer un brin » shown, as brins exist");
@@ -139,7 +139,7 @@ test("without brins, the relay offers none", async t => {
   const { page, doc, toWorker } = library(t);
   assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf("claude:plain"), dropped: [] })).error, undefined);
   page.history.replaceState(null, "", "?key=claude%3Aplain");
-  page.eval(bundles["library/library"]);
+  page.eval(bundles["views/library/library"]);
   const host = doc.getElementById("reader-content");
   await until(() => host.shadowRoot?.getElementById("relay-text"), "relay mounted");
   await new Promise(resolve => setTimeout(resolve, 50));
@@ -154,7 +154,7 @@ test("a new conversation looks in the folder chosen for it", async t => {
   await save(archiveOf("claude:other", { brins: [brin("b4", "u1", "Quelle offre", "2026-12-18T14:00:00.000Z")] }));
   await putSetting(factory, "folders", [{ id: "f1", name: "Projet", color: "bleu", updatedAt: "2026-12-18T10:00:00.000Z" }]);
   page.history.replaceState(null, "", "?new=claude&folder=f1");
-  page.eval(bundles["library/library"]);
+  page.eval(bundles["views/library/library"]);
   const host = doc.getElementById("reader-content");
   const open = () => host.shadowRoot?.getElementById("relay-brins-open");
   await until(() => open() && !open().hidden, "offered on the first question's page");

@@ -8,7 +8,7 @@
  * ordinary timers.
  */
 
-/** The mark of the windows the extension opens behind the others: see content/page-visible.ts. */
+/** The mark of the windows the extension opens behind the others: see capture/page-visible.ts. */
 const MARK = "archivist-relay";
 
 interface Job {
