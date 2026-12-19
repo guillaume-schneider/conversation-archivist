@@ -8,7 +8,9 @@ import { assetPath, failureReason, fetchAttachment } from "../export/offline-ass
 import { buildDiagnostics } from "../diagnostics/diagnostics";
 import { conversationKey } from "../library/conversation-key";
 import { fingerprint } from "../library/fingerprint";
-import { isStableId, mergeArchive } from "../library/merge";
+import { captureVersion } from "../shared/capture-version";
+import { inlineFavicons } from "./favicons";
+import { mergeArchive, sweepEnd } from "../library/merge";
 import type { PreparationResult } from "../adapters/types";
 import { relayDiagnose } from "./diagnose";
 import { relayChooseModel, relayChoosePower, relayModels, relaySend, relayState } from "./relay";
@@ -26,7 +28,7 @@ import {
   type ExportOptions,
   type ExportResult
 } from "../shared/schema";
-import { bytesToBase64, warning } from "../shared/utils";
+import { bytesToBase64, sha256Hex, warning } from "../shared/utils";
 
 let job: ExportJob | undefined;
 let jobUrl = "";
@@ -163,7 +165,11 @@ async function captureConversation(
   checkLocation();
   current.phase = "saving";
   const conversation = await adapter.extractConversationMetadata();
+  const version = captureVersion(adapter.provider);
   const messages = preparation.messages ?? await adapter.extractMessages();
+  // In place: each message object is tied to its page element (registerMessageWrapper).
+  for (const message of messages) message.capture = version;
+  const icons = await inlineFavicons(messages);
   current.count = messages.length;
   const sources = options.includeSources ? await adapter.extractSources(messages) : [];
   const attachments = options.includeAttachments || options.includeImages ? await adapter.extractAttachments(messages, options) : [];
@@ -175,7 +181,8 @@ async function captureConversation(
     messages,
     sources,
     attachments,
-    artifacts
+    artifacts,
+    ...(Object.keys(icons).length ? { icons } : {})
   };
   const diagnostics = await adapter.validateExtraction({
     ...archiveWithoutDiagnostics,
@@ -248,8 +255,7 @@ async function archiveConversation(options: ExportOptions, current: ExportJob, s
   const key = conversationKey(adapter.provider, location.href);
   if (!key) throw new Error("Cette page n’a pas encore d’adresse de conversation. Envoyez un premier message, puis réessayez.");
   const previous = (await library<{ archive: StoredArchive | null }>({ type: "ARCHIVIST_LIBRARY_READ", key })).archive ?? undefined;
-  const known = new Set(previous?.messages.map(message => message.id).filter(isStableId));
-  const reached = previous ? (ids: string[]) => ids.some(id => known.has(id)) : undefined;
+  const reached = previous ? sweepEnd(previous) : undefined;
   const mode = previous ? "complete" : options.mode;
   current.phase = mode === "fast" ? "saving" : "collecting";
   const { archive: capture, coverage, preparation } = await captureConversation({ ...options, mode }, current, signal, reached);
@@ -272,6 +278,8 @@ async function archiveConversation(options: ExportOptions, current: ExportJob, s
       remaining -= file.data.byteLength;
       await library({ type: "ARCHIVIST_LIBRARY_FILE", key, id: item.id, mime: file.mime, base64: bytesToBase64(file.data) });
       Object.assign(item, { status: "downloaded", localPath: assetPath(item, file.mime), sizeBytes: file.data.byteLength, mimeType: file.mime });
+      const digest = await sha256Hex(file.data);
+      if (digest) item.sha256 = digest;
       if (item.id.startsWith("image-")) imagesSaved++;
       else filesSaved++;
     } catch (error) {
@@ -300,6 +308,7 @@ async function archiveConversation(options: ExportOptions, current: ExportJob, s
       added: merged.added,
       edited: merged.edited,
       superseded: merged.superseded,
+      refreshed: merged.refreshed,
       imagesSaved,
       filesSaved,
       filesFailed: failures.length,

@@ -143,3 +143,16 @@ export function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 }
+
+/**
+ * A file's content digest (SHA-256, hexadecimal): what tells two files apart, whatever their
+ * address or name. Undefined where it cannot be computed: the file is kept without it.
+ */
+export async function sha256Hex(bytes: ArrayBuffer | Uint8Array): Promise<string | undefined> {
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return undefined;
+  }
+}

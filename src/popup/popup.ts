@@ -106,6 +106,11 @@ async function runAnalyze(): Promise<void> {
     } catch (error) {
       if (!/receiving end does not exist/i.test(String(error))) throw error;
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["assets/content-script.js"] });
+      // A tab opened before the extension was (re)loaded lacks its page script too: the one that
+      // reads ChatGPT's layouts and simulators (content/dil-state.ts). It ignores a second run.
+      if (url.hostname === "chatgpt.com") {
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["assets/dil-state.js"], world: "MAIN" }).catch(() => undefined);
+      }
       result = await sendToTab<AnalyzeResult>(tab.id, request);
     }
     if (token !== view) return;
@@ -299,6 +304,7 @@ function libraryReport(update: LibraryUpdate): string {
     count(update.added, "nouveau message", "nouveaux messages"),
     count(update.edited, "message modifié", "messages modifiés"),
     count(update.superseded, "message remplacé", "messages remplacés"),
+    count(update.refreshed ?? 0, "message recapturé (format plus complet)", "messages recapturés (format plus complet)"),
     count(update.imagesSaved, "image ajoutée", "images ajoutées"),
     count(update.filesSaved, "fichier ajouté", "fichiers ajoutés")
   ].filter(Boolean);

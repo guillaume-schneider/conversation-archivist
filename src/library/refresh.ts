@@ -157,12 +157,13 @@ export function checkText(outcome: CheckOutcome): string {
 export function refreshText(outcome: RefreshOutcome): string {
   if (outcome.status === "stopped") return "Mise à jour arrêtée.";
   if (outcome.status === "failed") return "Échec : " + outcome.reason + ".";
-  const { added, edited, superseded } = outcome.update;
+  const { added, edited, superseded, refreshed = 0 } = outcome.update;
   const count = (n: number, one: string, many: string) => n ? n + " " + (n > 1 ? many : one) : "";
   const changes = [
     count(added, "nouveau message", "nouveaux messages"),
     count(edited, "message modifié", "messages modifiés"),
-    count(superseded, "message remplacé", "messages remplacés")
+    count(superseded, "message remplacé", "messages remplacés"),
+    count(refreshed, "message recapturé (format plus complet)", "messages recapturés (format plus complet)")
   ].filter(Boolean);
   return changes.length ? "Mise à jour : " + changes.join(", ") + "." : "Déjà à jour.";
 }

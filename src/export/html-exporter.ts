@@ -1,9 +1,17 @@
 ﻿import { providerIcon } from "../shared/provider-icons";
-import type { ConversationArchive } from "../shared/schema";
+import { rebuildWidgetMarkup } from "../normalization/chatgpt-widgets";
+import { normalizeRichContent } from "../normalization/code-normalizer";
+import { sanitizeHtml } from "../normalization/html-sanitizer";
+import { MARKUP_FORMAT, renderMessage } from "../render/render";
+import type { ArchivedMessage, ConversationArchive } from "../shared/schema";
 import { escapeHtml } from "../shared/utils";
 import { brinsHtml } from "./brins-export";
+import { evaluateDilExpression } from "../shared/dil-expression";
 import { activateReader } from "./reader";
-import styles from "./reader.css?raw";
+import readerStyles from "./reader.css?raw";
+import componentStyles from "./components.css?raw";
+
+const styles = readerStyles + "\n" + componentStyles;
 
 /** Line length of the conversation: about 65 characters, 85, or all the room there is. */
 const readingWidths = [
@@ -40,7 +48,7 @@ export function exportHtml(archive: ConversationArchive): string {
   const messages = archive.messages.map((message, index) => {
     const role = roles[message.role] || "Message";
     const body = archive.provider === "gemini" && message.role === "user"
-      ? geminiQuestion(message.html, message.rawHtml) : message.html;
+      ? geminiQuestion(renderMessage(message, archive.icons).html, message.rawHtml) : messageHtml(message, archive.icons);
     return `<article id="${escapeHtml(message.id)}" class="message ${escapeHtml(message.role)}">
       <header><strong>${escapeHtml(role)}</strong><span>№ ${index + 1}</span></header>
       <section>${imageReferences(body, message.rawHtml, images, archivedUrls) || `<p>${escapeHtml(message.text)}</p>`}</section>
@@ -86,7 +94,27 @@ export function exportHtml(archive: ConversationArchive): string {
   ${sources ? `<details><summary>Sources (${archive.sources.length})</summary><ol>${sources}</ol></details>` : ""}
   <dialog aria-label="Image agrandie"><button>Fermer ×</button></dialog>
 </div>
-</main><script>(${activateReader.toString()})(document)</script></body></html>`;
+</main><script>(${activateReader.toString()})(document, ${evaluateDilExpression.toString()})</script></body></html>`;
+}
+
+/**
+ * A message's HTML; a ChatGPT reply archived before its layouts (diagrams, cards, sliders) were
+ * kept is rebuilt from the page's markup the archive also holds.
+ */
+/** `icons`: its archive's (ConversationArchive.icons). */
+export function messageHtml(message: ArchivedMessage, icons?: Record<string, string>): string {
+  if (message.markup === MARKUP_FORMAT) return renderMessage(message, icons).html;
+  const raw = message.rawHtml;
+  if (!raw?.includes("data-d-component") || /class="(?:bf|dw)-/.test(message.html)) return legacyComponents(message.html);
+  return sanitizeHtml(rebuildWidgetMarkup(raw, normalizeRichContent).innerHTML) || message.html;
+}
+
+/**
+ * Archived before the components were named for Brinfolio (docs/composants.md), a reply holds
+ * them as dw-*: the sanitizer reads them under their current names (bf-*).
+ */
+function legacyComponents(html: string): string {
+  return /class="[^"]*\bdw-|\sdata-dw-/.test(html) ? sanitizeHtml(html) : html;
 }
 
 function imageReferences(html: string, raw: string | undefined, images: Map<string, Set<string>>, archivedUrls: Set<string>): string {

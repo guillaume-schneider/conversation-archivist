@@ -10,7 +10,7 @@
   "version": "0.1.0",
   "description": "Export the currently loaded ChatGPT, Claude or Gemini conversation locally as JSON, Markdown, HTML, or ZIP.",
   "permissions": ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging", "offscreen", "alarms", "identity"],
-  "host_permissions": ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*", "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*", "https://www.googleapis.com/*"],
+  "host_permissions": ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*", "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*", "https://www.googleapis.com/*", "https://www.google.com/s2/favicons*", "https://*.gstatic.com/faviconV2*"],
   "action": {
     "default_icon": {
       "16": "icons/brinfolio-16.png",
@@ -36,9 +36,15 @@
       "js": ["assets/page-visible.js"],
       "run_at": "document_start",
       "world": "MAIN"
+    },
+    {
+      "matches": ["https://chatgpt.com/*"],
+      "js": ["assets/dil-state.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'self'; connect-src 'self' https://chatgpt.com https://claude.ai https://lh3.googleusercontent.com https://lh3.google.com https://www.googleapis.com; img-src 'self' data: blob: https://chatgpt.com https://claude.ai; style-src 'self' 'unsafe-inline'; frame-src 'none'"
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'self'; connect-src 'self' https://chatgpt.com https://claude.ai https://lh3.googleusercontent.com https://lh3.google.com https://www.googleapis.com https://www.google.com/s2/favicons https://*.gstatic.com/faviconV2; img-src 'self' data: blob: https://chatgpt.com https://claude.ai; style-src 'self' 'unsafe-inline'; frame-src 'none'"
   }
 }

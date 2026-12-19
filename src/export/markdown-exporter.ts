@@ -1,5 +1,6 @@
 import type { ConversationArchive, ArchivedMessage } from "../shared/schema";
 import { brinsMarkdown } from "./brins-export";
+import { renderMessage as rendered } from "../render/render";
 
 /** The tags of a library archive, as a line of the header. */
 function tagLine(archive: ConversationArchive): string[] {
@@ -54,7 +55,7 @@ function renderMessage(message: ArchivedMessage): string[] {
   return [
     `### ${message.index + 1}. ${message.role}`,
     "",
-    message.markdown || message.text || "_Message vide ou non converti._",
+    rendered(message).markdown || message.text || "_Message vide ou non converti._",
     "",
     ...(message.warnings.length > 0 ? [`> Avertissements : ${message.warnings.join(", ")}`, ""] : [])
   ];

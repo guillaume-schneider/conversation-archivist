@@ -1,5 +1,7 @@
 import { liveBrins, mergeBrins, normalizeLabels } from "../shared/brins";
 import type { ArchiveSummary, StoredArchive } from "../shared/schema";
+import { migrateArchive, writtenByNewer } from "../shared/migrate";
+import { RENDER_VERSION } from "../render/version";
 
 /**
  * The library lives in the extension's own IndexedDB: the service worker writes to it, the
@@ -30,6 +32,8 @@ export interface SyncRecord {
   deleted?: boolean;
   /** The version deleted here, which a sync may not have recorded yet when it happened. */
   deletedVersion?: string;
+  /** The RENDER_VERSION its folder's pages were written with: another one has them written again. */
+  render?: number;
 }
 
 let database: Promise<IDBDatabase> | undefined;
@@ -93,8 +97,10 @@ export function getSummary(key: string): Promise<ArchiveSummary | undefined> {
   return transact(["summaries"], "readonly", tx => read(tx.objectStore("summaries").get(key)));
 }
 
-export function readArchive(key: string): Promise<StoredArchive | undefined> {
-  return transact(["archives"], "readonly", tx => read(tx.objectStore("archives").get(key)));
+/** An archive as kept here, brought up to date if an older Brinfolio stored it (shared/migrate.ts). */
+export async function readArchive(key: string): Promise<StoredArchive | undefined> {
+  const archive = await transact(["archives"], "readonly", tx => read<StoredArchive | undefined>(tx.objectStore("archives").get(key)));
+  return archive && !writtenByNewer(archive) ? migrateArchive(archive) : archive;
 }
 
 export function putFile(file: StoredFile): Promise<void> {
@@ -156,6 +162,24 @@ export function updateArchive(key: string, change: (archive: StoredArchive) => b
       tx.objectStore("summaries").put(summary);
     };
     return () => summary;
+  });
+}
+
+/**
+ * Brings a cache kept in the archive up to date (render/derived.ts): `change` edits a copy and
+ * returns whether it changed. The updatedAt stays: nothing of the archive itself changed, and
+ * nothing is to be copied elsewhere for it. Its summary notes the rendering checked.
+ */
+export function refreshCache(key: string, change: (archive: StoredArchive) => boolean): Promise<void> {
+  return transact(["summaries", "archives"], "readwrite", tx => {
+    const request = tx.objectStore("archives").get(key);
+    request.onsuccess = () => {
+      const stored = request.result as StoredArchive | undefined;
+      if (!stored) return;
+      const copy = structuredClone(stored);
+      if (change(copy)) tx.objectStore("archives").put(copy);
+      tx.objectStore("summaries").put(summarize(copy));
+    };
   });
 }
 
@@ -239,6 +263,11 @@ export function deleteSyncRecords(keys?: string[]): Promise<void> {
   });
 }
 
+/** Whether its messages' cached rendering is the current one, those not rendered again aside. */
+function renderedNow(archive: StoredArchive): boolean {
+  return archive.messages.every(message => message.markup !== "xhtml" || message.render === RENDER_VERSION);
+}
+
 export function summarize(archive: StoredArchive): ArchiveSummary {
   const saved = archive.attachments.filter(item => item.status === "downloaded");
   const images = saved.filter(item => item.id.startsWith("image-")).length;
@@ -256,7 +285,8 @@ export function summarize(archive: StoredArchive): ArchiveSummary {
     sizeBytes: json + saved.reduce((total, item) => total + (item.sizeBytes ?? 0), 0),
     ...(archive.folderId ? { folderId: archive.folderId } : {}),
     ...(archive.tags?.length ? { tags: archive.tags } : {}),
-    ...brinFigures(archive)
+    ...brinFigures(archive),
+    ...(renderedNow(archive) ? { render: RENDER_VERSION } : {})
   };
 }
 

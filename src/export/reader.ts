@@ -1,5 +1,5 @@
 // Embedded in standalone HTML: it must stay self-contained (no imports, no module scope).
-export function activateReader(root: Document | ShadowRoot) {
+export function activateReader(root: Document | ShadowRoot, evaluate?: (source: string, state: Record<string, number>) => unknown) {
   const main = root.querySelector("main")!;
   const search = main.querySelector<HTMLInputElement>('input[type="search"]')!;
   const output = main.querySelector("output")!;
@@ -376,7 +376,7 @@ export function activateReader(root: Document | ShadowRoot) {
   };
   main.querySelector(".first")!.addEventListener("click", () => main.scrollIntoView?.());
   main.querySelector(".last")!.addEventListener("click", () => articles.at(-1)?.scrollIntoView?.({ block: "end" }));
-  for (const image of main.querySelectorAll<HTMLImageElement>("article img")) {
+  for (const image of main.querySelectorAll<HTMLImageElement>("article img:not(.bf-favicon)")) {
     image.loading = "lazy";
     image.tabIndex = 0;
     image.setAttribute("role", "button");
@@ -397,5 +397,98 @@ export function activateReader(root: Document | ShadowRoot) {
     if (temporaryUrl) URL.revokeObjectURL(temporaryUrl);
     temporaryUrl = "";
   };
+  // ChatGPT simulators archived with their formulas: their sliders move again, and the texts
+  // showing a formula's result follow. The formulas are read by evaluate, never run.
+  if (evaluate) {
+    for (const scope of Array.from(root.querySelectorAll<HTMLElement>(".bf-live[data-bf-state]"))) {
+      let state: Record<string, number>;
+      try { state = JSON.parse(scope.dataset.bfState || "{}"); } catch { continue; }
+      const update = () => {
+        for (const target of Array.from(scope.querySelectorAll<HTMLElement>("[data-bf-expr]"))) {
+          const value = evaluate(target.dataset.bfExpr || "", state);
+          if (value !== undefined) target.textContent = String(value);
+        }
+      };
+      for (const meter of Array.from(scope.querySelectorAll<HTMLMeterElement>("meter[data-bf-var]"))) {
+        const name = meter.dataset.bfVar || "";
+        if (!(name in state)) continue;
+        const input = (scope.ownerDocument || document).createElement("input");
+        input.type = "range";
+        input.className = "bf-range";
+        input.min = String(meter.min);
+        input.max = String(meter.max);
+        input.step = meter.dataset.bfStep || "1";
+        input.value = String(state[name]);
+        // Its label is in the row just above it, as ChatGPT lays it out.
+        input.setAttribute("aria-label", meter.previousElementSibling?.querySelector(".bf-label")?.textContent?.trim() || name);
+        input.oninput = () => {
+          state[name] = Number(input.value);
+          update();
+        };
+        meter.replaceWith(input);
+      }
+    }
+  }
+  // A ChatGPT source pill shows the sources it stands for in a card, when pointed at or
+  // focused, as ChatGPT does: each with its site, its title and, when given, its date.
+  const page = (root as ShadowRoot).ownerDocument || document;
+  for (const link of Array.from(root.querySelectorAll<HTMLElement>("[data-bf-cites]"))) {
+    let sources: Array<Record<string, string>>;
+    try { sources = JSON.parse(link.dataset.bfCites || "[]"); } catch { continue; }
+    if (!Array.isArray(sources)) continue;
+    const list = page.createElement("span");
+    list.className = "bf-cite-list";
+    for (const source of sources) {
+      // A source without an address (a file the conversation cites) is shown, not linked.
+      const url = /^https?:\/\//.test(source?.url || "") ? source.url! : "";
+      if (!url && !source?.title) continue;
+      const item = page.createElement(url ? "a" : "span");
+      item.className = "bf-cite-source";
+      if (item instanceof HTMLAnchorElement) {
+        item.href = url;
+        item.target = "_blank";
+        item.rel = "noopener noreferrer";
+      }
+      const site = page.createElement("span");
+      site.className = "bf-cite-site";
+      if (/^data:image\//.test(source.icon || "")) {
+        const icon = page.createElement("img");
+        icon.className = "bf-favicon";
+        icon.src = source.icon!;
+        icon.alt = "";
+        site.append(icon);
+      }
+      const siteName = source.label || (url ? new URL(url).hostname.replace(/^www\./, "") : "");
+      if (siteName) {
+        site.append(siteName);
+        item.append(site);
+      }
+      for (const [field, name] of [["title", "bf-cite-title"], ["date", "bf-cite-date"]]) {
+        if (!source[field!]) continue;
+        const text = page.createElement("span");
+        text.className = name!;
+        text.textContent = source[field!]!;
+        item.append(text);
+      }
+      list.append(item);
+    }
+    if (!list.childElementCount) continue;
+    const card = page.createElement("span");
+    card.className = "bf-cite-card";
+    card.setAttribute("role", "tooltip");
+    card.append(list);
+    const wrap = page.createElement("span");
+    wrap.className = "bf-cite";
+    link.replaceWith(wrap);
+    wrap.append(link, card);
+    // A pill that is no link can still be reached from the keyboard, to open its card.
+    if (!(link instanceof HTMLAnchorElement)) link.tabIndex = 0;
+    // Near the right edge, the card opens towards the left. Not shown yet (it appears after a
+    // pause), it is measured by the room it may take.
+    wrap.addEventListener("mouseenter", () => {
+      const width = page.defaultView?.innerWidth ?? Infinity;
+      card.classList.toggle("bf-cite-end", wrap.getBoundingClientRect().left + Math.min(400, width * .86) > width - 8);
+    });
+  }
   refresh();
 }

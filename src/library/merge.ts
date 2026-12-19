@@ -10,13 +10,17 @@ import type {
   StoredArchive
 } from "../shared/schema";
 import { mergeBrins } from "../shared/brins";
+import { compareCapture, isOutdated } from "../shared/capture-version";
 import { stableId } from "../shared/utils";
+import { SCHEMA_VERSION } from "../shared/schema";
 
 export interface MergeResult {
   archive: StoredArchive;
   added: number;
   edited: number;
   superseded: number;
+  /** Outdated messages captured again, their text unchanged (see shared/capture-version.ts). */
+  refreshed: number;
   /** Attachments of the merged archive whose file still has to be fetched and stored. */
   fetch: ArchivedAttachment[];
   /** Ids of stored attachments the archive no longer uses: their files can be deleted. */
@@ -48,6 +52,21 @@ const POSITIONAL = /(?:^|-)(?:user|assistant|system|tool|unknown)-\d+$/;
 
 export function isStableId(id: string): boolean {
   return !POSITIONAL.test(id);
+}
+
+/**
+ * When an update's sweep, from the newest message up, may stop: once it has met a message the
+ * archive holds as well as it can, and every outdated one (see shared/capture-version.ts), so
+ * that those are captured again. Up to date messages alone do not stop it: questions never
+ * hold a layout, and the first one met would end the sweep below the replies to capture again.
+ */
+export function sweepEnd(previous: StoredArchive): (ids: string[]) => boolean {
+  const outdated = previous.messages.filter(message => isOutdated(previous.provider, message)).map(message => message.id);
+  const known = new Set(previous.messages.map(message => message.id).filter(id => isStableId(id) && !outdated.includes(id)));
+  return ids => {
+    const seen = new Set(ids);
+    return ids.some(id => known.has(id)) && outdated.every(id => seen.has(id));
+  };
 }
 
 /**
@@ -84,9 +103,16 @@ export function mergeArchive(
   let added = 0;
   let edited = 0;
   let superseded = 0;
+  let refreshed = 0;
 
-  const keep = (message: ArchivedMessage) => {
+  const keep = (message: ArchivedMessage, missed?: string) => {
     usedIds.add(message.id);
+    // An outdated message kept as it was says why, until it is captured again: the update
+    // found it empty, as its Markdown fallback, or did not reach it.
+    if (retry && previous && isOutdated(previous.provider, message)) {
+      const warnings = (message.warnings ?? []).filter(code => !code.startsWith("RECAPTURE_"));
+      message = { ...message, warnings: [...warnings, missed ?? "RECAPTURE_NOT_REACHED"] };
+    }
     out.push({ message, entities: storedEntities.get(message.id) ?? emptyEntities() });
   };
   const take = (message: ArchivedMessage, id: string) => {
@@ -103,6 +129,30 @@ export function mergeArchive(
     take(message, id);
     added++;
   };
+  // The same message captured better: its new content, its files already saved, its place.
+  const refreshedEntry = (old: ArchivedMessage, message: ArchivedMessage) => {
+    const { text, html, rawHtml, markdown, capture: version, markup, render, page } = message;
+    // How the capture is kept goes with it: the old one's format, render and icons are not its.
+    const { markup: _markup, render: _render, page: _page, ...rest } = old;
+    return {
+      message: {
+        ...rest, text, html, markdown,
+        ...(rawHtml !== undefined ? { rawHtml } : {}),
+        ...(version !== undefined ? { capture: version } : {}),
+        ...(markup !== undefined ? { markup } : {}),
+        ...(render !== undefined ? { render } : {}),
+        ...(page !== undefined ? { page } : {}),
+        warnings: message.warnings
+      },
+      entities: storedEntities.get(old.id) ?? emptyEntities()
+    };
+  };
+  const refresh = (old: ArchivedMessage, message: ArchivedMessage) => {
+    usedIds.add(old.id);
+    out.push(refreshedEntry(old, message));
+    refreshed++;
+    if (retry) retryFailed(storedEntities.get(old.id), capturedEntities.get(message.id), fetch);
+  };
   const revise = (message: ArchivedMessage, reason: MessageRevision["reason"]) => {
     revisions.push({ messageId: message.id, role: message.role, text: message.text, markdown: message.markdown, replacedAt: now, reason });
   };
@@ -111,13 +161,19 @@ export function mergeArchive(
   const matched = new Set<number>();
   let cursor = 0;
   let pending: ArchivedMessage[] = [];
+  /** Captured after a later message (a page showing its turns out of order): see below. */
+  const late: Array<[number, ArchivedMessage]> = [];
   for (const message of capture.messages) {
     const index = findMatch(message, stored, storedIndex, cursor);
     if (index === undefined) {
       pending.push(message);
       continue;
     }
-    if (index < cursor) continue; // Seen twice, or out of order: the first placement stands.
+    if (index < cursor) {
+      // Seen twice, or out of order: the first placement stands.
+      late.push([index, message]);
+      continue;
+    }
     // Stored messages between two matches were not seen again: keep them, the capture skipped them.
     for (; cursor < index; cursor++) keep(stored[cursor]!);
     pending.forEach(addNew);
@@ -125,7 +181,16 @@ export function mergeArchive(
     matched.add(index);
     cursor = index + 1;
     const old = stored[index]!;
-    if (normalize(old.text) !== normalize(message.text)) {
+    const compared = compareCapture(capture.provider, old, message);
+    if ((!normalize(message.text) && normalize(old.text)) || compared === "worse") {
+      // Captured without its text, or without its layout: a reply the page had not drawn yet
+      // (ChatGPT leaves its layouts empty out of view, then shows their Markdown fallback while
+      // they load), never an edit. The archive's stands.
+      keep(old, normalize(message.text) ? "RECAPTURE_FALLBACK" : "RECAPTURE_EMPTY");
+    } else if (compared === "better") {
+      // Drawn this time where the archive holds its fallback: the same reply, captured better.
+      refresh(old, message);
+    } else if (normalize(old.text) !== normalize(message.text)) {
       // Text that only grew is a reply that was still being written, not an edit.
       if (!normalize(message.text).startsWith(normalize(old.text))) {
         revise(old, "edited");
@@ -135,8 +200,11 @@ export function mergeArchive(
     } else if (countEntities(capturedEntities.get(message.id)) > countEntities(storedEntities.get(old.id))) {
       // Same text, more resources detected than last time (images rendered late, options widened).
       take(message, old.id);
+    } else if (isOutdated(previous!.provider, old) && !isOutdated(capture.provider, message)) {
+      // Same text, captured better now (layouts, live simulators).
+      refresh(old, message);
     } else {
-      keep(old);
+      keep(old, "RECAPTURE_STILL_OUTDATED");
       if (retry) retryFailed(storedEntities.get(old.id), capturedEntities.get(message.id), fetch);
     }
   }
@@ -153,18 +221,35 @@ export function mergeArchive(
   }
   for (; cursor < stored.length; cursor++) keep(stored[cursor]!);
   pending.forEach(addNew);
+  // A message met out of order is still the same message: if all it brings is a better capture
+  // of the same text, it refreshes the one kept in its place.
+  for (const [index, message] of late) {
+    const old = stored[index]!;
+    const at = out.findIndex(item => item.message.id === old.id);
+    if (at < 0 || out[at]!.message.capture !== old.capture || !normalize(message.text)) continue;
+    const compared = compareCapture(capture.provider, old, message);
+    const better = compared === "better"
+      || (compared !== "worse" && normalize(old.text) === normalize(message.text) && isOutdated(previous!.provider, old) && !isOutdated(capture.provider, message));
+    if (!better) continue;
+    out[at] = refreshedEntry(old, message);
+    refreshed++;
+    if (retry) retryFailed(storedEntities.get(old.id), capturedEntities.get(message.id), fetch);
+  }
 
   const messages = out.map(({ message }, index) => ({ ...message, index }));
   // Kept by the person, not by the site: a capture carries none, another stored version may.
   const brins = mergeBrins(previous?.brins, (capture as Partial<StoredArchive>).brins);
+  // Site icons: those kept before, and those a capture brings (the same address, the same icon).
+  const icons = { ...previous?.icons, ...capture.icons };
   const archive: Omit<StoredArchive, "diagnostics"> = {
-    schemaVersion: capture.schemaVersion,
+    schemaVersion: SCHEMA_VERSION,
     provider: capture.provider,
     conversation: keepRename(previous, capture, now),
     messages,
     sources: out.flatMap(item => item.entities.sources),
     attachments: out.flatMap(item => item.entities.attachments),
     artifacts: out.flatMap(item => item.entities.artifacts),
+    ...(Object.keys(icons).length ? { icons } : {}),
     key,
     createdAt: previous?.createdAt ?? now,
     updatedAt: now,
@@ -181,6 +266,7 @@ export function mergeArchive(
     added,
     edited,
     superseded,
+    refreshed,
     fetch,
     dropped,
     adopted

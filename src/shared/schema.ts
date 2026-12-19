@@ -1,4 +1,5 @@
-export const SCHEMA_VERSION = "1.0.0";
+/** The data's format: raise its major when it changes, with a step in shared/migrate.ts. */
+export const SCHEMA_VERSION = "2.0.0";
 
 export type Provider = "chatgpt" | "claude" | "gemini";
 export type MessageRole = "user" | "assistant" | "system" | "tool" | "unknown";
@@ -18,6 +19,25 @@ export interface ConversationMetadata {
   language?: string;
 }
 
+/** How ChatGPT draws a laid out reply (a diagram, a simulator), read in its page (content/dil-state.ts). */
+export interface LayoutDescription {
+  /** The model's source, kept as text: never run (normalization/chatgpt-widgets.ts reads it). */
+  code: string;
+  /** The values its sliders held, by key. */
+  state: Record<string, number>;
+  /** The sources behind each pill, in the order the source cites them. */
+  cites: Array<Array<{ url: string; title: string; label: string; date?: string }>>;
+}
+
+/**
+ * A message's data that is not in its markup: kept apart, as data, and given to the rendering.
+ * `layouts`: the descriptions of ChatGPT's laid out replies, by their container's
+ * data-dil-source-message-id.
+ */
+export interface PageData {
+  layouts?: Record<string, LayoutDescription>;
+}
+
 export interface ArchivedMessage {
   id: string;
   sourceId?: string;
@@ -31,6 +51,14 @@ export interface ArchivedMessage {
   markdown: string;
   html: string;
   rawHtml?: string;
+  /** How rawHtml was kept: "xhtml" (render/render.ts), rendered again whenever shown; none: an older capture, shown as stored. */
+  markup?: "xhtml";
+  /** The RENDER_VERSION html, text and markdown were made with: a cache of the rendering. */
+  render?: number;
+  /** What the page held beside its markup, read when captured: see PageData. */
+  page?: PageData;
+  /** The capture format it was taken with (see shared/capture-version.ts); none: the first. */
+  capture?: number;
   sourceRefs: string[];
   attachmentRefs: string[];
   artifactRefs: string[];
@@ -105,6 +133,8 @@ export interface ConversationArchive {
   sources: ArchivedSource[];
   attachments: ArchivedAttachment[];
   artifacts: ArchivedArtifact[];
+  /** Site icons kept when captured, by their address (Google's favicon service): data URLs, one copy for all its messages. */
+  icons?: Record<string, string>;
   diagnostics: ExtractionDiagnostics;
 }
 
@@ -180,6 +210,8 @@ export interface ArchiveSummary {
   /** Brins kept from it (deleted ones aside), and the labels they carry: lists without reading archives. */
   brinCount?: number;
   brinLabels?: string[];
+  /** The RENDER_VERSION its messages' cached rendering was checked against (render/derived.ts); none: not yet. */
+  render?: number;
 }
 
 export interface LibraryUpdate {
@@ -187,6 +219,8 @@ export interface LibraryUpdate {
   added: number;
   edited: number;
   superseded: number;
+  /** Messages captured again because their archived version was outdated, text unchanged. */
+  refreshed?: number;
   /** Images and other files stored by this run (failures count both). */
   imagesSaved: number;
   filesSaved: number;

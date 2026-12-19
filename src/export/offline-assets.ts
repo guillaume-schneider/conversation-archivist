@@ -1,6 +1,6 @@
 import type { ArchivedAttachment, ConversationArchive, Provider } from "../shared/schema";
 import { escapeHtml, safeUrl, warning } from "../shared/utils";
-import { exportHtml } from "./html-exporter";
+import { exportHtml, messageHtml } from "./html-exporter";
 import { capturePreview } from "./gemini-preview";
 
 export interface Asset {
@@ -169,12 +169,21 @@ export function offlineHtml(archive: ConversationArchive): string {
   const paths = new Map(archive.attachments.map(item => [item.originalUrl, item.localPath]));
   const messages = archive.messages.map(message => {
     const template = document.createElement("template");
-    template.innerHTML = message.html;
+    template.innerHTML = messageHtml(message, archive.icons);
     for (const node of template.content.querySelectorAll("img[src], a[href]")) {
       const attr = node.tagName === "IMG" ? "src" : "href";
+      // A site icon is in the page already (inlineFavicons); one that is not would load remotely.
+      if (node.classList.contains("bf-favicon")) {
+        if (!/^data:image\//.test(node.getAttribute("src") ?? "")) node.remove();
+        continue;
+      }
+      // A picture inlined in the page (a figure) is in the archive already.
+      if (attr === "src" && /^data:image\//.test(node.getAttribute("src") ?? "")) continue;
       const url = safeUrl(node.getAttribute(attr))?.href;
       const path = paths.get(url);
       if (path) node.setAttribute(attr, path);
+      // A thumbnail beside a text in a layout: its caption would take the text's room.
+      else if (attr === "src" && node.classList.contains("bf-thumb")) node.remove();
       else if (attr === "src") node.replaceWith(node.getAttribute("alt") || "[Image externe]");
       else if (url) node.setAttribute(attr, url);
     }

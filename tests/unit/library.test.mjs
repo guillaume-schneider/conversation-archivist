@@ -9,6 +9,7 @@ import { build } from "vite";
 
 const bundles = {};
 let merge;
+let fingerprints;
 before(async () => {
   const bundle = async (input, format) => {
     const result = await build({
@@ -19,6 +20,7 @@ before(async () => {
   };
   const code = await bundle("src/library/merge.ts", "es");
   merge = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
+  fingerprints = await import("data:text/javascript;base64," + Buffer.from(await bundle("src/library/fingerprint.ts", "es")).toString("base64"));
   for (const name of ["content/content-script", "background/service-worker", "library/library", "popup/popup"]) {
     bundles[name] = await bundle("src/" + name + ".ts", "iife");
   }
@@ -69,6 +71,119 @@ test("merge replaces edited replies, keeps their old text, and ignores replies t
   assert.deepEqual(texts(edited), ["Q1", "Autre brouillon"]);
   assert.equal(edited.edited, 1);
   assert.deepEqual(edited.archive.revisions.map(r => [r.messageId, r.reason, r.text]), [["gemini-assistant-t1", "edited", "Réponse en cours"]]);
+});
+
+test("an outdated ChatGPT reply is captured again, its text unchanged, keeping its files and history", () => {
+  const chatgpt = { provider: "chatgpt", conversation: { title: "Test", url: "https://chatgpt.com/c/abc", exportedAt: now } };
+  const old = message("chatgpt-a1", "assistant", "4 900 € par mois", { rawHtml: '<div data-d-component="card">4 900</div>', attachmentRefs: ["image-0001"] });
+  const plain = message("chatgpt-a0", "assistant", "Bonjour", { rawHtml: "<p>Bonjour</p>" });
+  const image = { id: "image-0001", messageId: "chatgpt-a1", filename: "a.png", localPath: "assets/image-0001.png", status: "downloaded", warnings: [] };
+  const previous = stored([plain, old], { ...chatgpt, attachments: [image] });
+  const html = '<div class="bf-live" data-bf-state="{}">4 900</div>';
+  const result = merge.mergeArchive(previous, archive([
+    message("chatgpt-a0", "assistant", "Bonjour", { rawHtml: "<p>Bonjour</p>", capture: 3 }),
+    message("chatgpt-a1", "assistant", "4 900 € par mois", { html, rawHtml: "<div data-dil-source-message-id=\"x\" data-brinfolio-dil=\"{}\"></div>", capture: 3 })
+  ], chatgpt), "chatgpt:abc", now, false);
+  assert.equal(result.refreshed, 1, "only the reply with a layout was outdated");
+  assert.equal(result.edited + result.added + result.superseded, 0);
+  const [kept, refreshed] = result.archive.messages;
+  assert.equal(kept.capture, undefined);
+  assert.equal(refreshed.html, html);
+  assert.equal(refreshed.capture, 3);
+  assert.deepEqual(refreshed.attachmentRefs, ["image-0001"]);
+  assert.deepEqual(result.archive.attachments.map(item => item.localPath), ["assets/image-0001.png"]);
+  assert.deepEqual(result.archive.revisions, []);
+  // Captured again, it is up to date: the next update keeps it.
+  const again = merge.mergeArchive(result.archive, archive([message("chatgpt-a1", "assistant", "4 900 € par mois", { html: "<p>autre</p>", capture: 3 })], chatgpt), "chatgpt:abc", now, false);
+  assert.equal(again.refreshed, 0);
+  assert.equal(again.archive.messages[1].html, html);
+});
+
+test("the page counts an outdated reply as not archived yet, until it is captured again", () => {
+  const { archivedSet, unarchived, fingerprint } = fingerprints;
+  const reply = message("chatgpt-a1", "assistant", "4 900 € par mois", { rawHtml: '<div data-d-component="card"></div>' });
+  const page = [fingerprint(reply)];
+  assert.equal(unarchived(archivedSet({ provider: "chatgpt", messages: [reply] }), page), 1);
+  assert.equal(unarchived(archivedSet({ provider: "chatgpt", messages: [{ ...reply, capture: 4 }] }), page), 1, "site icons came later");
+  assert.equal(unarchived(archivedSet({ provider: "chatgpt", messages: [{ ...reply, capture: 5, markup: "xhtml" }] }), page), 0);
+  // Captured without its description (the page script missing), it is tried once more.
+  const described = '<div data-dil-source-message-id="x"></div>';
+  assert.equal(unarchived(archivedSet({ provider: "chatgpt", messages: [{ ...reply, rawHtml: described, capture: 2 }] }), page), 1);
+  assert.equal(unarchived(archivedSet({ provider: "chatgpt", messages: [{ ...reply, rawHtml: described, capture: 3, markup: "xhtml" }] }), page), 0);
+  // A reply without a layout, or another site's, was archived as well as it can be.
+  assert.equal(unarchived(archivedSet({ provider: "chatgpt", messages: [{ ...reply, rawHtml: "<p>x</p>", markup: "xhtml" }] }), page), 0);
+  assert.equal(unarchived(archivedSet({ provider: "gemini", messages: [{ ...reply, markup: "xhtml" }] }), page), 0);
+});
+
+test("a reply captured without its text, as a page leaves it out of view, never replaces the archived one", () => {
+  const chatgpt = { provider: "chatgpt", conversation: { title: "Test", url: "https://chatgpt.com/c/abc", exportedAt: now } };
+  const reply = message("chatgpt-a1", "assistant", "Une longue réponse.", { rawHtml: '<div data-d-component="card">Une longue réponse.</div>' });
+  const previous = stored([message("chatgpt-u1", "user", "Question"), reply], chatgpt);
+  const result = merge.mergeArchive(previous, archive([
+    message("chatgpt-u1", "user", "Question", { capture: 2 }),
+    message("chatgpt-a1", "assistant", "", { html: "<div></div>", rawHtml: '<div data-dil-source-message-id="x"></div>', capture: 2 })
+  ], chatgpt), "chatgpt:abc", now, false);
+  assert.equal(result.edited + result.refreshed + result.added + result.superseded, 0);
+  assert.equal(result.archive.messages[1].text, "Une longue réponse.");
+  assert.equal(result.archive.messages[1].html, reply.html);
+  assert.deepEqual(result.archive.revisions, []);
+});
+
+test("an outdated reply an update could not capture again says why, until it is", () => {
+  const chatgpt = { provider: "chatgpt", conversation: { title: "Test", url: "https://chatgpt.com/c/abc", exportedAt: now } };
+  const layout = { rawHtml: '<div data-dil-source-message-id="x" data-brinfolio-dil="{}"><div data-d-component="card"></div></div>', capture: 4 };
+  const previous = stored([
+    message("chatgpt-a1", "assistant", "R1", layout), message("chatgpt-a2", "assistant", "R2", layout), message("chatgpt-a3", "assistant", "R3", layout)
+  ], chatgpt);
+  const warnings = result => Object.fromEntries(result.archive.messages.map(m => [m.id, m.warnings]));
+  const missed = merge.mergeArchive(previous, archive([
+    message("chatgpt-a2", "assistant", "", { capture: 6, markup: "xhtml" }),
+    message("chatgpt-a3", "assistant", "R3 Slider", { rawHtml: '<p class="markdown-prose-text">R3</p>', capture: 6, markup: "xhtml" })
+  ], chatgpt), "chatgpt:abc", now, false);
+  assert.deepEqual(warnings(missed), { "chatgpt-a1": ["RECAPTURE_NOT_REACHED"], "chatgpt-a2": ["RECAPTURE_EMPTY"], "chatgpt-a3": ["RECAPTURE_FALLBACK"] });
+  assert.ok(missed.archive.diagnostics.warnings.some(w => w.code === "RECAPTURE_FALLBACK" && w.messageId === "chatgpt-a3"));
+  // Captured again: the reason goes.
+  const done = merge.mergeArchive(missed.archive, archive([message("chatgpt-a3", "assistant", "R3", { ...layout, capture: 6, markup: "xhtml" })], chatgpt), "chatgpt:abc", now, false);
+  assert.deepEqual(warnings(done)["chatgpt-a3"], []);
+  // Another stored version (a sync), not a page: nothing to say.
+  const synced = merge.mergeArchive(previous, archive([message("chatgpt-a3", "assistant", "", { capture: 6, markup: "xhtml" })], chatgpt), "chatgpt:abc", now, false, false);
+  assert.deepEqual(warnings(synced)["chatgpt-a1"], []);
+});
+
+test("an update's sweep goes on up to the outdated replies, past the questions above them", () => {
+  const chatgpt = { provider: "chatgpt", conversation: { title: "Test", url: "https://chatgpt.com/c/abc", exportedAt: now } };
+  const layout = { rawHtml: '<div data-d-component="card"></div>' };
+  const previous = stored([
+    message("chatgpt-u1", "user", "Q1", { markup: "xhtml" }), message("chatgpt-a1", "assistant", "Simulateur", layout),
+    message("chatgpt-u2", "user", "Q2", { markup: "xhtml" }), message("chatgpt-a2", "assistant", "R2", layout)
+  ], chatgpt);
+  const reached = merge.sweepEnd(previous);
+  assert.equal(reached(["chatgpt-a2", "chatgpt-u2"]), false, "a question met does not end it");
+  assert.equal(reached(["chatgpt-a2", "chatgpt-u2", "chatgpt-a1"]), true);
+  // Once captured again, the replies no longer hold it: the first archived message met ends it.
+  const current = stored(previous.messages.map(m => ({ ...m, capture: 5, markup: "xhtml" })), chatgpt);
+  assert.equal(merge.sweepEnd(current)(["chatgpt-new", "chatgpt-a2"]), true);
+  assert.equal(merge.sweepEnd(current)(["chatgpt-new"]), false);
+});
+
+test("a ChatGPT reply drawn with its layout is never replaced by its Markdown fallback, and replaces it", () => {
+  const chatgpt = { provider: "chatgpt", conversation: { title: "Test", url: "https://chatgpt.com/c/abc", exportedAt: now } };
+  const drawn = message("chatgpt-a1", "assistant", "4 900 €", { html: '<div class="bf-live">4 900 €</div>', rawHtml: '<div data-dil-source-message-id="a1" data-brinfolio-dil="{}">4 900 €</div>', capture: 3 });
+  const fallback = message("chatgpt-a1", "assistant", "€ Slider Current value unavailable.", { rawHtml: '<p class="markdown-prose-text">€</p>', capture: 4 });
+  const kept = merge.mergeArchive(stored([drawn], chatgpt), archive([fallback], chatgpt), "chatgpt:abc", now, false);
+  assert.equal(kept.archive.messages[0].html, drawn.html);
+  assert.equal(kept.edited + kept.refreshed, 0);
+  assert.deepEqual(kept.archive.revisions, []);
+  const image = { id: "image-0001", messageId: "chatgpt-a1", filename: "a.png", localPath: "assets/image-0001.png", status: "downloaded", warnings: [] };
+  const upgraded = merge.mergeArchive(stored([{ ...fallback, attachmentRefs: ["image-0001"], warnings: ["LAYOUT_FALLBACK"] }], { ...chatgpt, attachments: [image] }), archive([{ ...drawn, capture: 4 }], chatgpt), "chatgpt:abc", now, false);
+  assert.equal(upgraded.refreshed, 1);
+  assert.equal(upgraded.edited, 0);
+  assert.deepEqual(upgraded.archive.revisions, []);
+  const [message1] = upgraded.archive.messages;
+  assert.equal(message1.text, "4 900 €");
+  assert.equal(message1.html, drawn.html);
+  assert.deepEqual(message1.warnings, []);
+  assert.deepEqual(upgraded.archive.attachments.map(item => item.localPath), ["assets/image-0001.png"], "its saved files stay");
 });
 
 test("merge supersedes the old branch when the thread forks", () => {
@@ -644,4 +759,30 @@ test("where folders cannot be picked, the copy goes to Downloads and restores fr
   // Deleting the archive deletes its copy.
   doc.querySelector(".archive .delete").click();
   await until(() => disk.size === 0, "copy deleted with the archive");
+});
+
+test("a reply captured out of order, the same text captured better, refreshes the archived one in its place", () => {
+  const chatgpt = { provider: "chatgpt", conversation: { title: "Test", url: "https://chatgpt.com/c/abc", exportedAt: now } };
+  const layout = { rawHtml: '<div data-dil-source-message-id="x" data-brinfolio-dil="{}"><div data-d-component="card"></div></div>' };
+  const previous = stored([
+    message("chatgpt-u6", "user", "Q6"), message("chatgpt-a7", "assistant", "R7", { ...layout, capture: 2 }),
+    message("chatgpt-u12", "user", "Q12"), message("chatgpt-a13", "assistant", "R13", { ...layout, capture: 6, markup: "xhtml" })
+  ], chatgpt);
+  const result = merge.mergeArchive(previous, archive([
+    message("chatgpt-u12", "user", "Q12"), message("chatgpt-a13", "assistant", "R13", { ...layout, capture: 6, markup: "xhtml" }),
+    message("chatgpt-u6", "user", "Q6"), message("chatgpt-a7", "assistant", "R7", { ...layout, html: "<p>mieux</p>", capture: 6, markup: "xhtml" })
+  ], chatgpt), "chatgpt:abc", now, false);
+  assert.deepEqual(result.archive.messages.map(m => m.id), ["chatgpt-u6", "chatgpt-a7", "chatgpt-u12", "chatgpt-a13"]);
+  assert.equal(result.refreshed, 1);
+  assert.equal(result.archive.messages[1].html, "<p>mieux</p>");
+  assert.equal(result.archive.messages[1].capture, 6);
+  assert.deepEqual(result.archive.messages[1].warnings, []);
+  assert.equal(result.edited + result.added + result.superseded, 0);
+});
+
+test("site icons are kept once for the archive, those an update brings added to those kept", () => {
+  const chatgpt = { provider: "chatgpt", conversation: { title: "Test", url: "https://chatgpt.com/c/abc", exportedAt: now } };
+  const previous = stored([message("chatgpt-u1", "user", "Q1")], { ...chatgpt, icons: { a: "data:image/png;base64,QQ==" } });
+  const result = merge.mergeArchive(previous, archive([message("chatgpt-u1", "user", "Q1")], { ...chatgpt, icons: { b: "data:image/png;base64,Qg==" } }), "chatgpt:abc", now, false);
+  assert.deepEqual(result.archive.icons, { a: "data:image/png;base64,QQ==", b: "data:image/png;base64,Qg==" });
 });

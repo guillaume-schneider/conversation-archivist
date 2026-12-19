@@ -1,4 +1,5 @@
 import { exportJson } from "../export/json-exporter";
+import { sha256Hex } from "../shared/utils";
 import { assetPath } from "../export/offline-assets";
 import { sanitizeHtml } from "../normalization/html-sanitizer";
 import { parseBrins } from "../shared/brins";
@@ -296,6 +297,7 @@ async function mergeVersions(key: string, mine: StoredArchive, theirs: StoredArc
     }
     const mime = item.mimeType ?? "application/octet-stream";
     item.localPath = assetPath(item, mime);
+    if (!item.sha256) { const digest = await sha256Hex(bytes); if (digest) item.sha256 = digest; }
     files.push({ key, id: item.id, mime, bytes });
   }
   for (const file of files) await putFile(file);

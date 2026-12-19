@@ -11,8 +11,9 @@ function contentScript(): Plugin {
     name: "archivist-content-script",
     apply: "build",
     async generateBundle() {
-      // The content script, and the one run in the page itself in the windows the extension opens.
-      for (const name of ["content-script", "page-visible"]) {
+      // The content script, the one run in the page itself in the windows the extension opens,
+      // and the one reading ChatGPT's widgets where the page keeps them.
+      for (const name of ["content-script", "page-visible", "dil-state"]) {
         const result = await build({
           configFile: false,
           logLevel: "silent",

@@ -1,6 +1,9 @@
 import type { MessageRole } from "../shared/schema";
 import { textOf } from "../shared/utils";
 
+/** A reply ChatGPT lays out (a diagram, a simulator), as drawn: not its Markdown fallback. */
+const LAYOUT = "[data-dil-source-message-id]";
+
 export interface ThreadMessage {
   element: Element;
   /** Stable across scroll positions, so snapshots of one message can be merged. */
@@ -31,7 +34,12 @@ export class ThreadCapture {
       const known = this.entries.get(message.key);
       const length = textOf(message.element).length;
       const imagesChanged = message.imageSources?.some((src, index) => src && src !== known?.imageSources?.[index]);
-      if (!known || length > known.length || (imagesChanged && length >= known.length)) {
+      // A reply ChatGPT lays out shows its Markdown fallback until the layout is loaded, often
+      // longer than the layout's text: the drawn layout wins over it, whatever their lengths.
+      const drawn = message.element.querySelector(LAYOUT) !== null;
+      const knownDrawn = known?.element.querySelector(LAYOUT) !== null;
+      const fuller = known && drawn !== knownDrawn ? drawn : length > (known?.length ?? -1);
+      if (!known || fuller || (imagesChanged && length >= known.length && drawn === knownDrawn)) {
         const element = message.element.cloneNode(true) as Element;
         if (message.imageSources?.length) {
           element.querySelectorAll("img").forEach((image, index) => {

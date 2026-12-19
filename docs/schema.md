@@ -1,6 +1,6 @@
 # Schema JSON
 
-Version actuelle: `1.0.0`.
+Version actuelle : `2.0.0`. Une archive d'un schéma plus ancien est mise à jour à la lecture (`src/shared/migrate.ts`) ; une archive d'un schéma plus récent est refusée, pour ne pas la réécrire appauvrie.
 
 `ConversationArchive` contient:
 
@@ -11,16 +11,19 @@ Version actuelle: `1.0.0`.
 - `sources`: citations et sources rattachees aux messages
 - `attachments`: images et fichiers detectes
 - `artifacts`: Claude Artifacts detectables
+- `icons` : icônes de sites gardées à la capture, par adresse d'origine (images en données), une seule copie pour tous les messages
 - `diagnostics`: statut et avertissements
 
-Chaque message conserve simultanement:
+Chaque message conserve :
 
-- `text`
-- `markdown`
-- `html`
-- `rawHtml` si disponible
-- references vers sources, fichiers et artifacts
-- avertissements locaux
+- `rawHtml` : la capture brute. Avec `markup: "xhtml"`, c'est le balisage de la page tel qu'il était, relu tel quel ; c'est de lui que l'affichage est rendu ([architecture](architecture.md)).
+- `page` : les données que la page tenait hors de son balisage, par exemple `layouts`, les descriptions des réponses mises en page par ChatGPT (code du modèle, lu comme du texte, état des curseurs, sources des pastilles).
+- `text`, `markdown`, `html` : le rendu, gardé en cache et marqué de la version qui l'a fait (`render`). Sans `markup`, c'est-à-dire pour une capture antérieure au schéma 2, ils sont affichés tels quels.
+- `capture` : la version de capture du site (`src/shared/capture-version.ts`).
+- les références vers les sources, fichiers et artifacts
+- les avertissements locaux
+
+Chaque fichier (`attachments`) porte son empreinte `sha256` une fois téléchargé.
 
 Les champs inconnus ne sont pas inventes. Les URL non accessibles restent absentes et un avertissement est ajoute.
 

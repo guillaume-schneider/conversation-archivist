@@ -35,6 +35,8 @@ const UNIT_ROLE = /:(user|assistant|system|tool)$/i;
 
 /** Messages of the 2026-10 thread markup currently in the DOM, oldest first. */
 export function findThreadMessages(root: ParentNode = document): ThreadMessage[] {
+  // The widgets' sources and states are written on their replies first (src/content/dil-state.ts).
+  if (root === document) document.dispatchEvent(new CustomEvent("brinfolio:dil"));
   const units = outermost(Array.from(root.querySelectorAll(UNIT)).filter((element) => unitRole(element)));
   const replies = Array.from(root.querySelectorAll(REPLY_MARKER))
     .map((marker): Element | null => marker.parentElement)
@@ -75,6 +77,7 @@ export async function sweepTimeline(scroller: Element, capture: () => boolean | 
   const originalTop = scroller.scrollTop;
   const warnings: string[] = [];
   await scrollAndSettle(scroller, Number.MAX_SAFE_INTEGER, 100);
+  await layoutsDrawn(scroller, signal);
   // capture() returns true once the sweep has reached turns that are already archived.
   let joined = capture() === true;
   let stalled = 0;
@@ -86,6 +89,7 @@ export async function sweepTimeline(scroller: Element, capture: () => boolean | 
     const before = scroller.scrollTop;
     // At the oldest end the offset stops moving: wait longer for lazily loaded history.
     await scrollAndSettle(scroller, before - stepTowardOldest(scroller), stalled > 0 ? 400 : 100);
+    await layoutsDrawn(scroller, signal);
     joined = capture() === true;
     stalled = Math.abs(scroller.scrollTop - before) < 1 ? stalled + 1 : 0;
   }
@@ -107,6 +111,33 @@ function stepTowardOldest(scroller: Element): number {
   const tops = Array.from(scroller.querySelectorAll(TURN)).flatMap((turn) => boxTop(turn) ?? []);
   if (tops.length === 0) return Math.max(minimum, scroller.clientHeight * 0.8);
   return Math.max(minimum, view.bottom - scroller.clientHeight / 4 - Math.min(...tops));
+}
+
+/** A reply ChatGPT lays out (a diagram, a simulator): drawn only once on screen, after a deferred load. */
+const LAYOUT = "[data-dil-source-message-id]";
+
+/** A reply shown as its Markdown fallback while its layout loads, as src/content/dil-state.ts marks it. */
+const LAYOUT_LOADING = "[data-brinfolio-dil-loading]";
+
+/**
+ * Waits, up to maxMs, until the laid out replies in view are drawn: they come empty at first,
+ * then as their Markdown fallback, and a snapshot taken then would hold them without their
+ * layout. Those out of view are not waited for: the page does not draw them.
+ */
+async function layoutsDrawn(scroller: Element, signal: AbortSignal, maxMs = 5000): Promise<void> {
+  const view = scroller.getBoundingClientRect();
+  const visible = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    return box.bottom > view.top && box.top < view.bottom;
+  };
+  const pending = () => {
+    document.dispatchEvent(new CustomEvent("brinfolio:dil")); // marks the fallbacks shown now
+    return Array.from(scroller.querySelectorAll(LAYOUT)).some((layout) => !layout.textContent?.trim() && visible(layout))
+      || Array.from(scroller.querySelectorAll(LAYOUT_LOADING)).some(visible);
+  };
+  for (const deadline = Date.now() + maxMs; pending() && Date.now() < deadline && !signal.aborted;) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
 }
 
 async function scrollAndSettle(scroller: Element, top: number, quietMs: number): Promise<void> {
@@ -171,11 +202,30 @@ function outermost(elements: Element[]): Element[] {
  * layout is available: exchanges are ordered by where they sit on screen (older above),
  * messages within one exchange by document order. Without layout, document order.
  */
+/**
+ * Messages in the order they are shown. The virtualized timeline reuses its slots: a turn
+ * scrolled back into view may be mounted before older ones in the document (seen 2026-12:
+ * questions 12-13 ahead of 6-9), each placed on screen by itself. The screen decides; an
+ * element with no box of its own (display: contents, hidden) takes its nearest laid out
+ * ancestor's place, or else the place of the one before it in the document.
+ */
 function chronological(elements: Element[]): Element[] {
   const inDocument = elements.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-  const placed = inDocument.map((element, index) => ({ element, index, top: boxTop(element.closest(TURN) ?? element) }));
-  if (placed.some((item) => item.top === undefined)) return inDocument;
-  return placed.sort((a, b) => a.top! - b.top! || a.index - b.index).map((item) => item.element);
+  let previous = -Infinity;
+  const placed = inDocument.map((element, index) => {
+    const top = placeOf(element) ?? previous;
+    previous = top;
+    return { element, index, top };
+  });
+  return placed.sort((a, b) => a.top - b.top || a.index - b.index).map((item) => item.element);
+}
+
+function placeOf(element: Element): number | undefined {
+  for (let at: Element | null = element.closest(TURN) ?? element; at && at !== document.body; at = at.parentElement) {
+    const top = boxTop(at);
+    if (top !== undefined) return top;
+  }
+  return boxTop(element);
 }
 
 // Viewport top of an element's box; undefined when it has none (display: contents, not laid out).

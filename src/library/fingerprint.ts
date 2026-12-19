@@ -1,3 +1,4 @@
+import { isOutdated } from "../shared/capture-version";
 import type { ArchivedMessage, MessageRole, StoredArchive } from "../shared/schema";
 
 /**
@@ -20,9 +21,13 @@ export function fingerprint(message: Pick<ArchivedMessage, "id" | "role" | "text
   return { id: message.id, role: message.role, hash: (hash >>> 0).toString(36) };
 }
 
-/** The archive's messages, in the form `unarchived` compares. */
-export function archivedSet(archive: Pick<StoredArchive, "messages">): Set<string> {
-  return new Set(archive.messages.map(message => signature(fingerprint(message))));
+/**
+ * The archive's messages, in the form `unarchived` compares. An outdated one is left out: the
+ * page counts it as not archived yet, so that an update captures it again.
+ */
+export function archivedSet(archive: Pick<StoredArchive, "messages"> & Partial<Pick<StoredArchive, "provider">>): Set<string> {
+  const current = archive.messages.filter(message => !archive.provider || !isOutdated(archive.provider, message));
+  return new Set(current.map(message => signature(fingerprint(message))));
 }
 
 /** Messages of the page the archive lacks, or holds with another text (an edit, a reply unfinished then). */

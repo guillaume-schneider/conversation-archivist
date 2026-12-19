@@ -1,3 +1,8 @@
+import { normalizeWidgets } from "./chatgpt-widgets";
+import type { PageData } from "../shared/schema";
+import { normalizeGeminiWidgets } from "./gemini-widgets";
+import { normalizeClaudeWidgets } from "./claude-widgets";
+
 export interface CodeBlock {
   language?: string;
   filename?: string;
@@ -26,7 +31,8 @@ export function extractCodeBlock(pre: Element): CodeBlock {
  * HTML the sanitizer and the Markdown converter understand. Run it before sanitizing:
  * the sanitizer drops the data-* attributes these rules key on.
  */
-export function normalizeRichContent(root: Element): void {
+/** `page`: the message's data kept beside its markup (PageData), which the translators read. */
+export function normalizeRichContent(root: Element, page?: PageData): void {
   // Screen-reader headings ("You said:", "ChatGPT said:") are not visible content.
   for (const hidden of Array.from(root.querySelectorAll(".sr-only"))) hidden.remove();
   for (const block of Array.from(root.querySelectorAll("[data-code-block]"))) {
@@ -39,6 +45,9 @@ export function normalizeRichContent(root: Element): void {
     code.textContent = span.textContent ?? "";
     span.replaceWith(code);
   }
+  normalizeWidgets(root, page);
+  normalizeGeminiWidgets(root);
+  normalizeClaudeWidgets(root);
 }
 
 /**

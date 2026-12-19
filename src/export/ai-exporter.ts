@@ -1,4 +1,5 @@
 import type { ArchivedArtifact, ArchivedMessage, ArchivedSource, ConversationArchive, Provider } from "../shared/schema";
+import { renderMessage as rendered } from "../render/render";
 
 /**
  * « Format IA »: the conversation as an AI model reads it best, to paste in a chat or give as a
@@ -83,7 +84,8 @@ function renderMessage(message: ArchivedMessage, n: number, sources: ArchivedSou
   if (message.model) attributes.push(`modèle="${attribute(message.model)}"`);
   if (message.createdAt) attributes.push(`date="${day(message.createdAt)}"`);
   const parts: string[] = [];
-  const text = plainImages(message.markdown || message.text).trim();
+  const current = rendered(message);
+  const text = plainImages(current.markdown || current.text).trim();
   if (text) parts.push(text);
   if (files.length) parts.push(files.map(name => `[pièce jointe : ${name}]`).join("\n"));
   for (const artifact of artifacts) parts.push(renderArtifact(artifact));

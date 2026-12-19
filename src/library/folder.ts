@@ -1,4 +1,6 @@
 import { archiveBaseName } from "../export/filename";
+import { sha256Hex } from "../shared/utils";
+import { migrateArchive } from "../shared/migrate";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
 import { offlineHtml } from "../export/offline-assets";
@@ -10,6 +12,7 @@ import { DRIVE_FOLDER, driveSignedIn } from "./gdrive";
 import { findFoldersFile, importFolders, syncFolderList } from "./folders";
 import { syncFolioList } from "./folios";
 import { syncFilList } from "./fils";
+import { RENDER_VERSION } from "../render/render";
 import { clearDownloadsIndex, downloadsAvailable, openDownloadsFolder } from "./downloads-folder";
 import { MemoryFolder } from "./memory-folder";
 import { noteSync } from "./sync-settings";
@@ -144,19 +147,21 @@ export async function folderState(): Promise<FolderState> {
   const handle = await getFolder();
   if (!handle) return { state: "none", via };
   const permission = await handle.queryPermission(ACCESS);
-  const pending = (await pendingWork()).length;
+  const pending = (await pendingWork(true)).length;
   return { state: permission === "granted" ? "ready" : "disconnected", via, name: handle.name, pending };
 }
 
 type Work = { summary: ArchiveSummary; record?: SyncRecord } | { deleted: SyncRecord };
 
-async function pendingWork(): Promise<Work[]> {
+/** `rendered`: a folder of its own, whose pages are written again when the rendering changes. */
+async function pendingWork(rendered = false): Promise<Work[]> {
   const [summaries, records] = await Promise.all([listArchives(), listSyncRecords()]);
   const byKey = new Map(records.map(record => [record.key, record]));
   const work: Work[] = records.filter(record => record.deleted).map(deleted => ({ deleted }));
   for (const summary of summaries) {
     const record = byKey.get(summary.key);
-    if (!record || record.deleted || record.updatedAt !== summary.updatedAt) work.push({ summary, ...(record ? { record } : {}) });
+    const stale = !record || record.deleted || record.updatedAt !== summary.updatedAt || (rendered && record.render !== RENDER_VERSION);
+    if (stale) work.push({ summary, ...(record ? { record } : {}) });
   }
   return work;
 }
@@ -184,7 +189,7 @@ export async function syncFolder(interactive: boolean): Promise<SyncReport> {
     report.failures.push("Fils — " + (error instanceof Error ? error.message : String(error)));
   });
   const used = new Set((await listSyncRecords()).map(record => record.folder));
-  const works = await pendingWork();
+  const works = await pendingWork(true);
   startSync();
   for (const [n, work] of works.entries()) {
     if (syncCancelled()) {
@@ -263,7 +268,7 @@ export async function writeArchive(root: FolderHandle, folder: string, key: stri
   await writeFile(dir, "conversation.md", exportMarkdown(archive));
   await writeFile(dir, "conversation.html", offlineHtml(archive));
   await writeFile(dir, "conversation.json", exportJson(archive));
-  if (record) await putSyncRecord({ key, folder, updatedAt: archive.updatedAt });
+  if (record) await putSyncRecord({ key, folder, updatedAt: archive.updatedAt, render: RENDER_VERSION });
   return archive;
 }
 
@@ -345,6 +350,7 @@ export function checkArchive(archive: StoredArchive): void {
   if (!/^(chatgpt|claude|gemini):[\w-]+$/.test(archive.key) || !Array.isArray(archive.messages) || !Array.isArray(archive.attachments)) {
     throw new Error("conversation.json illisible");
   }
+  migrateArchive(archive);
 }
 
 /** Puts a folder's archive and its files into the library, in place of the local version. */
@@ -365,7 +371,9 @@ export async function restoreArchive(dir: FolderHandle, archive: StoredArchive):
       item.warnings = ["ASSET_UNAVAILABLE"];
       continue;
     }
-    await putFile({ key: archive.key, id: item.id, mime: item.mimeType ?? (file.type || "application/octet-stream"), bytes: await file.arrayBuffer() });
+    const bytes = await file.arrayBuffer();
+    if (!item.sha256) { const digest = await sha256Hex(bytes); if (digest) item.sha256 = digest; }
+    await putFile({ key: archive.key, id: item.id, mime: item.mimeType ?? (file.type || "application/octet-stream"), bytes });
   }
   const local = await readArchive(archive.key);
   const kept = new Set(archive.attachments.map(item => item.id));

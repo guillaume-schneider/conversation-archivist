@@ -5,6 +5,7 @@ import type { ArchivedMessage, MessageRole } from "../shared/schema";
 import { inferRole, stableId, textOf } from "../shared/utils";
 import type { AdapterSelectors } from "../adapters/types";
 import { registerMessageWrapper } from "./message-wrapper";
+import { captureMarkup, MARKUP_FORMAT, RENDER_VERSION, renderMarkup, type Rendered } from "../render/render";
 
 export interface MessageParts {
   /** The element that bounds the message; sources and attachments are searched in it. */
@@ -43,23 +44,20 @@ export function messageIdFor(providerPrefix: string, key: string): string {
 
 export function buildMessage(providerPrefix: string, parts: MessageParts): ArchivedMessage {
   const contents = parts.contents.length > 0 ? parts.contents : [parts.wrapper];
-  const rawHtml = contents.length === 1 ? contents[0]!.innerHTML : contents.map((content) => content.outerHTML).join("\n");
-  const blocks = contents.map((content) => {
-    const copy = content.cloneNode(true) as Element;
-    normalizeRichContent(copy);
-    return copy;
-  });
-  const html = sanitizeHtml(
-    blocks.length === 1 ? blocks[0]!.innerHTML : blocks.map((block) => `<div>${block.innerHTML}</div>`).join("")
-  );
+  // The capture keeps the page's markup; what is shown is rendered from it (render/render.ts),
+  // here as whenever the archive is shown. The html, text and markdown kept are a cache of it.
+  const { markup, page } = captureMarkup(contents);
+  const rendered = renderMarkup(markup, page ? { page } : {});
+  const { html, text, markdown } = rendered ?? renderCopies(contents);
   const message: ArchivedMessage = {
     id: messageIdFor(providerPrefix, parts.id),
     index: parts.index,
     role: parts.role,
-    text: blocks.map(textOf).filter(Boolean).join("\n\n"),
-    markdown: htmlToMarkdown(html),
+    text,
+    markdown,
     html,
-    rawHtml,
+    rawHtml: rendered ? markup : contents.length === 1 ? contents[0]!.innerHTML : contents.map((content) => content.outerHTML).join("\n"),
+    ...(rendered ? { markup: MARKUP_FORMAT, render: RENDER_VERSION, ...(page ? { page } : {}) } : {}),
     sourceRefs: [],
     attachmentRefs: [],
     artifactRefs: [],
@@ -67,6 +65,17 @@ export function buildMessage(providerPrefix: string, parts: MessageParts): Archi
   };
   registerMessageWrapper(message, parts.wrapper);
   return message;
+}
+
+/** A page's markup XML cannot read back: rendered once, from copies of its blocks, and kept as is. */
+function renderCopies(contents: Element[]): Rendered {
+  const blocks = contents.map((content) => {
+    const copy = content.cloneNode(true) as Element;
+    normalizeRichContent(copy);
+    return copy;
+  });
+  const html = sanitizeHtml(blocks.length === 1 ? blocks[0]!.innerHTML : blocks.map((block) => `<div>${block.innerHTML}</div>`).join(""));
+  return { html, text: blocks.map(textOf).filter(Boolean).join("\n\n"), markdown: htmlToMarkdown(html) };
 }
 
 function collectMessageElements(selectors: AdapterSelectors): Element[] {

@@ -8,6 +8,10 @@ Brinfolio s’appelait auparavant Conversation Archivist. Les dossiers de copie 
 
 Elle ne contacte aucun serveur d'archivage, ne contient pas de telemetrie, ne charge pas de script distant et n'utilise pas d'API privee ChatGPT, Claude ou Gemini. L'extraction se fait depuis le DOM visible ou charge dans l'onglet.
 
+Seule exception : sur ChatGPT, un petit script lu dans la page elle-même (`src/content/dil-state.ts`) relève, au moment de la capture, la description des réponses mises en page (simulateurs à curseurs, sources des pastilles), que la page garde en mémoire sans l'écrire dans le DOM. Rien de cette description n'est exécuté : seules les bornes des curseurs et des formules arithmétiques sont conservées, puis recalculées par le lecteur quand on bouge un curseur. Si ChatGPT range ces informations ailleurs, les valeurs restent celles de la capture.
+
+Les icônes de sites que ChatGPT affiche à côté d'un produit ou dans une pastille de source viennent du service de favicons de Google, que la page ne peut pas lire. Le service worker les télécharge une fois à la capture, sans cookie (`src/content/favicons.ts`), et les écrit dans l'archive en `data:` : le lecteur et les exports n'en chargent jamais à distance. Ces requêtes ne portent que les domaines que ChatGPT vient lui-même de demander à Google. Une icône indisponible est simplement omise.
+
 ## Installation
 
 ```bash
@@ -38,6 +42,8 @@ Les fichiers sont enregistres par l'onglet lui-meme, dans le dossier de telechar
 « Enregistrer dans les archives » garde la conversation dans l’extension et la met à jour aux visites suivantes ; la page « Archives » permet de les consulter, exporter et supprimer.
 
 Sur une conversation archivée, l’icône de l’extension affiche le nombre de messages chargés que l’archive n’a pas encore (nouveaux ou modifiés), et le bouton du popup devient « Mettre à jour l’archive (+N) ». La vérification a lieu quand la page ne bouge plus depuis 3 secondes, jamais pendant un export.
+
+Quand l’extension apprend à mieux capturer un type de message (par exemple les mises en page et simulateurs de ChatGPT), les messages archivés avant et concernés sont comptés dans ce « +N » : la mise à jour suivante les recapture, même si leur texte n’a pas changé, en gardant leurs fichiers, leurs brins et leur historique. La liste de ces changements et des messages qu’ils concernent est dans `src/shared/capture-version.ts`.
 
 « Mettre à jour » (sur une archive) ou « Tout mettre à jour » (page « Archives ») ouvre chaque conversation dans une fenêtre à part, avec votre session, la met à jour comme le bouton du popup, puis referme la fenêtre. Laissez-la ouverte, même derrière les autres : réduite, les sites ne chargent plus les messages. « Vérifier les nouveaux messages » fait de même sans rien enregistrer : chaque conversation est ouverte, ses messages chargés (les plus récents) sont comparés à l’archive, et chaque ligne indique combien manquent. « Mettre à jour celles qui ont du nouveau » ne met ensuite à jour que celles-là. Une conversation qui ne s’affiche pas en 45 secondes (connexion requise, conversation supprimée) est signalée en échec, sans rien modifier.
 

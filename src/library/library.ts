@@ -1,6 +1,7 @@
 import "./library.css";
 import { archiveBaseName, safeFilename } from "../export/filename";
 import { activateReader } from "../export/reader";
+import { evaluateDilExpression } from "../shared/dil-expression";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
 import { estimateTokens, exportForAi, exportManyForAi } from "../export/ai-exporter";
@@ -30,7 +31,8 @@ import {
 import { checkText, RefreshSession, refreshText } from "./refresh";
 import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, type RelayProgress } from "./relay";
 import type { RelayChoices, RelayModel } from "../content/relay";
-import readerStyles from "../export/reader.css?raw";
+import baseStyles from "../export/reader.css?raw";
+import componentStyles from "../export/components.css?raw";
 import relayStyles from "./relay.css?raw";
 import { endBrins, flashBrin, showBrins } from "./brin-reader";
 import { setUpPicker } from "./brin-picker";
@@ -41,8 +43,12 @@ import { filsOf, isStatus, listFils } from "./fils";
 import { inFolder, renderFils } from "./fil-view";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
 import { searchArchive, searchTerms, type ArchiveMatch } from "./search";
-import { listArchives, readArchive, readFiles, renameArchive, type StoredFile } from "./store";
+import { listArchives, readArchive, readFiles, refreshCache, renameArchive, type StoredFile } from "./store";
+import { refreshDerived } from "../render/derived";
+import { RENDER_VERSION } from "../render/version";
 import { cleanTag, deleteTag, hasTag, MAX_TAGS, renameTag, sameTag, setTags, tagCounts } from "./tags";
+
+const readerStyles = baseStyles + "\n" + componentStyles;
 
 /** The list's renders: one started after another makes the earlier one stop, so that slower reads never show older data over newer. Declared first: the page renders as it loads. */
 let listRender = 0;
@@ -116,7 +122,21 @@ search.addEventListener("input", () => {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && reader.hidden) void renderList().then(() => backgroundSync());
 });
-void route().then(() => backgroundSync());
+void route().then(() => backgroundSync()).then(() => refreshAllDerived());
+
+/**
+ * Brings the rendering kept with each archive up to date after RENDER_VERSION changed
+ * (render/derived.ts), one archive at a time while the page is idle: search and the AI format
+ * read it. What is shown does not wait for it: it is rendered again as it is opened.
+ */
+async function refreshAllDerived(): Promise<void> {
+  const idle = () => new Promise<void>(resolve => typeof requestIdleCallback === "function" ? requestIdleCallback(() => resolve(), { timeout: 2000 }) : setTimeout(resolve, 50));
+  const stale = (await listArchives().catch(() => [])).filter(summary => summary.render !== RENDER_VERSION);
+  for (const summary of stale) {
+    await idle();
+    await refreshCache(summary.key, refreshDerived).catch(() => undefined);
+  }
+}
 // Archived from a conversation, or received from another browser: the list follows.
 if (typeof chrome !== "undefined") {
   chrome.runtime?.onMessage?.addListener((request: { type?: string }) => {
@@ -1936,7 +1956,7 @@ async function runSession(kind: Run, archives: ArchiveSummary[], button?: HTMLBu
         if (outcome.status === "failed") failed++;
         else {
           behind.delete(summary.key);
-          if (outcome.update.added + outcome.update.edited + outcome.update.superseded) changed++;
+          if (outcome.update.added + outcome.update.edited + outcome.update.superseded + (outcome.update.refreshed ?? 0)) changed++;
         }
         show({ text: refreshText(outcome), failed: outcome.status === "failed" });
       }
@@ -2716,7 +2736,7 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     // The exported page lists its brins at the end: here they are marked in the thread instead.
     parsed.querySelector(".brins-export")?.remove();
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
-    activateReader(root);
+    activateReader(root, evaluateDilExpression);
     showBrins(root, archive);
     setUpRelay(archive); // At once: on a refresh in place, the field must not blink out.
     previousUrls.forEach(url => URL.revokeObjectURL(url));

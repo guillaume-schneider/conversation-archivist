@@ -235,6 +235,11 @@ chrome.runtime.onMessage.addListener((request, sender, respond) => {
     void cropPreview(sender.tab, request).then(respond, error => respond({ failure: String(error) }));
     return true;
   }
+  if (request?.type === "ARCHIVIST_FAVICON" && siteProviders[sender.origin ?? ""]) {
+    if (typeof request.url !== "string" || !/^https:\/\/www\.google\.com\/s2\/favicons\?/.test(request.url)) return;
+    void readFavicon(request.url).then(respond, () => respond({}));
+    return true;
+  }
   if (request?.type !== "ARCHIVIST_GEMINI_IMAGE" || sender.origin !== "https://gemini.google.com") return;
   if (typeof request.url !== "string" || !request.url.startsWith("https://lh3.googleusercontent.com/")) return;
   void readImage(request.url).then(respond, error => respond({
@@ -279,6 +284,15 @@ async function readImage(url: string) {
     bytes.set(chunk, cursor);
     cursor += chunk.length;
   }
+  return encodeImage(bytes, mime);
+}
+
+/** A site icon from Google's favicon service (it redirects to gstatic.com): small, no cookie sent. */
+async function readFavicon(url: string) {
+  const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000) });
+  const mime = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (!response.ok || !mime.startsWith("image/") || !bytes.length || bytes.length > 64 * 1024) return {};
   return encodeImage(bytes, mime);
 }
 
