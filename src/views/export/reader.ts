@@ -519,11 +519,17 @@ export function activateReader(root: Document | ShadowRoot, evaluate?: (source: 
   // piece of code or a table of a message, a few actions appear in the margin. Copy keeps the
   // formatting (HTML, with plain text beside it: a table pastes as cells in a spreadsheet);
   // a table also copies as Markdown, saves as CSV (« ; », for spreadsheets set to French) and
-  // enlarges. Where the page keeps brins (the Archives page sets root.bfKeepBlock), « Retenir »
-  // keeps the whole block.
+  // enlarges. Where the page keeps brins (the Archives page sets its hooks on root before the
+  // reader is activated: bfKeepBlock, bfKeepMessage, bfMarkdown), « Retenir » keeps the whole
+  // block.
   const BLOCKS = "p, ul, ol, blockquote, pre, .bf-table, h1, h2, h3, h4, h5, h6";
   const INSIDE = "p, li, blockquote, pre, .bf-table, .bf-box, .bf-card, .bf-grid, .bf-row, details, .bf-block-tools";
-  const keepHook = () => (root as unknown as { bfKeepBlock?: (block: Element) => void }).bfKeepBlock;
+  const hooks = root as unknown as {
+    bfKeepBlock?: (block: Element) => void;
+    bfKeepMessage?: (article: HTMLElement, button: HTMLElement) => void;
+    bfMarkdown?: (section: Element) => string;
+  };
+  const keepHook = () => hooks.bfKeepBlock;
   const cellText = (cell: Element) => (cell.textContent ?? "").replace(/\s+/g, " ").trim();
   const rowsOf = (table: HTMLTableElement) => Array.from(table.rows, row => Array.from(row.cells, cellText));
   const markdownOf = (table: HTMLTableElement) => {
@@ -592,15 +598,17 @@ export function activateReader(root: Document | ShadowRoot, evaluate?: (source: 
   tools.hidden = true;
   let pointed: Element | undefined;
   let hideTimer = 0;
-  const action = (icon: string, label: string, act: () => Promise<boolean | void> | boolean | void) => {
+  const action = (icon: string, label: string, act: (button: HTMLButtonElement) => Promise<boolean | void> | boolean | void) => {
     const button = page2.createElement("button");
     button.type = "button";
     button.title = label;
     button.setAttribute("aria-label", label);
     button.innerHTML = svg(icon);
+    // Pressed without taking the focus: a selection made before stays (« Retenir » keeps it).
+    button.addEventListener("pointerdown", event => event.preventDefault());
     button.onclick = event => {
       event.stopPropagation();
-      void Promise.resolve(act()).then(done => {
+      void Promise.resolve(act(button)).then(done => {
         if (done === false) return;
         button.innerHTML = svg("done");
         button.classList.add("bf-done");
@@ -660,10 +668,12 @@ export function activateReader(root: Document | ShadowRoot, evaluate?: (source: 
     const column = (article.closest(".thread")?.parentElement ?? article).getBoundingClientRect();
     const first = Math.min(box.height, parseFloat(getComputedStyle(block).lineHeight) || 24);
     const width = tools.offsetWidth || 30;
-    const roomy = box.left - column.left > width + 10;
+    // Outside the bubble a question is shown in, never over its text.
+    const edge = article.classList.contains("user") ? home.left : box.left;
+    const roomy = edge - column.left > width + 10;
     tools.classList.toggle("bf-block-tools-over", !roomy);
     tools.style.top = (box.top - home.top + (roomy ? Math.max(0, (first - 28) / 2) : 0)) + "px";
-    tools.style.left = (roomy ? box.left - home.left - width - 6 : box.right - home.left - tools.offsetWidth) + "px";
+    tools.style.left = (roomy ? edge - home.left - width - 6 : box.right - home.left - tools.offsetWidth) + "px";
   };
   const hide = () => {
     clearTimeout(hideTimer);
@@ -693,5 +703,37 @@ export function activateReader(root: Document | ShadowRoot, evaluate?: (source: 
     const to = (event as MouseEvent).relatedTarget as Node | null;
     if (!to || !(pointed?.contains(to) || tools.contains(to))) hide();
   });
+
+  // Message tools (bf-message-tools): under each reply, as the sites show them, and under each
+  // question when pointed at. Copy takes the whole message, its formatting kept; where the page
+  // gives Markdown (bfMarkdown), as Markdown too; where it keeps brins, « Retenir » keeps the
+  // passage selected in it, or offers the whole message.
+  const messageText = (section: Element) => Array.from(section.children, child => {
+    if (child.matches(".bf-block-tools")) return "";
+    if (child.matches(BLOCKS)) return plainOf(child);
+    return (cleanCopy(child).textContent ?? "").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+  }).filter(Boolean).join("\n\n");
+  for (const article of Array.from(root.querySelectorAll<HTMLElement>("article"))) {
+    const section = article.querySelector(":scope > section");
+    if (!section || !(section.textContent ?? "").trim() || article.querySelector(":scope > .bf-message-tools")) continue;
+    const question = article.classList.contains("user");
+    const row = page2.createElement("div");
+    row.className = "bf-message-tools";
+    row.setAttribute("role", "toolbar");
+    row.setAttribute("aria-label", question ? "Actions de la question" : "Actions de la réponse");
+    row.append(action("copy", question ? "Copier la question" : "Copier la réponse", () => copyText(messageText(section), cleanCopy(section).innerHTML)));
+    if (hooks.bfMarkdown) {
+      const markdown = hooks.bfMarkdown;
+      row.append(action("markdown", "Copier en Markdown", () => copyText(markdown(cleanCopy(section)))));
+    }
+    if (hooks.bfKeepMessage) {
+      const keepMessage = hooks.bfKeepMessage;
+      row.append(action("keep", "Retenir (la sélection, ou le message entier)", button => {
+        keepMessage(article, button);
+        return false;
+      }));
+    }
+    section.after(row);
+  }
   refresh();
 }

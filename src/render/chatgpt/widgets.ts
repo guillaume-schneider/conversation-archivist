@@ -50,7 +50,7 @@ export function normalizeWidgets(root: Element, page?: PageData): void {
   // A figure ChatGPT draws (a diagram, a chart) comes as an SVG picture, its text coloured for
   // the theme it was drawn in: written into the page instead, its text follows the reader's.
   for (const image of Array.from(root.querySelectorAll("img[data-d-component='svg']"))) {
-    const figure = svgFigure(image.getAttribute("src") ?? "", doc);
+    const figure = svgFigure(image.getAttribute("src") ?? "", doc, image.getAttribute("style") ?? "");
     if (figure) image.replaceWith(figure);
     else image.classList.add("bf-figure");
   }
@@ -104,7 +104,13 @@ function widgetClasses(element: Element): string[] {
   const tokens: string[] = [];
   // A list item's text is wrapped in a « label »: it is no label.
   if (element.hasAttribute("data-d-list-item-content")) return ["bf-item"];
-  if (component === "icon" && element.tagName.toLowerCase() === "svg") tokens.push("bf-icon");
+  if (component === "icon" && element.tagName.toLowerCase() === "svg") {
+    tokens.push("bf-icon");
+    // Its size, as ChatGPT gives it (font-size: 20px): the reader's icons are 1.15em otherwise.
+    const pixels = Number(style.match(/font-size:\s*(\d+)px/)?.[1] ?? 0);
+    if (pixels >= 24) tokens.push("bf-icon-lg");
+    else if (pixels >= 20) tokens.push("bf-icon-md");
+  }
   else if (LAID_OUT.has(component) && !(inline && component === "box")) tokens.push("bf-" + component);
   const attr = (name: string) => element.getAttribute("data-d-" + name);
   // A plain text keeps its size, tone and dotted underline (a note in small grey, a product's name).
@@ -119,6 +125,15 @@ function widgetClasses(element: Element): string[] {
   const size = attr("size");
   if (size && SIZES.has(size)) tokens.push("bf-size-" + size);
   if (/(?:^|;)\s*flex:\s*1\b/.test(style)) tokens.push("bf-grow");
+  // A square of a set size (a number, an icon in its tile): kept at that size, its content centred.
+  const width = Number(style.match(/(?:^|;)\s*width:\s*(\d+)px/)?.[1] ?? 0);
+  const height = Number(style.match(/(?:^|;)\s*height:\s*(\d+)px/)?.[1] ?? 0);
+  if (element.hasAttribute("data-d-has-width") && width && width === height && width <= 96) {
+    tokens.push("bf-tile", "bf-tile-" + [24, 32, 40, 44, 48, 56, 64, 80, 96].find(size => size >= width));
+  }
+  // The space between its items, in ChatGPT's steps of 4 px.
+  const gap = style.match(/(?:^|;)\s*gap:\s*calc\(var\(--spacing[^)]*\)\s*\*\s*(\d+)\)/)?.[1];
+  if (gap && Number(gap) <= 8) tokens.push("bf-gap-" + gap);
   const columns = style.match(/grid-template-columns:\s*repeat\(\s*(\d+)/)?.[1];
   if (columns && Number(columns) >= 1 && Number(columns) <= 6) tokens.push("bf-cols-" + columns);
   const padBlock = style.match(/padding-block:\s*calc\(var\(--spacing[^)]*\)\s*\*\s*(\d)\)/)?.[1];
@@ -276,7 +291,12 @@ const CITES_MAX = 12;
  * The SVG a data URL holds, as an element of `doc`: parsed as XML (nothing loads or runs),
  * its handlers and theme colour taken off; the sanitizer keeps its shapes and text only.
  */
-function svgFigure(src: string, doc: Document): Element | undefined {
+/**
+ * `style`: the picture's own. One drawn at a set height over the whole width (the lines that
+ * join a box to the ones under it) is stretched to that width, its lines kept thin, so that
+ * they meet the boxes they join wherever the reader's width puts them.
+ */
+function svgFigure(src: string, doc: Document, style = ""): Element | undefined {
   const data = src.match(/^data:image\/svg\+xml(?:;charset=[\w-]+)?,([\s\S]*)$/i)?.[1];
   if (!data || data.length > 400_000) return undefined;
   let text: string;
@@ -291,6 +311,15 @@ function svgFigure(src: string, doc: Document): Element | undefined {
   const figure = doc.importNode(parsed, true) as Element;
   figure.setAttribute("class", "bf-figure");
   figure.setAttribute("role", "img");
+  const height = Number(style.match(/(?:^|;)\s*height:\s*(\d+)px/)?.[1] ?? 0);
+  if (height && height <= 200 && /(?:^|;)\s*width:\s*100%/.test(style) && !figure.querySelector("text")) {
+    figure.setAttribute("class", "bf-figure bf-figure-stretch");
+    figure.setAttribute("preserveAspectRatio", "none");
+    figure.setAttribute("height", String(height));
+    for (const shape of Array.from(figure.querySelectorAll("path, line, polyline, polygon, rect, circle, ellipse"))) {
+      shape.setAttribute("vector-effect", "non-scaling-stroke");
+    }
+  }
   return figure;
 }
 

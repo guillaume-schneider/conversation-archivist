@@ -90,15 +90,6 @@ function wire(root: ShadowRoot): void {
   }
   if (wired.has(root)) return;
   wired.add(root);
-  // « Retenir » of the reader's block tools (reader.ts): the whole paragraph, list, quote or table.
-  (root as ShadowRoot & { bfKeepBlock?: (block: Element) => void }).bfKeepBlock = block => {
-    const section = messageSection(block);
-    if (!section || !shown) return;
-    const range = document.createRange();
-    range.selectNodeContents(block);
-    pick = { article: section.parentElement as HTMLElement, section, range };
-    void keep();
-  };
   root.addEventListener("click", event => {
     const mark = (event.target as Element).closest?.("mark.brin") as HTMLElement | null;
     // The end of a selection made over a kept passage is not a click on it.
@@ -224,7 +215,8 @@ function wholeMessage(article: HTMLElement): BrinInput | undefined {
   return { messageId: article.id, quote: quoteOf(text, 0, text.length), markdown: htmlToMarkdown(section.innerHTML) };
 }
 
-async function keepInput(home: HTMLElement, input: BrinInput): Promise<void> {
+/** `place`: where its panel opens, when not under its first mark (kept from a message's « Retenir »). */
+async function keepInput(home: HTMLElement, input: BrinInput, place?: { below: HTMLElement; beside: HTMLElement }): Promise<void> {
   const key = shown?.key;
   if (!key) return;
   try {
@@ -234,7 +226,8 @@ async function keepInput(home: HTMLElement, input: BrinInput): Promise<void> {
     await reload();
     const article = articleById(kept.brin.messageId) ?? home;
     const mark = article.querySelector<HTMLElement>(`mark.brin[data-brin="${kept.brin.id}"]`) ?? undefined;
-    openEditor(kept.brin, article, { fresh: true, ...(mark ? { below: mark } : {}) });
+    const near = place && article.contains(place.below) ? place : undefined;
+    openEditor(kept.brin, article, { fresh: true, ...(near ? { below: near.below, beside: near.beside, returnTo: near.beside } : mark ? { below: mark } : {}) });
   } catch (error) {
     showError(home, error);
   }
@@ -272,44 +265,78 @@ function showHint(root: ShadowRoot): void {
   first.before(hint);
 }
 
-/** « Retenir » in a message's header: keeps the selection in it, or says how, and offers the whole message. */
-function addButton(article: HTMLElement): HTMLButtonElement {
-  const add = document.createElement("button");
-  add.type = "button";
-  add.className = "brin-add";
-  add.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Retenir</span>';
-  add.title = "Retenir un passage de ce message comme brin";
-  add.setAttribute("aria-label", "Retenir un passage de ce message");
-  add.setAttribute("aria-haspopup", "dialog");
-  // Pressed without taking the focus: a selection made before stays.
-  add.addEventListener("pointerdown", event => event.preventDefault());
-  add.addEventListener("click", () => {
-    const found = selected();
-    if (found?.article === article) {
-      pick = { article, section: found.section, range: found.range.cloneRange() };
-      void keep();
-      return;
-    }
-    if (panel?.dataset.how === "true" && panel.parentElement === article) return closePanel(true);
-    const element = openPanel(article, undefined, "Retenir un passage", add);
-    element.dataset.how = "true";
-    const title = document.createElement("h2");
-    title.textContent = "Retenir un passage";
-    element.append(title, paragraph("Sélectionnez à la souris le passage à garder : « Retenir » apparaît à côté (ou appuyez sur R). Vous pouvez aussi garder le message en entier.", "brin-how"));
-    const actions = document.createElement("div");
-    actions.className = "brin-actions";
-    actions.append(
-      button("Fermer", "", () => closePanel(true)),
-      button("Retenir tout le message", "primary", () => {
-        const input = wholeMessage(article);
-        closePanel(false);
-        if (input) void keepInput(article, input);
-      })
-    );
-    element.append(actions);
-    actions.querySelector<HTMLButtonElement>(".primary")!.focus();
-  });
-  return add;
+/**
+ * The reader's hooks (reader.ts), set on its root before it is activated: « Retenir » of a
+ * block's tools and of a message's, and the Markdown its « Copier en Markdown » gives.
+ */
+export function prepareReader(root: ShadowRoot): void {
+  const hooks = root as ShadowRoot & {
+    bfKeepBlock?: (block: Element) => void;
+    bfKeepMessage?: (article: HTMLElement, button: HTMLElement) => void;
+    bfMarkdown?: (section: Element) => string;
+  };
+  // The whole paragraph, list, quote or table.
+  hooks.bfKeepBlock = block => {
+    const section = messageSection(block);
+    if (!section || !shown) return;
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    pick = { article: section.parentElement as HTMLElement, section, range };
+    void keep();
+  };
+  hooks.bfKeepMessage = keepMessage;
+  hooks.bfMarkdown = section => htmlToMarkdown(section.innerHTML);
+}
+
+/**
+ * « Retenir » under a message: keeps the selection made in it. Without one, the first time in a
+ * conversation, a small note beside the button says how to keep a passage only, and offers the
+ * whole message; after that, the whole message is kept at once (its panel can take it back).
+ */
+function keepMessage(article: HTMLElement, trigger: HTMLElement): void {
+  const found = selected();
+  if (found?.article === article) {
+    pick = { article, section: found.section, range: found.range.cloneRange() };
+    void keep();
+    return;
+  }
+  const place = { below: trigger.parentElement ?? trigger, beside: trigger };
+  const whole = () => {
+    const input = wholeMessage(article);
+    if (input) void keepInput(article, input, place);
+  };
+  if (shown && howSeen(shown.key)) return whole();
+  if (panel?.dataset.how === "true" && panel.parentElement === article) return closePanel(true);
+  if (shown) howDone(shown.key);
+  const element = openPanel(article, place.below, "Retenir un passage", trigger, place.beside);
+  element.dataset.how = "true";
+  element.classList.add("brin-pop");
+  element.append(paragraph("Pour ne garder qu’un passage, sélectionnez-le : « Retenir » apparaît à côté (ou touche R).", "brin-how"));
+  const actions = document.createElement("div");
+  actions.className = "brin-actions";
+  actions.append(
+    button("Fermer", "", () => closePanel(true)),
+    button("Retenir tout le message", "primary", () => {
+      closePanel(false);
+      whole();
+    })
+  );
+  element.append(actions);
+  actions.querySelector<HTMLButtonElement>(".primary")!.focus();
+}
+
+/** The conversations where « Retenir » has said how once: there, it keeps the whole message at once. */
+const HOW = "archivist.brins.how";
+
+function howSeen(key: string): boolean {
+  try { return (JSON.parse(localStorage.getItem(HOW) ?? "[]") as string[]).includes(key); } catch { return false; }
+}
+
+function howDone(key: string): void {
+  try {
+    const seen = (JSON.parse(localStorage.getItem(HOW) ?? "[]") as string[]).filter(each => each !== key);
+    localStorage.setItem(HOW, JSON.stringify([...seen, key].slice(-500)));
+  } catch { /* Private browsing: said again next time. */ }
 }
 
 /** Reads the archive's brins again and marks them. */
@@ -352,15 +379,14 @@ function render(): void {
     else if (own) add(own, { brin, changed: true });
     else elsewhere.push({ brin, changed: true });
   }
-  // Each message's header: how many brins it holds, and « Retenir ».
+  // Each message's header: how many brins it holds (« Retenir » is under the message, reader.ts).
   for (const article of articles) {
     const header = article.querySelector(":scope > header");
-    if (!header || !sectionOf(article)?.textContent?.trim()) continue;
+    const list = entries.get(article);
+    if (!header || !list) continue;
     const head = document.createElement("span");
     head.className = "brin-head";
-    const list = entries.get(article);
-    if (list) head.append(marker(article, list));
-    head.append(addButton(article));
+    head.append(marker(article, list));
     header.append(head);
   }
   if (elsewhere.length) {
@@ -423,7 +449,8 @@ function marker(home: HTMLElement, list: Entry[]): HTMLButtonElement {
 
 // ——— Panels ———
 
-function openPanel(home: HTMLElement, below: HTMLElement | undefined, label: string, returnTo?: HTMLElement): HTMLElement {
+/** `beside`: the button it opens from, its left edge lined up with it rather than on the right. */
+function openPanel(home: HTMLElement, below: HTMLElement | undefined, label: string, returnTo?: HTMLElement, beside?: HTMLElement): HTMLElement {
   closePanel(false);
   const element = document.createElement("div");
   element.className = "brin-panel";
@@ -440,6 +467,11 @@ function openPanel(home: HTMLElement, below: HTMLElement | undefined, label: str
   const top = typeof anchor.getBoundingClientRect === "function" && home.getBoundingClientRect().height
     ? anchor.getBoundingClientRect().bottom - home.getBoundingClientRect().top + 6 : 0;
   element.style.top = Math.max(top, 0) + "px";
+  if (beside && typeof beside.getBoundingClientRect === "function") {
+    element.classList.add("brin-panel-beside");
+    if (home.classList.contains("user")) element.style.right = "0";
+    else element.style.left = Math.max(0, beside.getBoundingClientRect().left - home.getBoundingClientRect().left) + "px";
+  }
   home.append(element);
   panel = element;
   panelReturn = returnTo ?? (home.querySelector<HTMLElement>(".brin-marker") ?? undefined);
@@ -527,8 +559,8 @@ export function splitLabels(text: string): string[] {
   return normalizeLabels(text.split(/[,;]/));
 }
 
-function openEditor(brin: Brin, home: HTMLElement, { fresh = false, changed = false, below, returnTo }: { fresh?: boolean; changed?: boolean; below?: HTMLElement; returnTo?: HTMLElement } = {}): void {
-  const element = openPanel(home, below, fresh ? "Brin retenu" : "Brin", returnTo);
+function openEditor(brin: Brin, home: HTMLElement, { fresh = false, changed = false, below, beside, returnTo }: { fresh?: boolean; changed?: boolean; below?: HTMLElement; beside?: HTMLElement; returnTo?: HTMLElement } = {}): void {
+  const element = openPanel(home, below, fresh ? "Brin retenu" : "Brin", returnTo, beside);
   const title = document.createElement("h2");
   title.textContent = fresh ? "Brin retenu" : "Brin";
   element.append(title);

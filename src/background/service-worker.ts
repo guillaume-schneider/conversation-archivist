@@ -240,18 +240,29 @@ chrome.runtime.onMessage.addListener((request, sender, respond) => {
     void readFavicon(request.url).then(respond, () => respond({}));
     return true;
   }
-  if (request?.type !== "ARCHIVIST_GEMINI_IMAGE" || sender.origin !== "https://gemini.google.com") return;
-  if (typeof request.url !== "string" || !request.url.startsWith("https://lh3.googleusercontent.com/")) return;
-  void readImage(request.url).then(respond, error => respond({
+  if (request?.type !== "ARCHIVIST_IMAGE" || typeof request.url !== "string") return;
+  // The pictures a site shows from its own image host, which its page cannot read (no CORS
+  // grant): Google's for Gemini, OpenAI's for ChatGPT (the pictures of its search results).
+  const allowed = IMAGE_HOSTS[sender.origin ?? ""];
+  if (!allowed || !request.url.startsWith(allowed)) return;
+  void readImage(request.url, sender.origin === "https://gemini.google.com").then(respond, error => respond({
     failure: error instanceof Error ? error.message : "Image inaccessible"
   }));
   return true;
 });
 
-async function readImage(url: string) {
-  // Google redirects /gg/ images through lh3.google.com and back; each hop needs host access.
+/** Each site's image host, read for its pages only. */
+const IMAGE_HOSTS: Record<string, string> = {
+  "https://gemini.google.com": "https://lh3.googleusercontent.com/",
+  "https://chatgpt.com": "https://images.openai.com/"
+};
+
+async function readImage(url: string, signedIn: boolean) {
+  // Google redirects /gg/ images through lh3.google.com and back; each hop needs host access,
+  // and the person's Google session. OpenAI's pictures are public: no cookie is sent.
   const response = await fetch(url, {
-    credentials: "include",
+    credentials: signedIn ? "include" : "omit",
+    referrerPolicy: "no-referrer",
     signal: AbortSignal.timeout(15000)
   }).catch((error: unknown) => {
     if (error instanceof Error && error.name === "TimeoutError") throw new Error("Délai dépassé");

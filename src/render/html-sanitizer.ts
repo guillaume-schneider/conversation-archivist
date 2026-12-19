@@ -59,7 +59,8 @@ const SVG_ATTRS = new Set([
   "viewbox", "width", "height", "d", "fill", "fill-rule", "clip-rule", "fill-opacity", "stroke", "stroke-width",
   "stroke-linecap", "stroke-linejoin", "stroke-opacity", "opacity", "cx", "cy", "r", "rx", "ry", "x", "y",
   "x1", "y1", "x2", "y2", "points", "transform", "aria-hidden",
-  "text-anchor", "dominant-baseline", "font-size", "font-weight", "font-style", "letter-spacing", "dx", "dy", "role", "aria-label"
+  "text-anchor", "dominant-baseline", "font-size", "font-weight", "font-style", "letter-spacing", "dx", "dy", "role", "aria-label",
+  "preserveaspectratio", "vector-effect"
 ]);
 /**
  * What a live ChatGPT simulator keeps (see bindLive): a formula on the text showing its result,

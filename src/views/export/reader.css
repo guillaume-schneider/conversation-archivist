@@ -135,7 +135,10 @@ main.collapsed .toggle-summary .chevron { transform: scaleX(-1); transform-origi
 .heading h1 .title-field { width: 100%; padding: 2px 10px; font: inherit; letter-spacing: inherit; color: inherit; border: 1px solid currentColor; border-radius: 8px; background: transparent; box-sizing: border-box; }
 .heading h1 { font: 500 clamp(30px, 4vw, 46px)/1.14 Georgia, serif; margin: 16px 0 28px; letter-spacing: -.025em; }
 .meta { flex-wrap: wrap; color: var(--text-muted); font-size: 14px; }
-a { color: var(--accent); text-underline-offset: 3px; }
+a { color: var(--accent); text-underline-offset: 3px; text-decoration-thickness: 1px; transition: color .12s, text-decoration-color .12s, background-color .12s; }
+/* A link pointed at: brighter, its underline thicker (a pill or a name gets its own). */
+a:hover { color: var(--text-strong); text-decoration-thickness: 2px; }
+a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 .meta a { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
 .provider-icon { flex: none; width: 16px; height: 16px; }
 article { margin: 26px 0 40px; scroll-margin-top: 90px; }

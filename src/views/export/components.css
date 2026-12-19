@@ -37,6 +37,24 @@ article section > .bf-box.bf-border { margin: 1em 0; padding: 16px; border-radiu
 .bf-tone-secondary, .bf-tone-tertiary { color: var(--text-muted); }
 /* The icon's own fill and stroke attributes draw it (some are outlines only). */
 .bf-icon { flex: none; width: 1.15em; height: 1.15em; color: var(--text-muted); }
+.bf-icon-md { width: 20px; height: 20px; }
+.bf-icon-lg { width: 24px; height: 24px; }
+/* A square of a set size: a number or an icon in its tile, centred. */
+.bf-tile { flex: none; display: flex; align-items: center; justify-content: center; gap: 0; padding: 0; border-radius: 12px; }
+.bf-tile > * { margin: 0; }
+.bf-tile-24 { width: 24px; height: 24px; border-radius: 8px; }
+.bf-tile-32 { width: 32px; height: 32px; border-radius: 10px; }
+.bf-tile-40 { width: 40px; height: 40px; }
+.bf-tile-44 { width: 44px; height: 44px; }
+.bf-tile-48 { width: 48px; height: 48px; }
+.bf-tile-56 { width: 56px; height: 56px; border-radius: 14px; }
+.bf-tile-64 { width: 64px; height: 64px; border-radius: 16px; }
+.bf-tile-80 { width: 80px; height: 80px; border-radius: 16px; }
+.bf-tile-96 { width: 96px; height: 96px; border-radius: 18px; }
+/* The space ChatGPT puts between a box's items, in steps of 4 px. */
+.bf-gap-0 { gap: 0; } .bf-gap-1 { gap: 4px; } .bf-gap-2 { gap: 8px; } .bf-gap-3 { gap: 12px; } .bf-gap-4 { gap: 16px; }
+.bf-gap-5 { gap: 20px; } .bf-gap-6 { gap: 24px; } .bf-gap-7 { gap: 28px; } .bf-gap-8 { gap: 32px; }
+:is(.bf-box, .bf-row, .bf-card) > p { margin: 0; }
 .bf-bg-surface { background: var(--surface); border-radius: 12px; }
 .bf-bg-secondary { background: color-mix(in oklab, var(--text) 11%, var(--bg)); border-radius: 10px; }
 .bf-bg-secondary .bf-bg-secondary { background: color-mix(in oklab, var(--text) 20%, var(--bg)); }
@@ -51,7 +69,9 @@ article section > .bf-box.bf-border { margin: 1em 0; padding: 16px; border-radiu
 .bf-padi-4 { padding-inline: 16px; } .bf-padi-5 { padding-inline: 20px; } .bf-padi-6 { padding-inline: 24px; }
 .bf-frozen::after { content: "Interactif dans ChatGPT · valeurs au moment de l’archivage"; color: var(--text-faint); font-size: .75em; font-style: italic; }
 /* A figure's shapes keep their colours; its text is drawn in the reader's. */
-.bf-figure { display: block; width: 100%; max-width: 560px; height: auto; margin: .6em 0; color: var(--text); font-family: inherit; overflow: visible; }
+.bf-figure { display: block; width: 100%; max-width: 560px; height: auto; margin: .6em auto; color: var(--text); font-family: inherit; overflow: visible; }
+/* Lines joining boxes: over the whole width, at their own height. */
+.bf-figure.bf-figure-stretch { max-width: none; height: attr(height px, 36px); margin: 0; }
 img.bf-figure { max-height: none; cursor: auto; }
 /* A file the conversation cites (Gemini's pictures), linked to its archived copy by the export. */
 .bf-file-ref, .image-references { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 2px; vertical-align: .1em; }
@@ -95,6 +115,7 @@ a:hover > .bf-badge { background: color-mix(in oklab, var(--text) 32%, var(--bg)
 .bf-cite-date { color: var(--text-muted); font-size: .8125rem; }
 .bf-underline-dotted { text-decoration: underline dotted; text-underline-offset: 3px; }
 a:has(.bf-underline-dotted) { text-decoration: none; }
+a:hover .bf-underline-dotted { text-decoration-style: solid; color: var(--text-strong); }
 .bf-badge .bf-size-3xs, .bf-badge .bf-size-xs { font-size: inherit; }
 article img.bf-thumb { flex: none; width: 128px; max-height: none; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; }
 @media (max-width: 560px) {
@@ -131,10 +152,17 @@ article { position: relative; }
 .bf-block-tools { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 2px; animation: bf-tools-in .12s ease-out; }
 .bf-block-tools[hidden] { display: none; }
 .bf-block-tools-over { flex-direction: row; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 2px 8px oklch(0 0 0 / .12); }
-.bf-block-tools button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; color: var(--text-faint); background: none; border: 0; border-radius: 6px; cursor: pointer; }
-.bf-block-tools button:hover, .bf-block-tools button:focus-visible { color: var(--text-strong); background: var(--hover); }
-.bf-block-tools button.bf-done { color: var(--accent); }
-.bf-block-tools svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bf-block-tools button, .bf-message-tools button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; color: var(--text-faint); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.bf-block-tools button:hover, .bf-block-tools button:focus-visible, .bf-message-tools button:hover, .bf-message-tools button:focus-visible { color: var(--text-strong); background: var(--hover); }
+.bf-block-tools button.bf-done, .bf-message-tools button.bf-done { color: var(--accent); }
+.bf-block-tools svg, .bf-message-tools svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 @keyframes bf-tools-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .bf-block-tools { animation: none; } }
-@media print { .bf-block-tools { display: none; } }
+/* Under each reply, always shown, faint; under a question (its bubble), when pointed at. */
+.bf-message-tools { display: flex; gap: 4px; margin: 10px 0 0 -7px; }
+.bf-message-tools button { width: 34px; height: 34px; border-radius: 8px; color: var(--text-muted); }
+.bf-message-tools svg { width: 19px; height: 19px; }
+article.user .bf-message-tools { position: absolute; top: 100%; right: 0; margin: 4px 0 0; opacity: 0; transition: opacity .15s; }
+article.user:hover .bf-message-tools, article.user:focus-within .bf-message-tools { opacity: 1; }
+@media (hover: none) { article.user .bf-message-tools { opacity: 1; } }
+@media print { .bf-block-tools, .bf-message-tools { display: none; } }

@@ -57,25 +57,6 @@ mark.brin.flash { animation: brin-arrive 2.4s ease-in-out; }
 .brin-keep kbd { margin-left: 6px; font: inherit; opacity: 0.75; }
 
 .brin-head { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
-.brin-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 9px 2px 6px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text-muted);
-  font: 600 12px/1.4 system-ui, sans-serif;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity .15s;
-}
-.brin-add svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
-.brin-add:hover { color: var(--accent); border-color: var(--accent-line); }
-/* Shown on the message under the pointer or the keyboard, always on touch screens. */
-article:hover .brin-add, article:focus-within .brin-add, .brin-add:focus-visible, .brin-add[aria-expanded="true"] { opacity: 1; }
-@media (hover: none) { .brin-add { opacity: 1; } }
 .brin-panel .brin-how { margin: 0 0 4px; color: var(--text); }
 
 .brin-hint {
@@ -129,6 +110,12 @@ article:hover .brin-add, article:focus-within .brin-add, .brin-add:focus-visible
   text-align: left;
 }
 .brin-panel h2 { margin: 0 0 10px; font-size: 14px; color: var(--text-strong); }
+/* Opened from the « Retenir » under a message: under it, lined up with it. */
+.brin-panel.brin-panel-beside { right: auto; }
+/* What « Retenir » does without a selection, said once per conversation: a small note. */
+.brin-panel.brin-pop { width: min(340px, 100%); padding: 12px 14px; }
+.brin-pop .brin-how { margin: 0; color: var(--text-muted); font-size: 13px; }
+.brin-pop .brin-actions { margin-top: 10px; }
 .brin-panel blockquote {
   margin: 0 0 10px;
   padding: 6px 10px;

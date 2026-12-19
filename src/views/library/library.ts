@@ -34,7 +34,7 @@ import type { RelayChoices, RelayModel } from "../../capture/relay";
 import baseStyles from "../export/reader.css?raw";
 import componentStyles from "../export/components.css?raw";
 import relayStyles from "./relay.css?raw";
-import { endBrins, flashBrin, showBrins } from "./brin-reader";
+import { endBrins, flashBrin, prepareReader, showBrins } from "./brin-reader";
 import { setUpPicker } from "./brin-picker";
 import { openGather } from "./gather-dialog";
 import { folioEntry, keepComposed, renderFolios } from "./folio-view";
@@ -2736,6 +2736,7 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     // The exported page lists its brins at the end: here they are marked in the thread instead.
     parsed.querySelector(".brins-export")?.remove();
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
+    prepareReader(root);
     activateReader(root, evaluateDilExpression);
     showBrins(root, archive);
     setUpRelay(archive); // At once: on a refresh in place, the field must not blink out.

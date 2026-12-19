@@ -3,4 +3,5 @@
  * schema (the sanitizer) or a component changes what it makes. Apart from render.ts, so that
  * what only needs the number (the store, the service worker) does not load the rendering.
  */
-export const RENDER_VERSION = 1;
+// 2: tiles and gaps of ChatGPT's layouts, connector lines stretched to their boxes, icon sizes.
+export const RENDER_VERSION = 2;

@@ -204,19 +204,22 @@ test("each message offers « Retenir », which says how or keeps it whole, and a
   page.history.replaceState(null, "", "?key=" + encodeURIComponent(key));
   start();
   const host = doc.getElementById("reader-content");
-  await until(() => host.shadowRoot?.querySelector("#a1 .brin-add"), "a « Retenir » in each header");
+  await until(() => host.shadowRoot?.querySelector('#a1 .bf-message-tools button[aria-label^="Retenir"]'), "a « Retenir » under each message");
   const root = host.shadowRoot;
   const article = root.getElementById("a1");
-  assert.equal(root.querySelectorAll("article .brin-add").length, 2);
+  assert.equal(root.querySelectorAll('article .bf-message-tools button[aria-label^="Retenir"]').length, 2);
+  assert.deepEqual(Array.from(article.querySelectorAll(".bf-message-tools button"), button => button.getAttribute("aria-label")), ["Copier la réponse", "Copier en Markdown", "Retenir (la sélection, ou le message entier)"]);
   const hint = root.querySelector(".brin-hint");
   assert.ok(hint, "the hint, before the first message");
   assert.equal(hint.nextElementSibling, root.querySelector("article"));
   assert.match(hint.textContent, /Sélectionnez un passage d’un message, puis « Retenir »/);
 
-  // Without a selection: how to, and the whole message.
-  article.querySelector(".brin-add").click();
+  // Without a selection, the first time in this conversation: how to, and the whole message.
+  const keepButton = () => article.querySelector('.bf-message-tools button[aria-label^="Retenir"]');
+  keepButton().click();
   const panel = () => article.querySelector(".brin-panel");
-  assert.match(panel().textContent, /Sélectionnez à la souris le passage à garder/);
+  assert.match(panel().textContent, /Pour ne garder qu’un passage, sélectionnez-le/);
+  assert.ok(panel().classList.contains("brin-pop") && panel().classList.contains("brin-panel-beside"), "a small note, beside the button");
   [...panel().querySelectorAll("button")].find(button => button.textContent === "Retenir tout le message").click();
   await until(() => article.querySelector("mark.brin"), "the whole message kept");
   const stored = async () => (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key })).archive;
@@ -228,10 +231,17 @@ test("each message offers « Retenir », which says how or keeps it whole, and a
   [...panel().querySelectorAll("button")].find(button => button.textContent === "Annuler").click();
   await until(() => !article.querySelector("mark.brin"), "taken back");
 
-  // With a selection in the message, the header's button keeps it.
+  // Said once for this conversation: then the whole message is kept at once, its panel under the button.
+  keepButton().click();
+  await until(() => article.querySelector("mark.brin") && panel()?.querySelector("h2")?.textContent === "Brin retenu", "kept at once");
+  assert.ok(panel().classList.contains("brin-panel-beside"));
+  [...panel().querySelectorAll("button")].find(button => button.textContent === "Annuler").click();
+  await until(() => !article.querySelector("mark.brin"), "taken back again");
+
+  // With a selection in the message, its button keeps it.
   const text = textNode(article, "L’offre Pro");
   select(page, root, text, "L’offre Pro limite à ".length, text, "L’offre Pro limite à 1 To".length);
-  article.querySelector(".brin-add").click();
+  article.querySelector('.bf-message-tools button[aria-label^="Retenir"]').click();
   await until(() => article.querySelector("mark.brin")?.textContent === "1 To", "selection kept from the header");
 
   // Opened again, no hint: it was seen.

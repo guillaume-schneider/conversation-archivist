@@ -43,8 +43,9 @@ async function download(url: string, remaining: number) {
   return { data, mime };
 }
 
+/** A picture from a site's image host, read by the service worker (see IMAGE_HOSTS there). */
 async function googlePreview(url: string, remaining: number) {
-  const reply = await chrome.runtime.sendMessage({ type: "ARCHIVIST_GEMINI_IMAGE", url });
+  const reply = await chrome.runtime.sendMessage({ type: "ARCHIVIST_IMAGE", url });
   return decodeImage(reply, remaining);
 }
 
@@ -70,12 +71,14 @@ export async function fetchAttachment(provider: Provider, item: ArchivedAttachme
   if (!url) throw new Error("Adresse indisponible");
   const googleImage = provider === "gemini" && item.id.startsWith("image-") &&
     url.startsWith("https://lh3.googleusercontent.com/");
+  // The pictures of ChatGPT's search results, on OpenAI's image host: no CORS grant either.
+  const openaiImage = provider === "chatgpt" && item.id.startsWith("image-") && url.startsWith("https://images.openai.com/");
   // Gemini's page origin gets no CORS grant from Google and the image redirects through
   // lh3.google.com, so only the service worker, with host access to both, can read it.
   const file = googleImage
     ? await googlePreview(fullSize(url), remaining).catch(() => googlePreview(url, remaining))
-    : await download(url, remaining);
-  if (googleImage && file.mime === "application/octet-stream") {
+    : openaiImage ? await googlePreview(url, remaining) : await download(url, remaining);
+  if ((googleImage || openaiImage) && file.mime === "application/octet-stream") {
     const head = String.fromCharCode(...file.data.subarray(0, 12));
     if (head.startsWith("\x89PNG")) file.mime = "image/png";
     else if (head.startsWith("\xff\xd8\xff")) file.mime = "image/jpeg";

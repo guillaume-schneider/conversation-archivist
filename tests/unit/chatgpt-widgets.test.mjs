@@ -59,6 +59,28 @@ test("a ChatGPT layout archived flat is rebuilt from the page's markup, as the r
   assert.equal(page.querySelectorAll("svg").length, 1);
 });
 
+test("a numbered tile keeps its size and spacing, and a connector drawn across the width stretches to it", () => {
+  const connector = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 36"><path d="M50 0V36M150 0V36" stroke="currentColor"/></svg>');
+  const venn = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><circle cx="60" cy="50" r="40"/><text x="60" y="50">PKM</text></svg>');
+  const rawTiles = '<div data-d-component="row" style="gap: calc(var(--spacing, 0.25rem) * 3);">'
+    + '<div data-d-component="box" data-d-has-width="" data-d-has-height="" data-d-align="center" style="width: 44px; height: 44px; --smoothing-background-color: var(--color-surface-secondary);">'
+    + '<svg data-d-component="icon" viewBox="0 0 24 24" style="font-size: 20px"><path d="M0 0"></path></svg></div>'
+    + '<div data-d-component="box" style="flex: 1 1 0%; gap: calc(var(--spacing, 0.25rem) * 1);"><p data-d-component="text">Souveraineté</p></div></div>'
+    + `<img data-d-component="svg" src="${connector}" style="height: 36px; width: 100%;">`
+    + `<img data-d-component="svg" src="${venn}" style="height: 160px; width: 100%;">`;
+  const html = modules.messageHtml({ id: "t", index: 0, role: "assistant", text: "", markdown: "", html: "<p>x</p>", rawHtml: rawTiles, sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] });
+  const page = new JSDOM("<body>" + html + "</body>").window.document;
+  assert.ok(page.querySelector(".bf-row.bf-gap-3 > .bf-box.bf-tile.bf-tile-44.bf-bg-secondary > svg.bf-icon.bf-icon-md"));
+  assert.ok(page.querySelector(".bf-box.bf-grow.bf-gap-1"));
+  const [line, diagram] = page.querySelectorAll("svg.bf-figure");
+  assert.ok(line.classList.contains("bf-figure-stretch"));
+  assert.equal(line.getAttribute("preserveAspectRatio"), "none");
+  assert.equal(line.getAttribute("height"), "36");
+  assert.equal(line.querySelector("path").getAttribute("vector-effect"), "non-scaling-stroke");
+  // A drawing with words keeps its proportions, centred.
+  assert.ok(!diagram.classList.contains("bf-figure-stretch") && !diagram.hasAttribute("preserveAspectRatio"));
+});
+
 test("a reply captured with its layouts, or with none, is shown as archived", () => {
   const plain = { id: "m", index: 0, role: "assistant", text: "", markdown: "", html: "<p>Bonjour</p>", rawHtml: "<p>Bonjour</p>", sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] };
   assert.equal(modules.messageHtml(plain), "<p>Bonjour</p>");
@@ -445,5 +467,11 @@ test("a table is read in a box that keeps a wide one's header in view; each bloc
   assert.ok(doc.querySelector("dialog .bf-table-enlarged table"));
   point(boxes[0].querySelector("td"));
   assert.ok(!tools().includes("Afficher en grand"), "a small table is not enlarged");
+  // Under the reply: the whole of it, as text (no Markdown nor « Retenir » outside the Archives page).
+  const under = doc.querySelector("article > .bf-message-tools");
+  assert.deepEqual(Array.from(under.querySelectorAll("button"), button => button.getAttribute("aria-label")), ["Copier la réponse"]);
+  under.querySelector("button").click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(copied.pop(), /^Un paragraphe\.\n\n• un\n• deux\n\nNiveau\tFonction\r\nCollecte\tRetenir\n\nFonction\tA/);
   page.close();
 });
