@@ -5,6 +5,7 @@ import { sanitizeHtml } from "../../render/html-sanitizer";
 import { MARKUP_FORMAT, renderMessage } from "../../render/render";
 import type { ArchivedMessage, ConversationArchive } from "../../data/schema";
 import { escapeHtml } from "../../shared/utils";
+import { typedQuestionHtml } from "../../render/typed-markdown";
 import { brinsHtml } from "./brins-export";
 import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
 import { activateReader } from "./reader";
@@ -49,9 +50,10 @@ export function exportHtml(archive: ConversationArchive): string {
     const role = roles[message.role] || "Message";
     const body = archive.provider === "gemini" && message.role === "user"
       ? geminiQuestion(renderMessage(message, archive.icons).html, message.rawHtml) : messageHtml(message, archive.icons);
+    const typed = message.role === "user" ? typedQuestionHtml(message.markdown || message.text, body) : undefined;
     return `<article id="${escapeHtml(message.id)}" class="message ${escapeHtml(message.role)}">
       <header><strong>${escapeHtml(role)}</strong><span>№ ${index + 1}</span></header>
-      <section>${imageReferences(body, message.rawHtml, images, archivedUrls) || `<p>${escapeHtml(message.text)}</p>`}</section>
+      <section>${typed ?? (imageReferences(body, message.rawHtml, images, archivedUrls) || `<p>${escapeHtml(message.text)}</p>`)}</section>
       ${message.warnings.length ? `<footer>${message.warnings.map(escapeHtml).join(", ")}</footer>` : ""}
     </article>`;
   }).join("\n");

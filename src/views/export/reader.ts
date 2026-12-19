@@ -355,7 +355,10 @@ export function activateReader(root: Document | ShadowRoot, evaluate?: (source: 
     matches = query ? articles.filter((_, i) => index[i]!.includes(query)) : questions.length ? questions : articles;
     nav.replaceChildren(...matches.map((article, i) => {
       const button = document.createElement("button");
-      const label = article.querySelector("section")!.textContent?.trim() || "Image ou fichier";
+      // Its blocks one after the other, a space between them (a title, then its paragraph).
+      const text = article.querySelector("section")!.cloneNode(true) as Element;
+      for (const block of Array.from(text.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, td, th, pre, br"))) block.after(" ");
+      const label = (text.textContent ?? "").replace(/\s+/g, " ").trim() || "Image ou fichier";
       button.textContent = label.slice(0, 130);
       button.title = label.slice(0, 300);
       button.addEventListener("click", () => select(i));
@@ -589,6 +592,7 @@ export function activateReader(root: Document | ShadowRoot, evaluate?: (source: 
     csv: "M12 4v11m0 0-4-4m4 4 4-4M5 20h14",
     enlarge: "M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6",
     keep: "M6 4h12v16l-6-4-6 4z",
+    source: "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14",
     done: "M5 12l5 5 9-11"
   };
   const svg = (name: string) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[name] + '"/></svg>';
@@ -721,10 +725,38 @@ export function activateReader(root: Document | ShadowRoot, evaluate?: (source: 
     row.className = "bf-message-tools";
     row.setAttribute("role", "toolbar");
     row.setAttribute("aria-label", question ? "Actions de la question" : "Actions de la réponse");
-    row.append(action("copy", question ? "Copier la question" : "Copier la réponse", () => copyText(messageText(section), cleanCopy(section).innerHTML)));
-    if (hooks.bfMarkdown) {
+    // A question written in Markdown, shown formatted: its copies are the text typed.
+    const typedBox = section.querySelector<HTMLElement>(":scope > .bf-typed[data-typed]");
+    const typed = typedBox?.dataset.typed;
+    row.append(action("copy", question ? "Copier la question" : "Copier la réponse", () => typed !== undefined
+      ? copyText(typed) : copyText(messageText(section), cleanCopy(section).innerHTML)));
+    if (typed !== undefined) row.append(action("markdown", "Copier en Markdown", () => copyText(typed)));
+    else if (hooks.bfMarkdown) {
       const markdown = hooks.bfMarkdown;
       row.append(action("markdown", "Copier en Markdown", () => copyText(markdown(cleanCopy(section)))));
+    }
+    if (typedBox && typed !== undefined) {
+      // As typed, or formatted: one shown at a time, so that a selection or a search finds one.
+      let formatted: DocumentFragment | undefined;
+      const toggle = action("source", "Afficher le texte d'origine", button => {
+        const raw = !formatted;
+        if (raw) {
+          formatted = page2.createDocumentFragment();
+          formatted.append(...Array.from(typedBox.childNodes));
+          typedBox.textContent = typed;
+        } else {
+          typedBox.replaceChildren(formatted!);
+          formatted = undefined;
+        }
+        typedBox.classList.toggle("bf-typed-raw", raw);
+        const label = raw ? "Afficher mis en forme" : "Afficher le texte d'origine";
+        button.title = label;
+        button.setAttribute("aria-label", label);
+        button.setAttribute("aria-pressed", String(raw));
+        return false;
+      });
+      toggle.setAttribute("aria-pressed", "false");
+      row.append(toggle);
     }
     if (hooks.bfKeepMessage) {
       const keepMessage = hooks.bfKeepMessage;

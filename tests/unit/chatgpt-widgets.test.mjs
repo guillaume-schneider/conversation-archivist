@@ -475,3 +475,38 @@ test("a table is read in a box that keeps a wide one's header in view; each bloc
   assert.match(copied.pop(), /^Un paragraphe\.\n\n• un\n• deux\n\nNiveau\tFonction\r\nCollecte\tRetenir\n\nFonction\tA/);
   page.close();
 });
+
+test("a question typed in Markdown is shown formatted, copied as typed, and shown as typed on demand", async () => {
+  const typed = "Qu'est ce que tu en penses ?\n\n# Passages\n\n**Direction.** Voir [la page](preparation.md) <img src=x onerror=alert(1)>\n\n| Étape | Rôle |\n|---|---|\n| Entrée | Recueillir |";
+  const message = (id, role, text) => ({ id, index: 0, role, text, markdown: text, html: `<div>${text.replace(/</g, "&lt;")}</div>`, sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] });
+  const archive = { schemaVersion: "2.0.0", provider: "chatgpt", conversation: { title: "T", url: "https://chatgpt.com/c/1", exportedAt: "2026-12-19T00:00:00.000Z" }, sources: [], artifacts: [], attachments: [],
+    diagnostics: { status: "complete", provider: "chatgpt", messageCount: 2, sourceCount: 0, attachmentCount: 0, artifactCount: 0, warnings: [] },
+    messages: [message("q", "user", typed), message("p", "user", "1. une question * simple\nsur deux lignes")] };
+  const page = new JSDOM(modules.exportHtml(archive), { runScripts: "dangerously", pretendToBeVisual: true }).window;
+  const copied = [];
+  Object.defineProperty(page.navigator, "clipboard", { value: { writeText: async value => { copied.push(value); } } });
+  const [question, plain] = page.document.querySelectorAll("article.user");
+  const box = question.querySelector("section > .bf-typed");
+  assert.ok(box.querySelector("h3") && box.querySelector("strong") && box.querySelector("table th"));
+  // A link that leads nowhere outside the user's files keeps its words; nothing typed is markup.
+  assert.equal(box.querySelector("a"), null);
+  assert.match(box.textContent, /Voir la page <img src=x onerror=alert\(1\)>/);
+  assert.equal(box.querySelector("img"), null);
+  // A question without Markdown's structure stays as captured.
+  assert.equal(plain.querySelector(".bf-typed"), null);
+  const buttons = question.querySelectorAll(":scope > .bf-message-tools button");
+  const byLabel = label => Array.from(buttons).find(button => button.getAttribute("aria-label") === label);
+  byLabel("Copier la question").click();
+  byLabel("Copier en Markdown").click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(copied, [typed, typed]);
+  const toggle = byLabel("Afficher le texte d'origine");
+  toggle.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.ok(box.classList.contains("bf-typed-raw"));
+  assert.equal(box.textContent, typed);
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  toggle.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.ok(!box.classList.contains("bf-typed-raw") && box.querySelector("table"));
+});

@@ -4,4 +4,5 @@
  * what only needs the number (the store, the service worker) does not load the rendering.
  */
 // 2: tiles and gaps of ChatGPT's layouts, connector lines stretched to their boxes, icon sizes.
-export const RENDER_VERSION = 2;
+// 3: a question typed in Markdown is shown formatted, its typed text kept for its copies.
+export const RENDER_VERSION = 3;

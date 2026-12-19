@@ -166,3 +166,11 @@ article.user .bf-message-tools { position: absolute; top: 100%; right: 0; margin
 article.user:hover .bf-message-tools, article.user:focus-within .bf-message-tools { opacity: 1; }
 @media (hover: none) { article.user .bf-message-tools { opacity: 1; } }
 @media print { .bf-block-tools, .bf-message-tools { display: none; } }
+/* A question typed in Markdown (bf-typed), formatted in its bubble: titles kept modest, so that
+   it does not read as a reply; as typed (bf-typed-raw), its lines and marks as they were. */
+.bf-typed > :first-child { margin-top: 0; }
+.bf-typed > :last-child { margin-bottom: 0; }
+.bf-typed :is(h3, h4, h5, h6) { margin: 1.1em 0 .35em; font-size: 1.04em; line-height: 1.4; }
+.bf-typed h3 { font-size: 1.12em; }
+.bf-typed-raw { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bf-message-tools button[aria-pressed="true"] { color: var(--text-strong); background: var(--hover); }
