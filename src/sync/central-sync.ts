@@ -22,6 +22,7 @@ import { syncFolioList } from "../data/folios";
 import { syncFilList } from "../data/fils";
 import { mergeArchive } from "../data/merge";
 import { noteSync } from "./sync-settings";
+import { syncAgentSessions } from "./agent-sessions";
 import { reportProgress, startSync, syncCancelled } from "./sync-progress";
 import {
   deleteArchive,
@@ -54,6 +55,8 @@ export function runCentralSync(keys?: string[]): Promise<SyncReport | undefined>
       return report;
     }
     if (!base) return undefined;
+    // Claude Code's new sessions first, on full passes: they go to the base in the same pass.
+    if (!keys) await syncAgentSessions().catch(() => undefined);
     const report = await syncCentral(base, keys);
     await noteSync(report);
     return report;

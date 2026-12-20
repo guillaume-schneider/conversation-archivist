@@ -13,8 +13,8 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** 2: places, setRoot, browse and copies. */
-export const VERSION = 2;
+/** 2: places, setRoot, browse and copies. 3: agentSessions and agentRead. */
+export const VERSION = 3;
 export const FOLDER_NAME = "Conversation Archivist";
 const CHUNK = 600 * 1024; // 800 KB once in base64: under the 1 MB reply limit.
 
@@ -196,6 +196,64 @@ async function readIndex(root) {
   return index;
 }
 
+/** Where Claude Code keeps its sessions: one folder per project, one .jsonl per session. */
+export function claudeProjects(env = process.env, home = homedir()) {
+  return join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects");
+}
+
+/** The first "cwd" in the first lines of a session: the project's real path. */
+async function projectPath(file) {
+  const handle = await open(file, "r").catch(() => undefined);
+  if (!handle) return "";
+  try {
+    const buffer = Buffer.alloc(64 * 1024);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    for (const line of buffer.subarray(0, bytesRead).toString("utf8").split("\n")) {
+      const found = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(line);
+      if (found) return JSON.parse('"' + found[1] + '"');
+    }
+    return "";
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Claude Code's sessions on this computer, without their content: what the extension needs
+ * to tell the new and the grown ones. Subagents' sessions (agent-*.jsonl, subfolders) are left out.
+ */
+export async function agentSessions(folder = claudeProjects()) {
+  const sessions = [];
+  for (const project of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    if (!project.isDirectory()) continue;
+    let path;
+    for (const entry of await readdir(join(folder, project.name), { withFileTypes: true }).catch(() => [])) {
+      if (!entry.isFile() || !entry.name.endsWith(".jsonl") || entry.name.startsWith("agent-")) continue;
+      const file = join(folder, project.name, entry.name);
+      const info = await stat(file).catch(() => undefined);
+      if (!info?.size) continue;
+      path ||= await projectPath(file);
+      sessions.push({ path: project.name + "/" + entry.name, project: project.name, size: info.size, modified: info.mtimeMs });
+    }
+    // The project's path, read once from one of its sessions.
+    for (const session of sessions) if (session.project === project.name) session.cwd = path || "";
+  }
+  return { folder, sessions };
+}
+
+/** One part of a file, in base64: replies may not exceed 1 MB. */
+async function readPart(path, offset) {
+  const file = await open(path, "r");
+  try {
+    const { size } = await file.stat();
+    const buffer = Buffer.alloc(Math.max(0, Math.min(CHUNK, size - offset)));
+    await file.read(buffer, 0, buffer.length, offset);
+    return { data: buffer.toString("base64"), size, next: offset + buffer.length };
+  } finally {
+    await file.close();
+  }
+}
+
 export async function handle(root, request, config = CONFIG) {
   switch (request.op) {
     case "hello":
@@ -239,19 +297,14 @@ export async function handle(root, request, config = CONFIG) {
           .map(entry => ({ name: entry.name, kind: entry.isDirectory() ? "directory" : "file" }))
       };
     }
-    case "read": {
-      const path = inside(root, request.path);
-      const offset = Number(request.offset) || 0;
-      const file = await open(path, "r");
-      try {
-        const { size } = await file.stat();
-        const buffer = Buffer.alloc(Math.max(0, Math.min(CHUNK, size - offset)));
-        await file.read(buffer, 0, buffer.length, offset);
-        return { data: buffer.toString("base64"), size, next: offset + buffer.length };
-      } finally {
-        await file.close();
-      }
-    }
+    case "read":
+      return readPart(inside(root, request.path), Number(request.offset) || 0);
+    case "agentSessions":
+      return agentSessions();
+    case "agentRead":
+      // Only a session file of Claude Code's folder: nothing else of the disk.
+      if (typeof request.path !== "string" || !request.path.endsWith(".jsonl")) throw new Error("Chemin refusé");
+      return readPart(inside(claudeProjects(), request.path), Number(request.offset) || 0);
     case "write": {
       // Parts accumulate in a .part file, renamed over the target by the last one.
       const path = inside(root, request.path);

@@ -5,6 +5,10 @@ import { before, test } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
 import { build } from "vite";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { agentSessions, claudeProjects, handle } from "../../host/archivist-host.mjs";
 
 /* Claude Code's sessions, read from their files (capture/agents) and taken in as archives (sync/agent-import). */
 
@@ -16,7 +20,10 @@ before(async () => {
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
     });
-    modules[name] = await import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64"));
+    const code = result.output.find(entry => entry.type === "chunk").code;
+    modules[name] = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
+    // A second store, for a test of its own: the first keeps the database it opened.
+    if (name === "data/store") modules.store2 = await import("data:text/javascript;base64," + Buffer.from(code + "\n// 2").toString("base64"));
   }
   const result = await build({
     configFile: false, logLevel: "silent",
@@ -104,14 +111,13 @@ test("prompts cleaned and tools summed up as Claude Code shows them", () => {
   assert.deepEqual(["p/" + S + ".jsonl", S + ".jsonl", "p/" + S + "/subagents/x.jsonl", "p/agent-12.jsonl", "p/notes.txt"].map(isSessionFile), [true, true, false, false, false]);
 });
 
-function page(t) {
-  const factory = new IDBFactory();
-  const window = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+function page(t, { factory = new IDBFactory(), search = "", host } = {}) {
+  const window = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html" + search, runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => window.close());
   Object.assign(window, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File, Response });
   window.URL.createObjectURL = () => "blob:x";
   window.URL.revokeObjectURL = () => {};
-  window.chrome = { runtime: { id: "archivist", getURL: path => "chrome-extension://archivist/" + path, sendMessage: async () => undefined, onMessage: { addListener() {} } } };
+  window.chrome = { runtime: { id: "archivist", getURL: path => "chrome-extension://archivist/" + path, sendMessage: async () => undefined, onMessage: { addListener() {} }, ...(host ? { connect: () => hostPort(host) } : {}) } };
   answerQuestions(window);
   const dialogs = window.HTMLDialogElement.prototype;
   dialogs.showModal = function () { this.open = true; };
@@ -123,7 +129,7 @@ function page(t) {
 const until = async (check, label) => {
   const deadline = Date.now() + 5000;
   while (!(await check())) {
-    assert.ok(Date.now() < deadline, label);
+    assert.ok(Date.now() < deadline, typeof label === "function" ? label() : label);
     await new Promise(resolve => setTimeout(resolve, 10));
   }
 };
@@ -147,9 +153,9 @@ test("« Importer une archive » takes a session in, again once it went on, keep
   assert.equal(await send(session()), "Aucune archive à restaurer. 1 archive déjà à jour dans l’extension.", "unchanged: left");
   assert.match(await send("pas une session"), /Échec : .*\.jsonl — aucune question ni réponse/);
 
-  // Its row's « Mettre à jour » says how: no site to open.
+  // Its row's « Mettre à jour »: no site to open, and here no program to read the file.
   doc.querySelector(".archive .refresh").click();
-  await until(() => /réimportez-le/.test(doc.querySelector(".archive .refresh-status")?.textContent ?? ""), "no site to open");
+  await until(() => /installez la base centrale/.test(doc.querySelector(".archive .refresh-status")?.textContent ?? ""), "no site to open");
 
   // Decided about it here (a folder, a brin, a new title), then grown in Claude Code: taken again, those kept.
   globalThis.indexedDB = factory;
@@ -171,4 +177,93 @@ test("« Importer une archive » takes a session in, again once it went on, keep
   assert.deepEqual(after.brins.map(brin => brin.id), ["b1"]);
   assert.equal(after.createdAt, before.createdAt);
   assert.ok(after.updatedAt > before.updatedAt, "the change reaches the copies");
+});
+
+/** The bridge to the central base's program, answered by its own handler. */
+function hostPort(root) {
+  const listeners = [];
+  return {
+    onMessage: { addListener: fn => listeners.push(fn) },
+    onDisconnect: { addListener() {} },
+    postMessage: request => void handle(root, request, join(root, "config.json")).then(
+      reply => ({ id: request.id, ...reply }),
+      error => ({ id: request.id, error: error.message })
+    ).then(reply => setTimeout(() => listeners.forEach(fn => fn(reply)))),
+    disconnect() {}
+  };
+}
+
+/** Claude Code's folder, as it keeps it: a folder per project, subagents' sessions beside. */
+function claudeFolder(t) {
+  const home = mkdtempSync(join(tmpdir(), "brinfolio-claude-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const previous = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = home;
+  t.after(() => { if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = previous; });
+  const projects = claudeProjects();
+  const site = join(projects, "D--Projects-site-vitrine");
+  const notes = join(projects, "D--Projects-notes");
+  mkdirSync(join(site, S, "subagents"), { recursive: true });
+  mkdirSync(notes, { recursive: true });
+  writeFileSync(join(site, S + ".jsonl"), session());
+  writeFileSync(join(site, "agent-1.jsonl"), session());
+  writeFileSync(join(site, S, "subagents", "agent-2.jsonl"), session());
+  const other = "99999999-2222-3333-4444-555555555555";
+  writeFileSync(join(notes, other + ".jsonl"), session().replaceAll(S, other).replaceAll("site-vitrine", "notes"));
+  return { home, projects, site: join(site, S + ".jsonl"), notes: join(notes, other + ".jsonl"), other };
+}
+
+test("the central base's program lists Claude Code's sessions and reads only them", async t => {
+  const folder = claudeFolder(t);
+  const { sessions } = await agentSessions();
+  assert.deepEqual(sessions.map(session => [session.path, session.cwd]).sort(), [
+    ["D--Projects-notes/" + folder.other + ".jsonl", "D:\\Projects\\notes"],
+    ["D--Projects-site-vitrine/" + S + ".jsonl", "D:\\Projects\\site-vitrine"]
+  ], "subagents' sessions left out; each project's real path");
+  const part = await handle(folder.home, { op: "agentRead", path: "D--Projects-site-vitrine/" + S + ".jsonl", offset: 0 });
+  assert.equal(Buffer.from(part.data, "base64").toString("utf8"), session());
+  for (const path of ["../secret.jsonl", "D--Projects-notes/../../x.jsonl", "D--Projects-notes/notes.txt", join(folder.site)]) {
+    await assert.rejects(handle(folder.home, { op: "agentRead", path, offset: 0 }), /Chemin refusé/, path);
+  }
+});
+
+test("Claude Code connected once in the settings: its sessions archived, then only those that went on", async t => {
+  const folder = claudeFolder(t);
+  const factory = new IDBFactory();
+  const { page: window, doc } = page(t, { factory, search: "?settings", host: folder.home });
+  await until(() => doc.querySelector("#agent-settings .agent-on"), "the section");
+  const section = doc.getElementById("agent-settings");
+  assert.equal(section.querySelector(".agent-found").textContent.split(".")[0], "2 sessions trouvées dans 2 projets");
+  assert.ok(section.querySelector(".agent-projects").hidden, "projects shown once on");
+  const state = () => doc.querySelector("#agent-settings .agent-state")?.textContent ?? "";
+
+  doc.querySelector("#agent-settings .agent-on").click();
+  await until(() => /2 sessions archivées/.test(state()) && !doc.querySelector("#agent-settings .agent-now").hidden, "both taken in");
+  globalThis.indexedDB = factory;
+  const store = modules.store2;
+  assert.deepEqual((await store.listArchives()).map(summary => summary.key).sort(), ["claude-code:" + S, "claude-code:" + folder.other]);
+  assert.deepEqual([...doc.querySelectorAll("#agent-settings .agent-project-name")].map(name => name.textContent), ["notes", "site-vitrine"]);
+
+  // Gone on in Claude Code: only that file read again.
+  appendFileSync(folder.site, "\n" + JSON.stringify(user("u4", "a8", "Merci !")) + "\n" + JSON.stringify(assistant("a9", "u4", "m6", { type: "text", text: "Avec plaisir." })));
+  doc.querySelector("#agent-settings .agent-now").click();
+  await until(() => /: 1 session archivée\.$/.test(state()), () => "the grown one only: " + state());
+  assert.equal((await store.readArchive("claude-code:" + S)).messages.length, 6);
+
+  // A project no longer followed: its sessions left.
+  const notes = [...doc.querySelectorAll("#agent-settings .agent-project")].find(label => label.textContent.startsWith("notes")).querySelector("input");
+  notes.click();
+  await until(async () => (await store.getSetting("claudeCode"))?.skipped?.length === 1, "set aside");
+  appendFileSync(folder.notes, "\n" + JSON.stringify(user("n4", "a8", "Encore ?")));
+  doc.querySelector("#agent-settings .agent-now").click();
+  await until(() => /rien de nouveau/.test(state()), "not read");
+
+  // « Mettre à jour » on the session reads its file again.
+  appendFileSync(folder.site, "\n" + JSON.stringify(user("u5", "a9", "Et la doc ?")) + "\n" + JSON.stringify(assistant("a10", "u5", "m7", { type: "text", text: "Faite." })));
+  const list = page(t, { factory, host: folder.home });
+  await until(() => list.doc.querySelector(".archive .refresh"), "the list");
+  const row = [...list.doc.querySelectorAll(".archive")].find(item => item.querySelector(".title").textContent === "Revue de app.ts" && /site-vitrine|Claude Code/.test(item.textContent) && item.querySelector(".refresh"));
+  row.querySelector(".refresh").click();
+  await until(async () => (await store.readArchive("claude-code:" + S)).messages.length === 8, "read again");
+  void window;
 });

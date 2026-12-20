@@ -1,4 +1,5 @@
 import "./library.css";
+import { renderAgentSettings } from "./agent-settings";
 import { archiveBaseName, safeFilename } from "../export/filename";
 import { activateReader } from "../export/reader";
 import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
@@ -325,6 +326,7 @@ async function openSettings(): Promise<void> {
   settingsView.hidden = false;
   document.title = "Paramètres · Mes archives";
   settingsStatus.textContent = "";
+  void renderAgentSettings({ view: settingsView, installCommand, changed: renderList });
   await renderBackup();
 }
 

@@ -5,7 +5,7 @@ Les agents en ligne de commande gardent leurs sessions sur le disque, en JSONL :
 | Étape | Contenu | État |
 |---|---|---|
 | 1 | Claude Code : importer une session (fichier `.jsonl` ou dossier), la réimporter quand elle a avancé | Fait |
-| 2 | Mise à jour sans rien choisir : le programme local liste les sessions et l’extension prend celles qui ont changé | À faire |
+| 2 | « Connecter Claude Code » une fois : le programme local liste et lit les sessions, chaque synchronisation prend celles qui ont changé | Fait |
 | 3 | Codex CLI | À faire |
 | 4 | Lecteur : les outils repliés mis en forme, « Masquer le travail » pour ne lire que l’échange | À faire |
 
@@ -28,11 +28,34 @@ Le texte d’une réponse, celui que la recherche parcourt et où se retiennent 
 
 **Importer** ([agent-import.ts](../src/sync/agent-import.ts)). « Importer une archive (ZIP ou .jsonl) » prend un ou plusieurs fichiers de session ; « Importer un dossier » prend un projet de `~/.claude/projects`, ou le dossier entier (sous Windows, `%USERPROFILE%\.claude\projects` dans la barre d’adresse du sélecteur : le dossier est caché). Une session déjà archivée dont les messages n’ont pas changé est laissée ; si elle a avancé, sa nouvelle lecture la remplace en gardant ce que la personne en a décidé : dossier, tags, titre si elle l’a renommée, brins, date de création. Sa date de mise à jour avance, pour que le changement gagne les copies.
 
-« Mettre à jour » et « Vérifier les nouveaux messages » n’ouvrent pas de site pour une session : ils disent de la réimporter. « Répondre » n’y est pas proposé. « Format IA », « Tirer les fils », « Reprendre ailleurs », les exports et la synchronisation marchent comme pour les autres conversations.
+« Mettre à jour » n’ouvre pas de site pour une session : il relit son fichier (étape 2), sinon dit comment faire. « Vérifier les nouveaux messages » non plus : il renvoie à « Mettre à jour ». « Répondre » n’y est pas proposé. « Format IA », « Tirer les fils », « Reprendre ailleurs », les exports et la synchronisation marchent comme pour les autres conversations.
 
-## Étape 2 — Mise à jour sans rien choisir
+## Étape 2 — Connecter Claude Code
 
-Le programme local de la base centrale lit déjà le disque : une opération de plus listerait les sessions de `~/.claude/projects` (chemin, taille, date), et la synchronisation importerait celles qui ont changé depuis la dernière fois, avec un réglage pour choisir les projets. Sans base centrale, l’import à la main reste.
+Le but : aussi simple que l’extension sur un site. On branche une fois, puis tout se fait seul.
+
+**Le programme local** ([archivist-host.mjs](../host/archivist-host.mjs), version 3) lit déjà le disque. Deux opérations de plus :
+
+- `agentSessions` liste les sessions de `~/.claude/projects` (`CLAUDE_CONFIG_DIR` s’il est défini) : leur chemin sous ce dossier, leur projet, sa vraie adresse (le premier `cwd` lu dans les 64 premiers Ko d’une de ses sessions), leur taille et leur date. Les sessions des sous-agents sont laissées ;
+- `agentRead` lit une session par morceaux de 600 Ko, comme les fichiers de la base. Seul un `.jsonl` de ce dossier peut être lu : tout autre chemin est refusé.
+
+Un programme installé avant cette version les ignore : les paramètres donnent la commande qui le met à jour.
+
+**Les paramètres** ([agent-settings.ts](../src/views/library/agent-settings.ts)) ont une section « Sessions Claude Code » :
+
+- sans base centrale, elle dit qu’il faut l’installer, et que l’import à la main reste ;
+- avec la base centrale, elle dit ce qui a été trouvé (« 17 sessions trouvées dans 6 projets »), et propose un interrupteur « Archiver mes sessions Claude Code ».
+
+Activé, l’interrupteur archive tout de suite, puis montre :
+
+- les projets, chacun avec une case : un projet décoché n’est plus suivi, et un projet nouveau l’est d’emblée ;
+- « Archiver maintenant » ;
+- la dernière lecture (« 2 sessions archivées, 15 déjà à jour ») ;
+- les sessions illisibles, repliées.
+
+**À chaque synchronisation complète** ([agent-sessions.ts](../src/sync/agent-sessions.ts)), avant de copier quoi que ce soit, l’extension lit les sessions des projets suivis dont la taille ou la date ont changé depuis leur dernière lecture. Elle les importe comme à l’étape 1, et elles partent vers la base dans la même passe. Une session dont le fichier n’a pas bougé n’est pas relue.
+
+**« Mettre à jour »** sur une session la relit de son fichier, si elle est sur cet ordinateur. Sans programme, ou avec un programme trop ancien, il dit quoi faire.
 
 ## Étape 3 — Codex CLI
 

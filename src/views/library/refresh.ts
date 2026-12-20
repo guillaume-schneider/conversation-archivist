@@ -1,3 +1,5 @@
+import { getSummary } from "../../data/store";
+import { refreshAgentSession } from "../../sync/agent-sessions";
 import type { AnalyzeResult, ArchiveSummary, ExportJob, ExportOptions, LibraryUpdate } from "../../data/schema";
 
 /**
@@ -36,7 +38,7 @@ const JOB_TIMEOUT = 10 * 60_000;
 
 /** Read from a file (a Claude Code session), not from a page: no site to open. */
 const imported = (summary: ArchiveSummary) => summary.provider === "claude-code";
-const IMPORTED = "session Claude Code, importée de son fichier : réimportez-le (.jsonl) pour la mettre à jour";
+const IMPORTED = "session Claude Code, lue dans son fichier : « Mettre à jour » la relit";
 
 export class RefreshSession {
   protected windowId: number | undefined;
@@ -75,8 +77,19 @@ export class RefreshSession {
 
   async refresh(summary: ArchiveSummary, progress: (text: string) => void): Promise<RefreshOutcome> {
     if (this.stopped) return { status: "stopped" };
-    if (imported(summary)) return { status: "failed", reason: IMPORTED };
+    if (imported(summary)) return this.rereadSession(summary, progress);
     return this.beating(() => this.refreshNow(summary, progress));
+  }
+
+  /** A Claude Code session: read again from its file by the central base's program. */
+  private async rereadSession(summary: ArchiveSummary, progress: (text: string) => void): Promise<RefreshOutcome> {
+    progress("Lecture du fichier de la session…");
+    const before = await getSummary(summary.key);
+    const outcome = await refreshAgentSession(summary.key).catch((error: unknown) => ({ status: "failed" as const, reason: error instanceof Error ? error.message : String(error) }));
+    if (outcome.status === "failed") return outcome;
+    const after = (await getSummary(summary.key)) ?? summary;
+    const added = Math.max(0, after.messageCount - (before?.messageCount ?? 0));
+    return { status: "updated", update: { created: false, added, edited: 0, superseded: 0, imagesSaved: 0, filesSaved: 0, filesFailed: 0, summary: after } };
   }
 
   private async refreshNow(summary: ArchiveSummary, progress: (text: string) => void): Promise<RefreshOutcome> {

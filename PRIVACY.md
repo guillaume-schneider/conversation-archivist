@@ -14,7 +14,7 @@ Brinfolio est une extension de navigateur qui archive les conversations que vous
 
 - **Les conversations que vous archivez** : leur texte, leurs images et pièces jointes, leurs sources et leur titre. L’extension les lit sur la page de ChatGPT, Claude ou Gemini quand vous cliquez « Enregistrer dans les archives », ou quand vous mettez à jour une archive.
 - **Vos réglages** : dossiers et tags de vos archives, choix de la base, préférences de synchronisation.
-- **Les sessions de Claude Code que vous importez** : les fichiers que vous choisissez, lus dans le navigateur. Ce qu’ils contiennent (vos demandes, les réponses de l’agent, les commandes lancées et ce qu’elles ont rendu, raccourci) est gardé comme une archive, avec le nom du dossier de travail et sa branche git.
+- **Les sessions de Claude Code que vous importez** : les fichiers que vous choisissez, lus dans le navigateur, ou, si vous activez « Archiver mes sessions Claude Code », celles des projets cochés, que le programme de la base centrale lit dans `~/.claude/projects` (et nulle part ailleurs) à chaque synchronisation. Ce qu’ils contiennent (vos demandes, les réponses de l’agent, les commandes lancées et ce qu’elles ont rendu, raccourci) est gardé comme une archive, avec le nom du dossier de travail et sa branche git.
 - **Les messages que vous envoyez depuis l’extension** (« Répondre », « Nouvelle conversation ») : ils sont transmis au site que vous avez choisi (ChatGPT, Claude ou Gemini), dans une fenêtre de ce site, exactement comme si vous les tapiez sur sa page. « Tirer les fils » envoie de même, au site choisi, une conversation archivée et les fils validés ou à vérifier de son dossier : le texte entier est montré, et modifiable, avant de partir.
 
 ## Où sont gardées les données
