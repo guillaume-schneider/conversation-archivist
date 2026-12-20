@@ -1,9 +1,13 @@
 import { contextForAi, contextMarkdown, type ContextFil } from "../export/fil-exporter";
+import { filsMarkdown, parseFilMarkdown, type FilFromMarkdown } from "../export/fils-markdown";
+import { textEntry, writeStoredZip } from "../export/zip-exporter";
+import { MemoryFolder } from "../../sync/memory-folder";
+import type { FolderHandle } from "../../sync/folder";
 import { safeFilename } from "../export/filename";
 import type { ArchiveSummary } from "../../data/schema";
 import { collectBrins, filterBrins, type BrinRow } from "./brin-list";
 import {
-  attachSource, contextStatuses, createFil, currentStatuses, deleteFil, detachSource, editFil, filStatuses, isStatus, listFils, newVersion,
+  attachSource, contextStatuses, createFil, currentStatuses, deleteFil, detachSource, editFil, filStatuses, importFils, isStatus, listFils, newVersion,
   relate, relationKinds, relationLabels, relationsTo, reviewLabels, reviewReasons, statusLabels, unrelate,
   type Fil, type FilSource, type FilStatus, type RelationKind, type ReviewReason
 } from "../../data/fils";
@@ -73,6 +77,8 @@ export function searchFils(fils: Fil[], rows: Map<string, BrinRow>, terms: strin
 }
 
 let rendering = 0;
+/** What the last import did, said once on the next drawing. */
+let notice = "";
 
 export async function renderFils(host: HTMLElement, hooks: FilViewHooks): Promise<void> {
   const current = ++rendering;
@@ -97,7 +103,29 @@ export async function renderFils(host: HTMLElement, hooks: FilViewHooks): Promis
   const inContext = here.filter(fil => contextStatuses.includes(fil.status));
   context.hidden = inContext.length === 0;
   context.addEventListener("click", () => openContext(inContext, rows, hooks));
-  head.append(create, context);
+  const exported = button("Exporter (Markdown)", "fil-export",
+    "Un fichier Markdown par fil, dans un ZIP : l’énoncé, ses sources citées, ses relations en liens [[…]]. Pour Obsidian, Logseq ou un autre éditeur");
+  exported.hidden = here.length === 0;
+  exported.addEventListener("click", () => exportFils(here, all, rows, hooks));
+  const importing = button("Importer…", "fil-import",
+    "Reprendre des fils exportés en Markdown (fichiers .md ou leur ZIP), changés dans un éditeur peut-être : leur énoncé, leur statut et leurs étiquettes");
+  const picker = make("input");
+  picker.type = "file";
+  picker.accept = ".md,.zip,text/markdown,application/zip";
+  picker.multiple = true;
+  picker.hidden = true;
+  picker.className = "fil-import-file";
+  importing.addEventListener("click", () => picker.click());
+  picker.addEventListener("change", () => {
+    const files = [...picker.files ?? []];
+    picker.value = "";
+    if (files.length) void importFromFiles(files).then(said => { notice = said; hooks.refresh(); }, problem => { notice = "Import impossible : " + (problem instanceof Error ? problem.message : String(problem)); hooks.refresh(); });
+  });
+  head.append(create, context, exported, importing, picker);
+  const said = make("p", "fil-notice", notice);
+  said.setAttribute("role", "status");
+  said.hidden = !notice;
+  notice = "";
 
   const chips = make("div", "fil-status-filter");
   chips.setAttribute("role", "group");
@@ -128,7 +156,7 @@ export async function renderFils(host: HTMLElement, hooks: FilViewHooks): Promis
     : hooks.query.trim() ? "Aucun fil ne contient « " + hooks.query.trim() + " »."
     : hooks.status === "review" ? "Rien à revoir : les brins des fils sont en place, et aucun ne contredit un fil validé."
     : "Aucun fil « " + (hooks.status ? statusLabels[hooks.status] : "en cours") + " » ici.";
-  host.replaceChildren(head, chips, form, empty, list);
+  host.replaceChildren(head, said, chips, form, empty, list);
 
   if (hooks.focus) {
     const card = list.querySelector<HTMLElement>(`[data-fil="${CSS.escape(hooks.focus)}"]`);
@@ -429,6 +457,65 @@ function openContext(fils: Fil[], rows: Map<string, BrinRow>, hooks: FilViewHook
     save: hooks.save,
     start: hooks.start
   });
+}
+
+/** The fils shown, all statuses, as a ZIP of Markdown files. */
+function exportFils(fils: Fil[], all: Fil[], rows: Map<string, BrinRow>, hooks: FilViewHooks): void {
+  const title = "Fils · " + (hooks.folderName || (hooks.folder === "none" ? "Sans dossier" : "Toutes les archives"));
+  const root = safeFilename(title, "fils");
+  const files = filsMarkdown({
+    fils, all, title,
+    folderName: id => id ? hooks.folderNames.get(id) ?? "Dossier supprimé" : "Sans dossier",
+    passage: source => {
+      const row = rows.get(rowKey(source));
+      return row ? {
+        quote: row.brin.quote.exact, title: row.summary.title, provider: row.summary.provider, url: row.summary.url,
+        ...(row.messageNumber ? { messageNumber: row.messageNumber } : {})
+      } : undefined;
+    }
+  });
+  const zip = writeStoredZip(files.map(file => textEntry(root + "/" + file.name, file.text)));
+  const url = URL.createObjectURL(new Blob([zip.slice().buffer], { type: "application/zip" }));
+  const anchor = make("a");
+  anchor.href = url;
+  anchor.download = root + ".zip";
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Reads fils back from .md files, or from the ZIP of an export, and says what changed. */
+async function importFromFiles(files: File[]): Promise<string> {
+  const found: FilFromMarkdown[] = [];
+  for (const file of files) {
+    if (/\.zip$/i.test(file.name)) {
+      for (const text of await markdownIn(await MemoryFolder.fromZip(new Uint8Array(await file.arrayBuffer()), file.name))) {
+        const fil = parseFilMarkdown(text);
+        if (fil) found.push(fil);
+      }
+    } else {
+      const fil = parseFilMarkdown(await file.text());
+      if (fil) found.push(fil);
+    }
+  }
+  if (!found.length) return "Aucun fil dans ces fichiers : seuls ceux exportés par « Exporter (Markdown) » se reprennent.";
+  const report = await importFils(found);
+  const parts = [
+    report.changed ? report.changed + (report.changed > 1 ? " fils changés" : " fil changé") : "",
+    report.created ? report.created + (report.created > 1 ? " fils ajoutés" : " fil ajouté") : "",
+    report.same ? report.same + (report.same > 1 ? " inchangés" : " inchangé") : "",
+    report.skipped ? report.skipped + (report.skipped > 1 ? " laissés : supprimés ici ou sans énoncé" : " laissé : supprimé ici ou sans énoncé") : ""
+  ].filter(Boolean);
+  return "Import : " + parts.join(", ") + ".";
+}
+
+/** The texts of the .md files of a folder, its subfolders included. */
+async function markdownIn(dir: FolderHandle): Promise<string[]> {
+  const texts: string[] = [];
+  for await (const entry of dir.values()) {
+    if (entry.kind === "directory") texts.push(...await markdownIn(entry as FolderHandle));
+    else if (/\.md$/i.test(entry.name)) texts.push(await (await (entry as FileSystemFileHandle).getFile()).text());
+  }
+  return texts;
 }
 
 function shorten(text: string, length: number): string {

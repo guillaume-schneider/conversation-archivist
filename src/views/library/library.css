@@ -774,6 +774,8 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 .fil-relation-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fil-relation-head select, .fil-relation-head input { padding: 5px 8px; font: inherit; font-size: 14px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
 .fil-relation-head input { flex: 1 1 200px; }
+.fil-notice { margin: 0 0 8px; color: var(--text-muted); font-size: 14px; }
+.fil-notice[hidden] { display: none; }
 .fil-picker { margin-top: 8px; padding: 10px; background: var(--sunken); border-radius: 8px; }
 .fil-picker input { box-sizing: border-box; width: 100%; padding: 7px 10px; font: inherit; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
 .fil-picker-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; max-height: 40vh; overflow: auto; }

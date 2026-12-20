@@ -11,7 +11,7 @@ const modules = {};
 before(async () => {
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
-  for (const name of ["data/fils", "sync/memory-folder", "views/export/fil-exporter"]) {
+  for (const name of ["data/fils", "sync/memory-folder", "views/export/fil-exporter", "views/export/fils-markdown"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
@@ -373,4 +373,108 @@ test("the « Fils » tab relates fils, makes a new version, and gathers what is 
   await until(() => new URL(page.location.href).searchParams.get("status") === "review" && cards().length === 1, "the fils to review");
   assert.match(cards()[0].querySelector(".fil-review").textContent, /un brin qui l’appuie a changé/);
   assert.match(cards()[0].querySelector(".fil-source-origin").textContent, /le passage a changé depuis/);
+});
+
+test("fils as Markdown files: a header to read them back, the passages quoted, the relations as [[links]] both ways", async () => {
+  const { filsMarkdown, parseFilMarkdown } = modules["views/export/fils-markdown"];
+  const { importFils, listFils, createFil, deleteFil } = modules["data/fils"];
+  const a = { id: "md-a", statement: "On héberge sur A : 100 Go suffisent.", status: "validated", labels: ["décision"], folderId: "site",
+    sources: [{ archiveKey: "claude:host", brinId: "b1" }, { archiveKey: "claude:gone", brinId: "b9" }],
+    createdAt: "2026-12-19T10:00:00.000Z", updatedAt: "2026-12-19T11:00:00.000Z" };
+  const b = { id: "md-b", statement: "On héberge sur B ?", status: "replaced", sources: [], createdAt: "2026-12-18T10:00:00.000Z", updatedAt: "2026-12-19T11:00:00.000Z" };
+  const c = { id: "md-c", statement: "On héberge sur A : 100 Go suffisent.", status: "to-check", sources: [], relations: [{ kind: "refines", filId: "md-a" }],
+    createdAt: "2026-12-19T10:00:00.000Z", updatedAt: "2026-12-19T10:00:00.000Z" };
+  a.relations = [{ kind: "replaces", filId: "md-b" }];
+  const files = filsMarkdown({
+    fils: [a, b, c], all: [a, b, c], title: "Fils · Site",
+    folderName: id => id === "site" ? "Site" : "Sans dossier",
+    passage: source => source.brinId === "b1" ? { quote: "L’offre gratuite\nlimite à 100 Go.", title: "Hébergement", provider: "claude", url: "https://claude.ai/chat/host", messageNumber: 2 } : undefined
+  });
+  assert.deepEqual(files.map(file => file.name), ["Index.md", "On héberge sur A 100 Go suffisent.md", "On héberge sur B.md", "On héberge sur A 100 Go suffisent (2).md"]);
+  assert.equal(files[0].text, "# Fils · Site\n\n## Validé\n\n- [[On héberge sur A 100 Go suffisent]]\n\n## À vérifier\n\n- [[On héberge sur A 100 Go suffisent (2)]]\n\n## Remplacé\n\n- [[On héberge sur B]]\n");
+  assert.equal(files[1].text, [
+    "---", "id: md-a", "statut: validé", 'étiquettes: ["décision"]', 'dossier: "Site"', "dossier_id: site",
+    "créé: 2026-12-19T10:00:00.000Z", "modifié: 2026-12-19T11:00:00.000Z",
+    "sources:", '  - "claude:host#b1"', '  - "claude:gone#b9"', "relations:", '  - "replaces md-b"', "---", "",
+    "On héberge sur A : 100 Go suffisent.", "", "## Sources", "",
+    "> L’offre gratuite", "> limite à 100 Go.", ">", "> — Claude · [Hébergement](https://claude.ai/chat/host) · message 2", "",
+    "> *Ce brin n’existe plus.*", "", "## Relations", "",
+    "- Remplace [[On héberge sur B]]", "- Précisé par [[On héberge sur A 100 Go suffisent (2)]]", ""
+  ].join("\n"));
+  assert.match(files[2].text, /## Relations\n\n- Remplacé par \[\[On héberge sur A 100 Go suffisent\]\]\n$/);
+
+  // Read back, as written, and as an editor may have changed it.
+  const back = parseFilMarkdown(files[1].text);
+  assert.deepEqual(back, { id: "md-a", statement: a.statement, status: "validated", labels: ["décision"], folderId: "site", createdAt: a.createdAt,
+    sources: a.sources, relations: a.relations });
+  const edited = files[1].text.replace("statut: validé", "statut: à vérifier").replace('étiquettes: ["décision"]', "étiquettes:\n  - décision\n  - coût")
+    .replace("On héberge sur A : 100 Go suffisent.\n", "On héberge sur A : 200 Go suffisent.\nRevu en janvier.\n").replace(/\n/g, "\r\n");
+  const changed = parseFilMarkdown(edited);
+  assert.equal(changed.statement, "On héberge sur A : 200 Go suffisent.\nRevu en janvier.");
+  assert.equal(changed.status, "to-check");
+  assert.deepEqual(changed.labels, ["décision", "coût"]);
+  assert.equal(parseFilMarkdown(files[0].text), undefined, "the index is no fil");
+  assert.equal(parseFilMarkdown("Une note à moi"), undefined);
+
+  // Imported: known, its words, status and labels; unknown, whole; deleted here, left.
+  const known = await createFil({ statement: "Avant", sources: [{ archiveKey: "claude:host", brinId: "b1" }] });
+  const gone = await createFil({ statement: "Supprimé" });
+  await deleteFil(gone.id);
+  const report = await importFils([
+    { ...changed, id: known.id, sources: [] },
+    { ...parseFilMarkdown(files[3].text) },
+    { ...parseFilMarkdown(files[3].text), id: gone.id },
+    { ...parseFilMarkdown(files[3].text), id: "vide", statement: "  " }
+  ]);
+  assert.deepEqual(report, { changed: 1, created: 1, same: 0, skipped: 2 });
+  const fils = await listFils();
+  const after = fils.find(fil => fil.id === known.id);
+  assert.equal(after.statement, "On héberge sur A : 200 Go suffisent.\nRevu en janvier.");
+  assert.equal(after.status, "to-check");
+  assert.deepEqual(after.sources, known.sources, "its sources stay as they are here");
+  assert.deepEqual(fils.find(fil => fil.id === "md-c").relations, [{ kind: "refines", filId: "md-a" }]);
+  assert.deepEqual(await importFils([{ ...changed, id: known.id }]), { changed: 0, created: 0, same: 1, skipped: 0 });
+});
+
+test("the « Fils » tab exports its fils as a ZIP of Markdown files, and takes them back changed", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  const { MemoryFolder } = modules["sync/memory-folder"];
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf("claude:host", { brins: [brin("b1", "a1", "100 Go par mois", "2026-12-18T11:00:00.000Z")] }), dropped: [] });
+  let blob;
+  page.URL.createObjectURL = value => { blob = value; return "blob:x"; };
+  const downloads = [];
+  page.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
+  page.history.replaceState(null, "", "?view=fils&folder=none");
+  start();
+  const view = doc.getElementById("fil-view");
+  const click = (scope, label) => [...scope.querySelectorAll("button")].find(each => each.textContent === label).click();
+  await until(() => !view.hidden && view.querySelector(".fil-head"), "the « Fils » tab");
+  assert.equal(view.querySelector(".fil-export").hidden, true, "nothing to export");
+  click(view.querySelector(".fil-head"), "+ Nouveau fil");
+  view.querySelector(".fil-form textarea").value = "On héberge sur A";
+  click(view.querySelector(".fil-form"), "Créer le fil");
+  await until(() => view.querySelector(".fil-card"), "created");
+  click(view.querySelector(".fil-card"), "+ Brin");
+  await until(() => view.querySelector(".fil-choice"), "a brin");
+  click(view.querySelector(".fil-choice"), "Rattacher");
+  await until(() => view.querySelector(".fil-source"), "attached");
+
+  click(view.querySelector(".fil-head"), "Exporter (Markdown)");
+  assert.deepEqual(downloads, ["Fils · Sans dossier.zip"]);
+  const zip = new Uint8Array(await blob.arrayBuffer());
+  const folder = await (await MemoryFolder.fromZip(zip, "x.zip")).getDirectoryHandle("Fils · Sans dossier");
+  const read = async name => (await (await folder.getFileHandle(name)).getFile()).text();
+  const text = await read("On héberge sur A.md");
+  assert.match(text, /\n> 100 Go par mois\n>\n> — Claude · \[Hébergement\]\(https:\/\/claude.ai\/chat\/host\) · message 2\n/);
+  assert.match(await read("Index.md"), /- \[\[On héberge sur A\]\]/);
+
+  // Changed in an editor, then imported: the card says so.
+  const input = view.querySelector(".fil-import-file");
+  Object.defineProperty(input, "files", { configurable: true, value: [new File([text.replace("On héberge sur A\n", "On héberge sur A, 100 Go suffisent\n").replace("statut: validé", "statut: à vérifier")], "On héberge sur A.md")] });
+  input.dispatchEvent(new page.Event("change"));
+  await until(() => view.querySelector(".fil-notice:not([hidden])"), "the import said");
+  assert.equal(view.querySelector(".fil-notice").textContent, "Import : 1 fil changé.");
+  assert.equal(view.querySelector(".fil-card .fil-statement").value, "On héberge sur A, 100 Go suffisent");
+  assert.equal(view.querySelector(".fil-card").dataset.status, "to-check");
+  assert.equal(view.querySelectorAll(".fil-card .fil-source").length, 1);
 });

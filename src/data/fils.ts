@@ -269,6 +269,70 @@ export function reviewReasons(fil: Fil, fils: Fil[], sourceState: (source: FilSo
   return reasons;
 }
 
+/** A fil read back from a file (its Markdown, changed in an editor perhaps). */
+export interface ImportedFil {
+  id: string;
+  statement: string;
+  status: FilStatus;
+  labels: string[];
+  folderId?: string;
+  sources: FilSource[];
+  relations: FilRelation[];
+  createdAt?: string;
+}
+
+export interface FilImport {
+  /** Fils whose statement, status or labels came back changed. */
+  changed: number;
+  /** Fils unknown here, taken whole. */
+  created: number;
+  same: number;
+  /** Deleted here, or with no statement. */
+  skipped: number;
+}
+
+/**
+ * Takes fils back from their files. A fil known here takes the file's statement, status and
+ * labels, if they differ: what one changes in an editor. Its sources and relations stay as they
+ * are here. A fil unknown here comes whole; one deleted here stays deleted.
+ */
+export async function importFils(found: ImportedFil[]): Promise<FilImport> {
+  const report: FilImport = { changed: 0, created: 0, same: 0, skipped: 0 };
+  await updateSetting<Fil[]>(KEY, records => {
+    const list = [...(records ?? [])];
+    const now = later();
+    for (const each of found) {
+      let statement: string;
+      try { statement = cleanStatement(each.statement); } catch { report.skipped++; continue; }
+      if (!ID.test(each.id)) { report.skipped++; continue; }
+      const labels = normalizeLabels(each.labels);
+      const status = isStatus(each.status) ? each.status : "validated";
+      const at = list.findIndex(fil => fil.id === each.id);
+      const known = list[at];
+      if (known?.deleted) { report.skipped++; continue; }
+      if (known) {
+        if (known.statement === statement && known.status === status && (known.labels ?? []).join("\n") === labels.join("\n")) { report.same++; continue; }
+        const { labels: _, ...rest } = known;
+        list[at] = { ...rest, statement, status, ...(labels.length ? { labels } : {}), updatedAt: later(known.updatedAt) };
+        report.changed++;
+        continue;
+      }
+      const relations = cleanRelations(each.relations, each.id);
+      list.push({
+        id: each.id, statement, status, ...(labels.length ? { labels } : {}),
+        ...(each.folderId && ID.test(each.folderId) ? { folderId: each.folderId } : {}),
+        sources: unique(each.sources.filter(source => source.archiveKey.length <= 300 && ID.test(source.brinId))).slice(0, MAX_SOURCES),
+        ...relationsField(relations),
+        createdAt: each.createdAt && !Number.isNaN(Date.parse(each.createdAt)) ? new Date(each.createdAt).toISOString() : now,
+        updatedAt: now
+      });
+      report.created++;
+    }
+    return list;
+  });
+  return report;
+}
+
 /** The fils a brin supports. */
 export function filsOf(fils: Fil[], source: FilSource): Fil[] {
   return fils.filter(fil => fil.sources.some(each => sameSource(each, source)));

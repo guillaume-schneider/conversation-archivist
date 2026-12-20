@@ -6,7 +6,7 @@ Un fil est ce que la personne tient pour établi, dans ses mots, avec un statut 
 |---|---|---|
 | 1 | Fils, onglet « Fils », contexte du dossier | Fait |
 | 2 | Relations entre fils, file « À revoir » | Fait |
-| 3 | Export Markdown (un fichier par fil, liens entre eux) | À faire |
+| 3 | Export Markdown (un fichier par fil, liens entre eux) | Fait |
 | 4 | Propositions d’une IA, par le relais : fils tirés d’une conversation, contradictions | À faire |
 | 5 | Fils lisibles par d’autres outils (serveur MCP du programme local) | À faire |
 
@@ -85,7 +85,40 @@ Il n’y a pas de « vu » : on sort de la file en réglant la cause (détacher 
 
 ## Étape 3 — Export Markdown
 
-Un dossier de fichiers, un par fil : l’énoncé, un en-tête YAML (statut, étiquettes, dates), les passages des sources en citation avec leur origine, et les relations en liens `[[…]]`. Lisible dans Obsidian ou Logseq, et réimportable.
+« Exporter (Markdown) », dans l’onglet « Fils », télécharge un ZIP des fils montrés (le dossier choisi, tous statuts) : un dossier « Fils · <dossier> », un fichier par fil, et `Index.md` qui les liste par statut. Lisible dans Obsidian ou Logseq ([fils-markdown.ts](../src/views/export/fils-markdown.ts)).
+
+```
+---
+id: 3f2a…
+statut: validé
+étiquettes: ["décision"]
+dossier: "Site vitrine"
+dossier_id: f1
+créé: 2026-12-19T10:00:00.000Z
+modifié: 2026-12-19T11:00:00.000Z
+sources:
+  - "claude:abc#b1"
+relations:
+  - "replaces 5e6…"
+---
+
+On héberge sur l’offre gratuite de A : 100 Go suffisent.
+
+## Sources
+
+> L’offre gratuite limite à 100 Go par mois.
+>
+> — Claude · [Choix de l’hébergeur](https://claude.ai/chat/…) · message 12
+
+## Relations
+
+- Remplace [[On héberge sur B]]
+- Précisé par [[Cent Go par mois au plus]]
+```
+
+Le nom d’un fichier est le début de l’énoncé (80 caractères, sans les signes refusés par un système de fichiers ou par un lien `[[…]]`), suivi de « (2) » s’il est déjà pris : c’est lui que visent les liens. Les relations y sont dans les deux sens ; une relation vers un fil d’un autre dossier, absent du ZIP, le nomme sans lien.
+
+**Réimporter.** « Importer… » prend des fichiers `.md` ou le ZIP d’un export. L’en-tête porte ce qu’il faut : l’`id`, et pour un fil inconnu ici, son dossier, ses sources et ses relations. Un fil connu reprend l’énoncé, le statut et les étiquettes du fichier s’ils diffèrent, ce qu’on change dans un éditeur ; ses sources et ses relations restent celles d’ici (les liens du corps ne sont que des liens). Un fil inconnu arrive entier ; un fil supprimé ici le reste. Les autres fichiers, `Index.md` ou des notes à soi, sont ignorés. La page dit ce qui a changé.
 
 ## Étape 4 — Propositions d’une IA
 
