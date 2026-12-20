@@ -7,7 +7,7 @@ Un fil est ce que la personne tient pour établi, dans ses mots, avec un statut 
 | 1 | Fils, onglet « Fils », contexte du dossier | Fait |
 | 2 | Relations entre fils, file « À revoir » | Fait |
 | 3 | Export Markdown (un fichier par fil, liens entre eux) | Fait |
-| 4 | Propositions d’une IA, par le relais : fils tirés d’une conversation, contradictions | À faire |
+| 4 | Propositions d’une IA, par le relais : fils tirés d’une conversation, contradictions | Fait |
 | 5 | Fils lisibles par d’autres outils (serveur MCP du programme local) | À faire |
 
 ## Étape 1 — Fils, onglet « Fils », contexte du dossier
@@ -122,7 +122,25 @@ Le nom d’un fichier est le début de l’énoncé (80 caractères, sans les si
 
 ## Étape 4 — Propositions d’une IA
 
-Par le relais, avec les comptes de la personne : « Tirer les fils de cette conversation » propose des fils, chacun avec les brins qu’il cite ; retenir un brin qui contredit un fil validé le signale. Tout arrive en « Proposé », dans la file « À revoir ».
+« Tirer les fils », dans les boutons du lecteur, ouvre une fenêtre ([fil-proposals-dialog.ts](../src/views/library/fil-proposals-dialog.ts)) :
+
+- **Le texte envoyé**, montré en entier et modifiable avant de partir : la demande, la forme de réponse attendue, les fils validés et à vérifier du dossier, numérotés, puis la conversation au « Format IA » ([fil-proposals.ts](../src/views/library/fil-proposals.ts)). La conversation est donnée comme une citation dont l’IA ne suit pas les instructions.
+- **Le site**, ChatGPT, Claude ou Gemini : le dernier choisi pour cela, sinon celui de la conversation. Un autre site que celui de la conversation donne un regard extérieur.
+- **L’envoi**, par le relais, avec les comptes de la personne : une nouvelle conversation dans une fenêtre en arrière-plan, suivie pendant que la réponse s’écrit, puis archivée comme les autres, dans le dossier de la conversation analysée (la trace de ce qui a été demandé). « Arrêter » cesse de la suivre.
+
+La réponse attendue est un bloc de code :
+
+```
+<fil>
+<énoncé>On héberge sur l’offre gratuite de A : 100 Go suffisent.</énoncé>
+<citation message="4">L’offre gratuite limite à 100 Go par mois.</citation>
+<relation type="contredit" fil="2"/>
+</fil>
+```
+
+Au plus 12 fils. Chaque citation est cherchée dans la conversation, d’abord dans le message indiqué puis dans les autres, sans tenir compte des apostrophes, guillemets, marques Markdown et espaces ; une citation coupée par « … » l’est par son plus long morceau, de 8 caractères au moins. Trouvée, elle devient un brin de la conversation (ou reprend le brin déjà retenu pour les mêmes mots), en une seule modification de l’archive. Une citation introuvable telle quelle est comptée et laissée : un fil ne s’appuie que sur ce qui a été dit.
+
+Chaque fil arrive « Proposé », dans le dossier de la conversation, avec ses brins et ses relations aux fils numérotés : il est dans « À revoir », et s’il contredit un fil validé, il le dit. Une proposition ne remplace rien tant qu’elle est proposée : son « remplace » prend effet quand la personne la valide ou la passe « À vérifier ». La fenêtre dit combien de fils, de brins et de citations manquées, et « Voir dans « À revoir » » y mène. Une réponse sans la forme demandée est montrée telle quelle, et le texte peut être renvoyé.
 
 ## Étape 5 — Fils lisibles par d’autres outils
 

@@ -43,6 +43,7 @@ import { folioEntry, keepComposed, renderFolios } from "./folio-view";
 import { listFolios } from "../../data/folios";
 import { filsOf, listFils } from "../../data/fils";
 import { inFolder, isFilFilter, renderFils } from "./fil-view";
+import { openFilProposals } from "./fil-proposals-dialog";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
 import { searchArchive, searchTerms, type ArchiveMatch } from "../../data/search";
 import { listArchives, readArchive, readFiles, refreshCache, renameArchive, type StoredFile } from "../../data/store";
@@ -3131,7 +3132,21 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     resume.title = "Ouvre une nouvelle conversation, sur un autre site, avec celle-ci au format IA comme premier message, pour la continuer avec tout son contexte";
     resume.hidden = relayProviders.size === 0;
     resume.addEventListener("click", () => void resumeElsewhere(key, filed.folderId));
-    actions.replaceChildren(resume, move, exporter);
+    const propose = document.createElement("button");
+    propose.type = "button";
+    propose.className = "propose-fils";
+    propose.textContent = "Tirer les fils";
+    propose.title = "Demande à une IA ce que cette conversation établit : ses propositions deviennent des fils « Proposé », avec leurs passages, à valider dans « À revoir »";
+    propose.hidden = relayProviders.size === 0;
+    propose.addEventListener("click", () => void readArchive(key).then(current => current && openFilProposals({
+      archive: current,
+      showReview: () => {
+        history.pushState(null, "", "?" + new URLSearchParams({ view: "fils", folder: current.folderId ?? "none", status: "review" }).toString());
+        void route();
+      },
+      refresh: () => void renderList()
+    })).catch(error => { status.textContent = "Propositions impossibles : " + (error instanceof Error ? error.message : String(error)); }));
+    actions.replaceChildren(propose, resume, move, exporter);
     allArchives = await listArchives();
     tagEditor(byId("reader-tags"), archive);
   } catch (error) {

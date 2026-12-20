@@ -121,7 +121,8 @@ export async function createFil(input: FilInput): Promise<Fil> {
 export async function editFil(id: string, change: (fil: Fil) => Fil | undefined): Promise<Fil> {
   let edited: Fil | undefined;
   let found = false;
-  await updateSetting<Fil[]>(KEY, records => (records ?? []).map(fil => {
+  let accepted = false;
+  await updateSetting<Fil[]>(KEY, records => takeEffect((records ?? []).map(fil => {
     if (fil.id !== id || fil.deleted) return fil;
     found = true;
     const next = change(structuredClone(fil));
@@ -137,11 +138,24 @@ export async function editFil(id: string, change: (fil: Fil) => Fil | undefined)
       ...relationsField(cleanRelations(next.relations ?? [], id)),
       updatedAt: later(fil.updatedAt)
     };
+    accepted = fil.status === "proposed" && result.status !== "proposed";
     edited = result;
     return result;
-  }));
+  }), accepted ? id : undefined));
   if (!found || !edited) throw new Error("Ce fil n’existe plus.");
   return edited;
+}
+
+/**
+ * A proposal accepted (out of « Proposé »): what it replaces is replaced now. Until then a
+ * proposed fil replaces nothing: the person has not decided.
+ */
+function takeEffect(list: Fil[], id: string | undefined): Fil[] {
+  const fil = id ? list.find(each => each.id === id) : undefined;
+  if (!fil || fil.status === "proposed" || fil.status === "dropped") return list;
+  const replaced = new Set((fil.relations ?? []).filter(each => each.kind === "replaces").map(each => each.filId));
+  return replaced.size ? list.map(each => replaced.has(each.id) && !each.deleted && each.status !== "replaced"
+    ? { ...each, status: "replaced" as const, updatedAt: later(each.updatedAt) } : each) : list;
 }
 
 export function attachSource(id: string, source: FilSource): Promise<Fil> {
@@ -159,7 +173,7 @@ export async function deleteFil(id: string): Promise<void> {
 
 /**
  * Relates fil `from` to fil `to`: both in one change, as « replaces » turns its target
- * « Remplacé ». A fil cannot be related to itself, nor replace a fil that replaces it, even by
+ * « Remplacé » (once `from` is no longer a proposal: see takeEffect). A fil cannot be related to itself, nor replace a fil that replaces it, even by
  * way of others.
  */
 export async function relate(from: string, kind: RelationKind, to: string): Promise<void> {
@@ -175,7 +189,7 @@ export async function relate(from: string, kind: RelationKind, to: string): Prom
     if (kind === "replaces" && replaces(list, to, from)) throw new Error("Ce fil remplace déjà celui-ci : l’un des deux doit rester.");
     return list.map(fil => {
       if (fil.id === from) return { ...fil, relations: [...relations, { kind, filId: to }], updatedAt: later(fil.updatedAt) };
-      if (fil.id === to && kind === "replaces" && fil.status !== "replaced") return { ...fil, status: "replaced" as const, updatedAt: later(fil.updatedAt) };
+      if (fil.id === to && kind === "replaces" && fil.status !== "replaced" && source.status !== "proposed") return { ...fil, status: "replaced" as const, updatedAt: later(fil.updatedAt) };
       return fil;
     });
   });

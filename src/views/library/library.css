@@ -776,6 +776,13 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 .fil-relation-head input { flex: 1 1 200px; }
 .fil-notice { margin: 0 0 8px; color: var(--text-muted); font-size: 14px; }
 .fil-notice[hidden] { display: none; }
+/* « Tirer les fils » (fil-proposals-dialog.ts). */
+.fil-proposals-text { box-sizing: border-box; width: 100%; min-height: 180px; flex: 1 1 auto; padding: 10px 12px; font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--text); background: var(--sunken); border: 1px solid var(--border-strong); border-radius: 8px; resize: vertical; }
+.fil-proposals-state { margin: 10px 0 0; color: var(--text); }
+.fil-proposals-state.failed { color: var(--danger); }
+.fil-proposals-state[hidden], .fil-proposals-reply[hidden] { display: none; }
+.fil-proposals-reply { margin-top: 8px; }
+.fil-proposals-reply pre { max-height: 30vh; overflow: auto; padding: 10px 12px; white-space: pre-wrap; font-size: 13px; background: var(--sunken); border-radius: 8px; }
 .fil-picker { margin-top: 8px; padding: 10px; background: var(--sunken); border-radius: 8px; }
 .fil-picker input { box-sizing: border-box; width: 100%; padding: 7px 10px; font: inherit; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
 .fil-picker-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; max-height: 40vh; overflow: auto; }

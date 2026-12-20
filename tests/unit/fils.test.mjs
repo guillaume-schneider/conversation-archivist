@@ -11,7 +11,7 @@ const modules = {};
 before(async () => {
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
-  for (const name of ["data/fils", "sync/memory-folder", "views/export/fil-exporter", "views/export/fils-markdown"]) {
+  for (const name of ["data/fils", "data/store", "sync/memory-folder", "views/export/fil-exporter", "views/export/fils-markdown", "views/library/fil-proposals", "views/library/fil-proposals-dialog"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
@@ -350,11 +350,11 @@ test("the « Fils » tab relates fils, makes a new version, and gathers what is 
 
   // A new version of A: A is « Remplacé », out of the fils under way; the new one is shown.
   click(card("On héberge sur A"), "Nouvelle version");
-  await until(() => new URL(page.location.href).searchParams.get("status") === "validated" && view.querySelector(".fil-card.flash"), "the new version");
+  await until(() => new URL(page.location.href).searchParams.get("status") === "validated" && view.querySelector(".fil-card.flash .fil-relation"), "the new version");
   const fresh = view.querySelector(".fil-card.flash");
   assert.equal(fresh.querySelector(".fil-relation .fil-relation-kind").textContent, "Remplace");
   fresh.querySelector(".fil-relation-open").click();
-  await until(() => new URL(page.location.href).searchParams.get("status") === "replaced" && view.querySelector(".fil-card.flash"), "the old one, replaced");
+  await until(() => new URL(page.location.href).searchParams.get("status") === "replaced" && view.querySelector('.fil-card.flash[data-status="replaced"]'), "the old one, replaced");
   const replaced = view.querySelector(".fil-card.flash");
   assert.equal(replaced.dataset.status, "replaced");
   assert.equal(replaced.querySelector('.fil-relation[data-kind="replaces"] .fil-relation-kind').textContent, "Remplacé par");
@@ -477,4 +477,142 @@ test("the « Fils » tab exports its fils as a ZIP of Markdown files, and takes 
   assert.equal(view.querySelector(".fil-card .fil-statement").value, "On héberge sur A, 100 Go suffisent");
   assert.equal(view.querySelector(".fil-card").dataset.status, "to-check");
   assert.equal(view.querySelectorAll(".fil-card .fil-source").length, 1);
+});
+
+test("proposals: the request, the reply read, its quotes found however the AI wrote them", () => {
+  const { proposalRequest, parseProposals, locateQuote, MAX_PROPOSALS } = modules["views/library/fil-proposals"];
+  const archive = archiveOf("claude:host");
+  const given = [{ id: "g1", statement: "On héberge\nsur A", status: "validated" }, { id: "g2", statement: "Budget : 0 €", status: "to-check" }];
+  const request = proposalRequest(archive, given);
+  assert.match(request, /^Lis la conversation ci-dessous/);
+  assert.match(request, /<fils_existants>\n<fil n="1" statut="validé">On héberge sur A<\/fil>\n<fil n="2" statut="à vérifier">Budget : 0 €<\/fil>\n<\/fils_existants>/);
+  assert.match(request, /Types de relation : remplace, contredit, précise, dépend de, répond à\./);
+  assert.match(request, /<message n="2" role="assistant">\nL’offre gratuite limite à 100 Go par mois\./);
+  assert.doesNotMatch(proposalRequest(archive, []), /fils_existants|Types de relation|<relation/);
+
+  const reply = [
+    "Voici les fils :", "", "```fils",
+    "<fil>", "<énoncé>On garde l'offre gratuite.</énoncé>",
+    '<citation message="2">L\'offre **gratuite** limite à 100 Go par mois.</citation>',
+    '<citation>Ceci n\'a jamais été dit nulle part.</citation>',
+    '<relation type="Contredit" fil="2"/>', '<relation type="dépend de" fil="1" />', '<relation type="aime" fil="1"/>', "</fil>",
+    "<fil><enonce>Sans citation</enonce></fil>",
+    "<fil><citation>Sans énoncé</citation></fil>",
+    "```"
+  ].join("\n");
+  assert.deepEqual(parseProposals(reply), [
+    { statement: "On garde l'offre gratuite.", quotes: [{ message: 2, text: "L'offre **gratuite** limite à 100 Go par mois." }, { text: "Ceci n'a jamais été dit nulle part." }],
+      relations: [{ kind: "contradicts", fil: 2 }, { kind: "depends-on", fil: 1 }] },
+    { statement: "Sans citation", quotes: [], relations: [] }
+  ]);
+  assert.deepEqual(parseProposals("&lt;fil&gt;&lt;énoncé&gt;Échappé&lt;/énoncé&gt;&lt;/fil&gt;").map(each => each.statement), ["Échappé"], "tags escaped by the site");
+  assert.equal(parseProposals(Array.from({ length: 20 }, (_, n) => `<fil><énoncé>F${n}</énoncé></fil>`).join("")).length, MAX_PROPOSALS);
+  assert.deepEqual(parseProposals("Rien d’établi ici."), []);
+
+  const text = "L’offre gratuite limite à 100 Go par mois.\nL’offre Pro limite à 1 To par mois.";
+  const at = (quote) => { const place = locateQuote(text, quote); return place && text.slice(place.start, place.end); };
+  assert.equal(at("L'offre **gratuite** limite à 100 Go par mois."), "L’offre gratuite limite à 100 Go par mois.");
+  assert.equal(at("L’offre gratuite … L’offre Pro limite à 1 To"), "L’offre Pro limite à 1 To", "the longest piece");
+  assert.equal(at("par mois. L’offre   Pro"), "par mois.\nL’offre Pro");
+  assert.equal(at("Go"), undefined, "too short to be sure");
+  assert.equal(at("L’offre premium"), undefined);
+});
+
+test("proposals made: brins for the quotes found, fils « Proposé » that replace nothing until accepted", async () => {
+  const { makeProposals } = modules["views/library/fil-proposals"];
+  const { saveArchive, readArchive } = modules["data/store"];
+  const { createFil, editFil, listFils } = modules["data/fils"];
+  await saveArchive(archiveOf("claude:prop", { folderId: "pf", brins: [brin("old", "a1", "1 To par mois", "2026-12-18T11:00:00.000Z")] }));
+  const kept = await createFil({ statement: "On héberge sur B", folderId: "pf" });
+  const result = await makeProposals("claude:prop", [
+    { statement: "On garde l’offre gratuite", quotes: [{ message: 2, text: "L'offre gratuite limite à 100 Go par mois." }, { text: "Jamais dit." }], relations: [{ kind: "replaces", fil: 1 }, { kind: "refines", fil: 9 }] },
+    { statement: "Le Pro coûte trop", quotes: [{ message: 1, text: "L’offre Pro limite à 1 To par mois" }, { text: "L'offre gratuite limite à 100 Go par mois." }], relations: [] }
+  ], [kept], "pf");
+  assert.deepEqual(result, { fils: 2, quotes: 3, missed: 1 });
+  const archive = await readArchive("claude:prop");
+  assert.deepEqual(archive.brins.map(each => each.quote.exact), ["1 To par mois", "L’offre gratuite limite à 100 Go par mois.", "L’offre Pro limite à 1 To par mois"], "one brin for the same words, the message hinted wrong");
+  const fils = await listFils();
+  const first = fils.find(fil => fil.statement === "On garde l’offre gratuite");
+  assert.equal(first.status, "proposed");
+  assert.equal(first.folderId, "pf");
+  assert.equal(first.sources.length, 1);
+  assert.deepEqual(first.relations, [{ kind: "replaces", filId: kept.id }]);
+  assert.equal(fils.find(fil => fil.id === kept.id).status, "validated", "a proposal replaces nothing yet");
+  const second = fils.find(fil => fil.statement === "Le Pro coûte trop");
+  assert.equal(second.sources.length, 2);
+  await editFil(first.id, draft => ({ ...draft, status: "validated" }));
+  assert.equal((await listFils()).find(fil => fil.id === kept.id).status, "replaced", "accepted: it replaces");
+});
+
+test("« Tirer les fils »: the text shown before it leaves, the site remembered, the reply made into proposals", async t => {
+  const { page, doc } = library(t);
+  const { openFilProposals } = modules["views/library/fil-proposals-dialog"];
+  const { saveArchive, readArchive } = modules["data/store"];
+  const { createFil, listFils } = modules["data/fils"];
+  const dialogs = page.HTMLDialogElement.prototype;
+  const saved = { document: globalThis.document, localStorage: globalThis.localStorage, Option: globalThis.Option };
+  Object.assign(globalThis, { document: doc, localStorage: page.localStorage, Option: page.Option });
+  t.after(() => Object.assign(globalThis, saved));
+  assert.ok(dialogs.showModal);
+  await saveArchive(archiveOf("claude:ask", { folderId: "askf" }));
+  await createFil({ statement: "On héberge sur B", folderId: "askf" });
+  let sent;
+  let reviewed = 0;
+  let refreshed = 0;
+  const hooks = {
+    archive: await readArchive("claude:ask"),
+    showReview: () => reviewed++,
+    refresh: () => refreshed++,
+    send: async (provider, text, progress) => {
+      sent = { provider, text };
+      progress("waiting");
+      assert.equal(doc.querySelector(".fil-proposals-state").textContent, "Gemini lit la conversation…");
+      return { key: "claude:ask", markdown: "```fils\n<fil><énoncé>On garde A</énoncé><citation message=\"2\">100 Go par mois</citation><relation type=\"contredit\" fil=\"1\"/></fil>\n```" };
+    }
+  };
+  await openFilProposals(hooks);
+  const dialog = doc.querySelector("dialog.fil-proposals");
+  assert.equal(dialog.open, true);
+  const text = dialog.querySelector(".fil-proposals-text");
+  assert.match(text.value, /<fil n="1" statut="validé">On héberge sur B<\/fil>/);
+  assert.match(dialog.querySelector(".gather-intro").textContent, /Les 1 fils validés ou à vérifier du dossier/);
+  assert.equal(dialog.querySelector("select").value, "claude", "the conversation's own site, nothing chosen before");
+  dialog.querySelector("select").value = "gemini";
+  text.value += "\nMerci.";
+  [...dialog.querySelectorAll("button")].find(each => each.textContent === "Envoyer").click();
+  await until(() => !dialog.querySelector(".fil-proposals-state").textContent.endsWith("…"), "the reply read");
+  assert.equal(sent.provider, "gemini");
+  assert.match(sent.text, /Merci\.$/, "the text as changed");
+  assert.equal(dialog.querySelector(".fil-proposals-state").textContent, "1 fil proposé, 1 passage retenu comme brin. Ils attendent votre décision dans « À revoir ».");
+  assert.equal(page.localStorage.getItem("brinfolio.proposals.site"), "gemini");
+  const proposal = (await listFils()).find(fil => fil.statement === "On garde A");
+  assert.equal(proposal.status, "proposed");
+  assert.equal(proposal.relations[0].kind, "contradicts");
+  assert.equal((await readArchive("claude:ask")).brins.length, 1);
+  assert.ok(refreshed >= 1);
+  [...dialog.querySelectorAll("button")].find(each => each.textContent === "Voir dans « À revoir »").click();
+  assert.equal(reviewed, 1);
+  assert.equal(doc.querySelector("dialog.fil-proposals"), null, "gone once closed");
+
+  // Next time: the site chosen last; a reply without the form says so and shows it.
+  hooks.send = async () => ({ markdown: "Je n’ai rien trouvé." });
+  await openFilProposals(hooks);
+  const again = doc.querySelector("dialog.fil-proposals");
+  assert.equal(again.querySelector("select").value, "gemini");
+  [...again.querySelectorAll("button")].find(each => each.textContent === "Envoyer").click();
+  await until(() => again.querySelector(".fil-proposals-state.failed"), "nothing read");
+  assert.match(again.querySelector(".fil-proposals-state").textContent, /^Aucun fil lu dans la réponse/);
+  assert.equal(again.querySelector(".fil-proposals-reply pre").textContent, "Je n’ai rien trouvé.");
+  assert.equal([...again.querySelectorAll("button")].find(each => each.textContent === "Envoyer").disabled, false, "to send again");
+});
+
+test("the reader offers « Tirer les fils », which opens the text to send", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf("claude:host"), dropped: [] });
+  page.history.replaceState(null, "", "?key=claude%3Ahost");
+  start();
+  await until(() => doc.querySelector(".reader-actions .propose-fils"), "the button");
+  doc.querySelector(".reader-actions .propose-fils").click();
+  await until(() => doc.querySelector("dialog.fil-proposals")?.open, "the window");
+  assert.match(doc.querySelector(".fil-proposals-text").value, /<conversation>\n<message n="1" role="utilisateur">\nQuelle offre \?/);
 });

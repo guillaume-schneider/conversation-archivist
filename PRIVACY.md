@@ -1,6 +1,6 @@
 # Règles de confidentialité — Brinfolio
 
-Dernière mise à jour : 18 décembre 2026
+Dernière mise à jour le 20 décembre 2026
 
 Brinfolio est une extension de navigateur qui archive les conversations que vous avez avec ChatGPT, Claude et Gemini. Cette page explique quelles données elle traite, où elle les garde et ce qu’elle n’en fait pas.
 
@@ -14,7 +14,7 @@ Brinfolio est une extension de navigateur qui archive les conversations que vous
 
 - **Les conversations que vous archivez** : leur texte, leurs images et pièces jointes, leurs sources et leur titre. L’extension les lit sur la page de ChatGPT, Claude ou Gemini quand vous cliquez « Enregistrer dans les archives », ou quand vous mettez à jour une archive.
 - **Vos réglages** : dossiers et tags de vos archives, choix de la base, préférences de synchronisation.
-- **Les messages que vous envoyez depuis l’extension** (« Répondre », « Nouvelle conversation ») : ils sont transmis au site que vous avez choisi (ChatGPT, Claude ou Gemini), dans une fenêtre de ce site, exactement comme si vous les tapiez sur sa page.
+- **Les messages que vous envoyez depuis l’extension** (« Répondre », « Nouvelle conversation ») : ils sont transmis au site que vous avez choisi (ChatGPT, Claude ou Gemini), dans une fenêtre de ce site, exactement comme si vous les tapiez sur sa page. « Tirer les fils » envoie de même, au site choisi, une conversation archivée et les fils validés ou à vérifier de son dossier : le texte entier est montré, et modifiable, avant de partir.
 
 ## Où sont gardées les données
 

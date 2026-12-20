@@ -20,7 +20,8 @@ Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, s
 - [x] **Fils** : ce que l'on tient pour établi, avec un statut et les brins qui l'appuient ; onglet « Fils », contexte du dossier. [Plan](docs/fils.md)
 - [x] **Relations entre fils et file « À revoir »** (étape 2 des [fils](docs/fils.md)).
 - [x] **Export Markdown des fils** : un fichier par fil, liens `[[…]]` entre eux, réimportable (étape 3).
-- [ ] **Propositions d’une IA** : fils tirés d’une conversation par le relais, contradictions signalées (étape 4 des [fils](docs/fils.md)).
+- [x] **Propositions d’une IA** : fils tirés d’une conversation par le relais, contradictions signalées (étape 4 des [fils](docs/fils.md)).
+- [ ] **Fils lisibles par d’autres outils** : serveur MCP du programme local (étape 5).
 - [ ] **Mot anglais pour « fil »** (*thread* exclu).
 - [x] **Brins dans les exports** Markdown et HTML : une section « Brins » après les messages.
 - [ ] **Surligner les brins dans la page HTML exportée**, pas seulement les lister à la fin.
@@ -36,7 +37,7 @@ Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, s
 - [ ] **Agents dans le navigateur.** Un adaptateur de plus pour Codex sur chatgpt.com et les agents du même genre, sur le modèle de ChatGPT, Claude et Gemini.
 - [ ] **Plus tard : conversations entre humains, par les exports officiels.** Importer l'export de discussion WhatsApp ou les données téléchargées de TikTok et Discord, plutôt que lire leurs pages : ces sites combattent le scraping, et les messages des autres personnes posent une question de vie privée (à refléter dans PRIVACY.md).
 
-Priorité : les propositions de fils par une IA.
+Priorité : essayer les fils dans Chrome (étapes 1 à 4), dont « Tirer les fils » sur les trois sites.
 
 ## Identité
 
