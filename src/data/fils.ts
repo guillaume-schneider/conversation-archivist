@@ -26,6 +26,25 @@ export interface FilSource {
   brinId: string;
 }
 
+/**
+ * A relation, kept on the fil it starts from (« this fil replaces that one ») and read the other
+ * way on its target (« replaced by »). « replaces » turns its target « Remplacé ».
+ */
+export const relationKinds = ["replaces", "contradicts", "refines", "depends-on", "answers"] as const;
+export type RelationKind = (typeof relationKinds)[number];
+export const relationLabels: Record<RelationKind, { from: string; to: string }> = {
+  replaces: { from: "Remplace", to: "Remplacé par" },
+  contradicts: { from: "Contredit", to: "Contredit par" },
+  refines: { from: "Précise", to: "Précisé par" },
+  "depends-on": { from: "Dépend de", to: "Requis par" },
+  answers: { from: "Répond à", to: "Répondu par" }
+};
+
+export interface FilRelation {
+  kind: RelationKind;
+  filId: string;
+}
+
 export interface Fil {
   id: string;
   statement: string;
@@ -34,6 +53,8 @@ export interface Fil {
   /** The folder (project) it belongs to; none: « Sans dossier ». */
   folderId?: string;
   sources: FilSource[];
+  /** Its relations to other fils, from it to them. */
+  relations?: FilRelation[];
   createdAt: string;
   updatedAt: string;
   deleted?: true;
@@ -43,6 +64,9 @@ const KEY = "fils";
 export const FILS_FILE = "fils.json";
 export const MAX_STATEMENT = 2000;
 export const MAX_SOURCES = 100;
+export const MAX_RELATIONS = 50;
+/** A validated fil without a source for this long is brought back for review. */
+export const UNSOURCED_DAYS = 30;
 const ID = /^[\w-]{1,64}$/;
 
 export async function filRecords(): Promise<Fil[]> {
@@ -110,6 +134,7 @@ export async function editFil(id: string, change: (fil: Fil) => Fil | undefined)
       ...(labels.length ? { labels } : {}),
       ...(next.folderId ? { folderId: next.folderId } : {}),
       sources: unique(next.sources).slice(0, MAX_SOURCES),
+      ...relationsField(cleanRelations(next.relations ?? [], id)),
       updatedAt: later(fil.updatedAt)
     };
     edited = result;
@@ -130,6 +155,118 @@ export function detachSource(id: string, source: FilSource): Promise<Fil> {
 export async function deleteFil(id: string): Promise<void> {
   await updateSetting<Fil[]>(KEY, records => (records ?? []).map(fil =>
     fil.id === id ? { id, statement: "", status: fil.status, sources: [], createdAt: fil.createdAt, updatedAt: later(fil.updatedAt), deleted: true } : fil));
+}
+
+/**
+ * Relates fil `from` to fil `to`: both in one change, as « replaces » turns its target
+ * « Remplacé ». A fil cannot be related to itself, nor replace a fil that replaces it, even by
+ * way of others.
+ */
+export async function relate(from: string, kind: RelationKind, to: string): Promise<void> {
+  if (from === to) throw new Error("Un fil ne peut pas être relié à lui-même.");
+  await updateSetting<Fil[]>(KEY, records => {
+    const list = records ?? [];
+    const source = list.find(fil => fil.id === from && !fil.deleted);
+    const target = list.find(fil => fil.id === to && !fil.deleted);
+    if (!source || !target) throw new Error("Ce fil n’existe plus.");
+    const relations = source.relations ?? [];
+    if (relations.some(each => each.kind === kind && each.filId === to)) return list;
+    if (relations.length >= MAX_RELATIONS) throw new Error(`Un fil a ${MAX_RELATIONS} relations au plus.`);
+    if (kind === "replaces" && replaces(list, to, from)) throw new Error("Ce fil remplace déjà celui-ci : l’un des deux doit rester.");
+    return list.map(fil => {
+      if (fil.id === from) return { ...fil, relations: [...relations, { kind, filId: to }], updatedAt: later(fil.updatedAt) };
+      if (fil.id === to && kind === "replaces" && fil.status !== "replaced") return { ...fil, status: "replaced" as const, updatedAt: later(fil.updatedAt) };
+      return fil;
+    });
+  });
+}
+
+/**
+ * Takes a relation away. A fil no longer replaced by any other comes back « À vérifier »: in
+ * the context again, to be confirmed.
+ */
+export async function unrelate(from: string, kind: RelationKind, to: string): Promise<void> {
+  await updateSetting<Fil[]>(KEY, records => {
+    const list = (records ?? []).map(fil => fil.id === from && !fil.deleted && fil.relations?.some(each => each.kind === kind && each.filId === to)
+      ? withRelations(fil, fil.relations.filter(each => !(each.kind === kind && each.filId === to)))
+      : fil);
+    if (kind !== "replaces") return list;
+    const stillReplaced = list.some(fil => !fil.deleted && fil.relations?.some(each => each.kind === "replaces" && each.filId === to));
+    return list.map(fil => fil.id === to && !fil.deleted && fil.status === "replaced" && !stillReplaced
+      ? { ...fil, status: "to-check" as const, updatedAt: later(fil.updatedAt) } : fil);
+  });
+}
+
+/** A new version of a fil: its words, labels and sources, replacing it. */
+export async function newVersion(id: string): Promise<Fil> {
+  const old = (await filRecords()).find(fil => fil.id === id && !fil.deleted);
+  if (!old) throw new Error("Ce fil n’existe plus.");
+  const fil = await createFil({ statement: old.statement, labels: old.labels ?? [], folderId: old.folderId, sources: old.sources });
+  await relate(fil.id, "replaces", id);
+  return fil;
+}
+
+/** Whether `from` replaces `to`, directly or through other fils. */
+function replaces(list: Fil[], from: string, to: string, seen = new Set<string>()): boolean {
+  if (seen.has(from)) return false;
+  seen.add(from);
+  const fil = list.find(each => each.id === from && !each.deleted);
+  return (fil?.relations ?? []).some(each => each.kind === "replaces" && (each.filId === to || replaces(list, each.filId, to, seen)));
+}
+
+function withRelations(fil: Fil, relations: FilRelation[]): Fil {
+  const { relations: _, ...rest } = fil;
+  return { ...rest, ...relationsField(relations), updatedAt: later(fil.updatedAt) };
+}
+
+function relationsField(relations: FilRelation[]): { relations?: FilRelation[] } {
+  return relations.length ? { relations } : {};
+}
+
+/** Relations kept: known kinds, toward another fil, once each, at most MAX_RELATIONS. */
+function cleanRelations(relations: unknown[], self: string): FilRelation[] {
+  const kept: FilRelation[] = [];
+  for (const relation of relations as Partial<FilRelation>[]) {
+    if (!relationKinds.includes(relation?.kind as RelationKind) || typeof relation.filId !== "string" || !ID.test(relation.filId) || relation.filId === self) continue;
+    if (kept.some(each => each.kind === relation.kind && each.filId === relation.filId)) continue;
+    kept.push({ kind: relation.kind as RelationKind, filId: relation.filId });
+  }
+  return kept.slice(0, MAX_RELATIONS);
+}
+
+/** The relations toward a fil, read the other way: who replaces it, contradicts it, … */
+export function relationsTo(fils: Fil[], id: string): { kind: RelationKind; fil: Fil }[] {
+  return fils.flatMap(fil => (fil.relations ?? []).filter(each => each.filId === id).map(each => ({ kind: each.kind, fil })));
+}
+
+export type ReviewReason = "source-changed" | "source-missing" | "contradicted" | "unsourced" | "proposed";
+export const reviewLabels: Record<ReviewReason, string> = {
+  "source-changed": "un brin qui l’appuie a changé",
+  "source-missing": "un brin qui l’appuie a disparu",
+  contradicted: "en contradiction avec un fil validé",
+  unsourced: `validé sans source depuis plus de ${UNSOURCED_DAYS} jours`,
+  proposed: "proposé, en attente de votre décision"
+};
+
+/**
+ * Why a fil is to review, if it is: the queue « À revoir ». `sourceState` says where each of
+ * its brins is: "found", "changed" (its passage moved away) or "missing" (gone).
+ * Only the fils under way are reviewed; a replaced or dropped fil has had its decision.
+ */
+export function reviewReasons(fil: Fil, fils: Fil[], sourceState: (source: FilSource) => "found" | "changed" | "missing", now = Date.now()): ReviewReason[] {
+  if (!currentStatuses.includes(fil.status)) return [];
+  const reasons: ReviewReason[] = [];
+  if (fil.status === "proposed") reasons.push("proposed");
+  const states = fil.sources.map(sourceState);
+  if (states.includes("missing")) reasons.push("source-missing");
+  if (states.includes("changed")) reasons.push("source-changed");
+  const validated = (other: Fil | undefined) => other !== undefined && other.id !== fil.id && !other.deleted && other.status === "validated";
+  const byId = new Map(fils.map(each => [each.id, each]));
+  const contradicted = relationsTo(fils, fil.id).some(each => each.kind === "contradicts" && validated(each.fil))
+    || (fil.relations ?? []).some(each => each.kind === "contradicts" && validated(byId.get(each.filId)));
+  if (contradicted) reasons.push("contradicted");
+  if (fil.status === "validated" && !fil.sources.length && now - Date.parse(fil.createdAt) > UNSOURCED_DAYS * 86_400_000) reasons.push("unsourced");
+  return reasons;
 }
 
 /** The fils a brin supports. */
@@ -172,9 +309,10 @@ export function parseFils(text: string): Fil[] {
     const sources = unique((Array.isArray(record.sources) ? record.sources : []).flatMap((source: Partial<FilSource>) =>
       typeof source?.archiveKey === "string" && source.archiveKey.length <= 300 && typeof source.brinId === "string" && ID.test(source.brinId)
         ? [{ archiveKey: source.archiveKey, brinId: source.brinId }] : [])).slice(0, MAX_SOURCES);
+    const relations = cleanRelations(Array.isArray(record.relations) ? record.relations : [], record.id);
     return [{
       id: record.id, statement, status, ...(labels.length ? { labels } : {}), ...(folderId ? { folderId } : {}),
-      sources, createdAt, updatedAt: record.updatedAt
+      sources, ...relationsField(relations), createdAt, updatedAt: record.updatedAt
     }];
   });
 }

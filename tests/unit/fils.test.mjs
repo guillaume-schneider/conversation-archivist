@@ -251,3 +251,126 @@ test("a brin becomes a fil in the reader, another is attached; the « Fils » ta
   doc.querySelector('#brin-list .brin-row[data-brin="b1"] .brin-fil').click();
   await until(() => !view.hidden && view.querySelector(".fil-card.flash"), "opened from the brin");
 });
+
+test("relations: kept on the fil they start from, read the other way; « replaces » turns its target « Remplacé »", async () => {
+  const { createFil, relate, unrelate, newVersion, listFils, relationsTo, reviewReasons, parseFils, deleteFil } = modules["data/fils"];
+  const a = await createFil({ statement: "On héberge sur A", folderId: "rel", sources: [{ archiveKey: "claude:host", brinId: "b1" }] });
+  const b = await createFil({ statement: "On héberge sur B", folderId: "rel", status: "to-check" });
+  const find = async id => (await listFils()).find(each => each.id === id);
+  await assert.rejects(relate(a.id, "refines", a.id), /lui-même/);
+  await relate(b.id, "contradicts", a.id);
+  await relate(b.id, "contradicts", a.id);
+  assert.deepEqual((await find(b.id)).relations, [{ kind: "contradicts", filId: a.id }], "once");
+  assert.deepEqual(relationsTo(await listFils(), a.id).map(each => [each.kind, each.fil.id]), [["contradicts", b.id]]);
+
+  // The queue: what contradicts a validated fil, a brin gone or changed, a proposal, an old fil without a source.
+  const all = await listFils();
+  const found = () => "found";
+  assert.deepEqual(reviewReasons(await find(b.id), all, found), ["contradicted"]);
+  assert.deepEqual(reviewReasons(await find(a.id), all, found), [], "contradicted by a fil to check only");
+  assert.deepEqual(reviewReasons(await find(a.id), all, () => "missing"), ["source-missing"]);
+  assert.deepEqual(reviewReasons(await find(a.id), all, () => "changed"), ["source-changed"]);
+  const old = { id: "old", statement: "Ancien", status: "validated", sources: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
+  assert.deepEqual(reviewReasons(old, [old], found, Date.parse("2026-12-20T00:00:00.000Z")), ["unsourced"]);
+  assert.deepEqual(reviewReasons({ ...old, status: "proposed", createdAt: "2026-12-19T00:00:00.000Z" }, [old], found, Date.parse("2026-12-20T00:00:00.000Z")), ["proposed"]);
+  assert.deepEqual(reviewReasons({ ...old, status: "dropped" }, [old], () => "missing"), [], "decided");
+
+  // A new version replaces it: same words and sources, the old one « Remplacé », out of the queue.
+  const next = await newVersion(a.id);
+  assert.equal(next.statement, "On héberge sur A");
+  assert.deepEqual(next.sources, a.sources);
+  assert.equal((await find(a.id)).status, "replaced");
+  assert.deepEqual((await find(next.id)).relations, [{ kind: "replaces", filId: a.id }]);
+  await assert.rejects(relate(a.id, "replaces", next.id), /remplace déjà/);
+  const third = await createFil({ statement: "Troisième", folderId: "rel" });
+  await relate(third.id, "replaces", next.id);
+  await assert.rejects(relate(a.id, "replaces", third.id), /remplace déjà/, "even by way of another");
+
+  // Taken away, nothing replaces it any more: back « À vérifier ».
+  await unrelate(next.id, "replaces", a.id);
+  assert.equal((await find(a.id)).status, "to-check");
+  assert.equal((await find(next.id)).relations, undefined);
+  await deleteFil(third.id);
+  assert.equal((await find(next.id)).status, "replaced", "a deleted fil's replacement stays decided");
+
+  assert.deepEqual(parseFils(JSON.stringify({ fils: [{ id: "r", statement: "R", updatedAt: "2026-12-19T10:00:00.000Z", relations: [
+    { kind: "refines", filId: "a" }, { kind: "refines", filId: "a" }, { kind: "aime", filId: "a" }, { kind: "answers", filId: "r" }, { kind: "answers", filId: "../x" }
+  ] }] }))[0].relations, [{ kind: "refines", filId: "a" }]);
+});
+
+test("a folder's context says how its fils relate", () => {
+  const { contextForAi, contextMarkdown } = modules["views/export/fil-exporter"];
+  const context = { title: "Site", date: "2026-12-19T10:00:00.000Z", fils: [
+    { statement: "On héberge sur A", status: "validated", sources: [] },
+    { statement: "Cent Go par mois", status: "validated", sources: [], relations: [{ kind: "refines", statement: "On héberge sur A" }] }
+  ] };
+  assert.match(contextForAi(context), /<fil statut="validé">\nCent Go par mois\n<relations>\n- précise : « On héberge sur A »\n<\/relations>\n<\/fil>/);
+  assert.match(contextMarkdown(context), /- Cent Go par mois\n  - \*précise\* « On héberge sur A »\n/);
+});
+
+test("the « Fils » tab relates fils, makes a new version, and gathers what is to review", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  const save = async archive => assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive, dropped: [] })).error, undefined);
+  await save(archiveOf("claude:host", { brins: [
+    brin("b1", "a1", "100 Go par mois", "2026-12-18T11:00:00.000Z"),
+    brin("gone", "zz", "Un passage qui n’est plus là", "2026-12-18T12:00:00.000Z")
+  ] }));
+  page.history.replaceState(null, "", "?view=fils&folder=none");
+  start();
+  const view = doc.getElementById("fil-view");
+  const cards = () => [...view.querySelectorAll(".fil-card")];
+  const card = text => cards().find(each => each.querySelector(".fil-statement").value.startsWith(text));
+  const click = (scope, label) => [...scope.querySelectorAll("button")].find(each => each.textContent === label).click();
+  const chip = label => [...view.querySelectorAll(".fil-status-filter .label-chip")].find(each => each.textContent.startsWith(label));
+  await until(() => !view.hidden && view.querySelector(".fil-head"), "the « Fils » tab");
+  const create = async text => {
+    click(view.querySelector(".fil-head"), "+ Nouveau fil");
+    view.querySelector(".fil-form textarea").value = text;
+    click(view.querySelector(".fil-form"), "Créer le fil");
+    await until(() => card(text), "created: " + text);
+  };
+  await create("On héberge sur A");
+  await create("On héberge sur B");
+  assert.equal(chip("À revoir"), undefined, "nothing to review yet");
+
+  // « + Relation »: B contradicts A, which is validated: B is to review, and both show the relation.
+  click(card("On héberge sur B"), "+ Relation");
+  const form = card("On héberge sur B").querySelector(".fil-relation-form");
+  assert.equal(form.hidden, false);
+  form.querySelector("select").value = "contradicts";
+  form.querySelector("select").dispatchEvent(new page.Event("change"));
+  assert.deepEqual([...form.querySelectorAll(".fil-choice .fil-source-quote")].map(each => each.textContent), ["On héberge sur A"]);
+  click(form.querySelector(".fil-choice"), "Relier");
+  await until(() => card("On héberge sur B")?.querySelector(".fil-relation"), "related");
+  assert.equal(card("On héberge sur B").querySelector(".fil-relation").textContent.replace(/Retirer$/, ""), "Contredit« On héberge sur A »Validé");
+  assert.equal(card("On héberge sur A").querySelector(".fil-relation .fil-relation-kind").textContent, "Contredit par");
+  assert.equal(card("On héberge sur A").querySelector(".fil-relation-off"), null, "taken away from where it starts");
+  assert.equal(chip("À revoir").querySelector(".count").textContent, "2", "both validated: each contradicts a validated fil");
+  assert.match(card("On héberge sur B").querySelector(".fil-review").textContent, /contradiction avec un fil validé/);
+
+  // A new version of A: A is « Remplacé », out of the fils under way; the new one is shown.
+  click(card("On héberge sur A"), "Nouvelle version");
+  await until(() => new URL(page.location.href).searchParams.get("status") === "validated" && view.querySelector(".fil-card.flash"), "the new version");
+  const fresh = view.querySelector(".fil-card.flash");
+  assert.equal(fresh.querySelector(".fil-relation .fil-relation-kind").textContent, "Remplace");
+  fresh.querySelector(".fil-relation-open").click();
+  await until(() => new URL(page.location.href).searchParams.get("status") === "replaced" && view.querySelector(".fil-card.flash"), "the old one, replaced");
+  const replaced = view.querySelector(".fil-card.flash");
+  assert.equal(replaced.dataset.status, "replaced");
+  assert.equal(replaced.querySelector('.fil-relation[data-kind="replaces"] .fil-relation-kind').textContent, "Remplacé par");
+  assert.equal(replaced.querySelector(".fil-review").hidden, true, "decided: nothing to review");
+
+  // « À revoir »: B (contradicts A, now replaced, so nothing validated) has left the queue; a fil whose brin's passage is gone joins it.
+  chip("En cours").click();
+  await until(() => card("On héberge sur B"), "under way");
+  assert.equal(card("On héberge sur B").querySelector(".fil-review").hidden, true);
+  click(card("On héberge sur B"), "+ Brin");
+  await until(() => card("On héberge sur B").querySelector('.fil-choice[data-brin="gone"]'), "a brin to attach");
+  click(card("On héberge sur B").querySelector('.fil-choice[data-brin="gone"]'), "Rattacher");
+  await until(() => card("On héberge sur B")?.querySelector(".fil-source"), "attached");
+  await until(() => chip("À revoir"), "the queue");
+  chip("À revoir").click();
+  await until(() => new URL(page.location.href).searchParams.get("status") === "review" && cards().length === 1, "the fils to review");
+  assert.match(cards()[0].querySelector(".fil-review").textContent, /un brin qui l’appuie a changé/);
+  assert.match(cards()[0].querySelector(".fil-source-origin").textContent, /le passage a changé depuis/);
+});

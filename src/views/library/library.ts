@@ -41,8 +41,8 @@ import { setUpPicker } from "./brin-picker";
 import { openGather } from "./gather-dialog";
 import { folioEntry, keepComposed, renderFolios } from "./folio-view";
 import { listFolios } from "../../data/folios";
-import { filsOf, isStatus, listFils } from "../../data/fils";
-import { inFolder, renderFils } from "./fil-view";
+import { filsOf, listFils } from "../../data/fils";
+import { inFolder, isFilFilter, renderFils } from "./fil-view";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
 import { searchArchive, searchTerms, type ArchiveMatch } from "../../data/search";
 import { listArchives, readArchive, readFiles, refreshCache, renameArchive, type StoredFile } from "../../data/store";
@@ -1000,9 +1000,10 @@ function renderFilView(folderName: string): Promise<void> {
     folderName,
     folderNames: new Map(folders.map(folder => [folder.id, folder.name])),
     query: search.value,
-    status: isStatus(chosen) ? chosen : "",
+    status: isFilFilter(chosen) ? chosen : "",
     focus: params.get("fil") ?? "",
     chooseStatus: next => showFils(next),
+    openFil: id => void openFil(id),
     refresh: () => void renderList(),
     openBrin,
     dialog: byId("gather-dialog") as HTMLDialogElement,

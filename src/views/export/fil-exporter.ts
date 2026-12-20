@@ -1,3 +1,4 @@
+import type { RelationKind } from "../../data/fils";
 import type { Provider } from "../../data/schema";
 import { attribute, day, providerNames, yamlString } from "./ai-exporter";
 
@@ -20,6 +21,8 @@ export interface ContextFil {
   status: "validated" | "to-check";
   labels?: string[];
   sources: ContextSource[];
+  /** Its relations to other fils of the same context, named by their statement. */
+  relations?: { kind: Exclude<RelationKind, "replaces">; statement: string }[];
 }
 
 export interface FolderContext {
@@ -29,6 +32,7 @@ export interface FolderContext {
 }
 
 const statusNames = { validated: "validé", "to-check": "à vérifier" } as const;
+const relationNames = { contradicts: "contredit", refines: "précise", "depends-on": "dépend de", answers: "répond à" } as const;
 const QUOTE = 240;
 
 export function contextForAi(context: FolderContext): string {
@@ -45,7 +49,10 @@ export function contextForAi(context: FolderContext): string {
     const sources = fil.sources.length
       ? "\n<sources>\n" + fil.sources.map(source => `- ${origin(source)} : « ${short(source.quote)} »`).join("\n") + "\n</sources>"
       : "";
-    return `<fil ${attributes.join(" ")}>\n${fil.statement.trim()}${sources}\n</fil>`;
+    const relations = fil.relations?.length
+      ? "\n<relations>\n" + fil.relations.map(relation => `- ${relationNames[relation.kind]} : « ${short(relation.statement)} »`).join("\n") + "\n</relations>"
+      : "";
+    return `<fil ${attributes.join(" ")}>\n${fil.statement.trim()}${sources}${relations}\n</fil>`;
   });
   return [
     head, "",
@@ -66,6 +73,7 @@ export function contextMarkdown(context: FolderContext): string {
       const labels = fil.labels?.length ? " " + fil.labels.map(label => "#" + label).join(" ") : "";
       lines.push(`- ${fil.statement.trim().replace(/\n+/g, " ")}${labels}`);
       for (const source of fil.sources) lines.push(`  - ${origin(source)} : « ${short(source.quote)} »`);
+      for (const relation of fil.relations ?? []) lines.push(`  - *${relationNames[relation.kind]}* « ${short(relation.statement)} »`);
     }
   }
   return lines.join("\n") + "\n";

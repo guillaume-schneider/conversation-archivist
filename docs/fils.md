@@ -5,7 +5,7 @@ Un fil est ce que la personne tient pour établi, dans ses mots, avec un statut 
 | Étape | Contenu | État |
 |---|---|---|
 | 1 | Fils, onglet « Fils », contexte du dossier | Fait |
-| 2 | Relations entre fils, file « À revoir » | À faire |
+| 2 | Relations entre fils, file « À revoir » | Fait |
 | 3 | Export Markdown (un fichier par fil, liens entre eux) | À faire |
 | 4 | Propositions d’une IA, par le relais : fils tirés d’une conversation, contradictions | À faire |
 | 5 | Fils lisibles par d’autres outils (serveur MCP du programme local) | À faire |
@@ -55,7 +55,33 @@ On héberge sur l'offre gratuite de A : 100 Go suffisent.
 
 ## Étape 2 — Relations entre fils, file « À revoir »
 
-« Remplace », « contredit », « précise », « dépend de », « répond à », posées d’un fil à un autre. Un fil remplacé prend le statut « Remplacé » et sort du contexte ; l’ancien et le nouveau se montrent l’un l’autre. La file « À revoir » réunit les fils dont un brin a changé ou disparu, les fils contredits par un fil validé, ceux sans source depuis longtemps et les propositions en attente.
+**Les relations** ([fils.ts](../src/data/fils.ts)). Cinq, posées d’un fil à un autre :
+
+| Valeur | Sur le fil d’où elle part | Sur le fil visé |
+|---|---|---|
+| `replaces` | Remplace | Remplacé par |
+| `contradicts` | Contredit | Contredit par |
+| `refines` | Précise | Précisé par |
+| `depends-on` | Dépend de | Requis par |
+| `answers` | Répond à | Répondu par |
+
+Une relation est gardée sur le fil d’où elle part (`relations`, 50 au plus) : elle change avec lui et se synchronise avec lui, sans rien d’autre à fusionner. Le fil visé la lit dans l’autre sens. Un fil ne se relie pas à lui-même, et ne remplace pas un fil qui le remplace, même par d’autres fils interposés. Une relation vers un fil supprimé reste, affichée « un fil supprimé », et se retire.
+
+« Remplace » agit : dans le même changement, le fil visé prend le statut « Remplacé » et sort du contexte du dossier. Si la relation est retirée et qu’aucun autre fil ne le remplace, il revient « À vérifier » : dans le contexte, à confirmer. « Nouvelle version », sur un fil, crée un fil avec ses mots, ses étiquettes et ses sources, qui le remplace, et l’ouvre pour être reformulé.
+
+**Dans l’onglet « Fils ».** Chaque fil montre ses relations dans les deux sens ; un clic ouvre l’autre fil, dans son dossier, quel que soit son statut. « + Relation » choisit la relation puis le fil, ceux du même dossier d’abord. « Retirer » n’existe que sur le fil d’où la relation part.
+
+**La file « À revoir ».** Une pastille de l’onglet, avec son compte, quand il y a quelque chose à revoir (`?status=review`). Seuls les fils en cours y entrent : un fil remplacé ou abandonné a reçu sa décision. Chaque fil y dit pourquoi :
+
+- un brin qui l’appuie a disparu (supprimé, ou son archive) ;
+- un brin qui l’appuie a changé (son passage n’est plus dans la conversation) ;
+- il est en contradiction avec un fil validé (dans un sens ou dans l’autre ; deux fils validés qui se contredisent y sont tous deux) ;
+- il est validé sans source depuis plus de 30 jours ;
+- il est proposé, en attente de décision (les propositions de l’étape 4).
+
+Il n’y a pas de « vu » : on sort de la file en réglant la cause (détacher ou remplacer le brin, remplacer ou abandonner l’un des fils contradictoires, ajouter une source ou passer le fil « À vérifier »).
+
+**Dans le contexte du dossier**, les relations entre fils présents s’ajoutent à chaque fil (`<relations>- précise : « … »</relations>` pour une IA) ; « Remplace » n’y figure pas, le fil remplacé n’y étant plus.
 
 ## Étape 3 — Export Markdown
 

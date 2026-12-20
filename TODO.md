@@ -18,7 +18,8 @@ Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, s
 - [x] **Folio d'un dossier** : aperçu, Format IA, .md, nouvelle conversation avec le folio.
 - [x] **Folios gardés** (`folios.json`) : ordre choisi, texte libre, plusieurs dossiers.
 - [x] **Fils** : ce que l'on tient pour établi, avec un statut et les brins qui l'appuient ; onglet « Fils », contexte du dossier. [Plan](docs/fils.md)
-- [ ] **Relations entre fils et file « À revoir »** (étape 2 des [fils](docs/fils.md)).
+- [x] **Relations entre fils et file « À revoir »** (étape 2 des [fils](docs/fils.md)).
+- [ ] **Export Markdown des fils** : un fichier par fil, liens `[[…]]` entre eux (étape 3).
 - [ ] **Mot anglais pour « fil »** (*thread* exclu).
 - [x] **Brins dans les exports** Markdown et HTML : une section « Brins » après les messages.
 - [ ] **Surligner les brins dans la page HTML exportée**, pas seulement les lister à la fin.
@@ -34,7 +35,7 @@ Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, s
 - [ ] **Agents dans le navigateur.** Un adaptateur de plus pour Codex sur chatgpt.com et les agents du même genre, sur le modèle de ChatGPT, Claude et Gemini.
 - [ ] **Plus tard : conversations entre humains, par les exports officiels.** Importer l'export de discussion WhatsApp ou les données téléchargées de TikTok et Discord, plutôt que lire leurs pages : ces sites combattent le scraping, et les messages des autres personnes posent une question de vie privée (à refléter dans PRIVACY.md).
 
-Priorité : les relations entre fils et la file « À revoir ».
+Priorité : l’export Markdown des fils.
 
 ## Identité
 
