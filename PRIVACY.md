@@ -42,6 +42,8 @@ Pour arrêter : choisissez une autre base dans « Paramètres › Changer de bas
 - Accès aux hébergeurs d’images de Google (lh3.googleusercontent.com, lh3.google.com) : copier les images des conversations Gemini.
 - Téléchargements : écrire la copie dans `Téléchargements/Conversation Archivist`, si vous la choisissez.
 - Messagerie native : parler à la base centrale installée sur votre ordinateur, si vous l’installez.
+
+La base centrale installe aussi un serveur MCP, que vous pouvez brancher à Claude Code ou à un autre agent. Il lit, sur votre disque, les fils de la base et les passages qui les appuient, sans rien écrire. Ce que l’agent en lit peut alors partir chez le service qui fait tourner son modèle, selon les règles de ce service. Rien ne passe par l’extension ni par son auteur.
 - Identité et www.googleapis.com : se connecter à Google Drive et y écrire, si vous le choisissez.
 - Alarmes et document hors écran : synchroniser en arrière-plan.
 

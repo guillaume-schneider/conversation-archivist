@@ -21,7 +21,7 @@ Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, s
 - [x] **Relations entre fils et file « À revoir »** (étape 2 des [fils](docs/fils.md)).
 - [x] **Export Markdown des fils** : un fichier par fil, liens `[[…]]` entre eux, réimportable (étape 3).
 - [x] **Propositions d’une IA** : fils tirés d’une conversation par le relais, contradictions signalées (étape 4 des [fils](docs/fils.md)).
-- [ ] **Fils lisibles par d’autres outils** : serveur MCP du programme local (étape 5).
+- [x] **Fils lisibles par d’autres outils** : serveur MCP du programme local (étape 5).
 - [ ] **Mot anglais pour « fil »** (*thread* exclu).
 - [x] **Brins dans les exports** Markdown et HTML : une section « Brins » après les messages.
 - [ ] **Surligner les brins dans la page HTML exportée**, pas seulement les lister à la fin.

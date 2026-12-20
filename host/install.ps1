@@ -23,6 +23,8 @@ foreach ($id in $ExtensionId) {
 $dir = Join-Path $env:LOCALAPPDATA "ConversationArchivist\host"
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 Copy-Item (Join-Path $PSScriptRoot "archivist-host.mjs") $dir -Force
+# Le serveur MCP, qui lit les fils de la base pour Claude Code ou un autre agent.
+Copy-Item (Join-Path $PSScriptRoot "brinfolio-mcp.mjs") $dir -Force
 # Le dossier choisi depuis l'extension est conservé, sauf -Root explicite.
 $configPath = Join-Path $dir "config.json"
 if (-not $PSBoundParameters.ContainsKey("Root") -and (Test-Path $configPath)) {
@@ -65,3 +67,8 @@ Write-Host "Base centrale installée."
 Write-Host "  Dossier des archives : $Root"
 Write-Host "  Extensions autorisées : $($origins -join ', ')"
 Write-Host "Rechargez la page « Archives » de l'extension dans chaque navigateur."
+$mcp = Join-Path $dir "brinfolio-mcp.mjs"
+Write-Host ""
+Write-Host "Fils lisibles par Claude Code (serveur MCP, en lecture seule) :"
+Write-Host "  claude mcp add --scope user brinfolio -- `"$node`" `"$mcp`""
+Write-Host "Pour un autre client MCP : commande `"$node`", argument `"$mcp`"."

@@ -8,7 +8,7 @@ Un fil est ce que la personne tient pour établi, dans ses mots, avec un statut 
 | 2 | Relations entre fils, file « À revoir » | Fait |
 | 3 | Export Markdown (un fichier par fil, liens entre eux) | Fait |
 | 4 | Propositions d’une IA, par le relais : fils tirés d’une conversation, contradictions | Fait |
-| 5 | Fils lisibles par d’autres outils (serveur MCP du programme local) | À faire |
+| 5 | Fils lisibles par d’autres outils (serveur MCP du programme local) | Fait |
 
 ## Étape 1 — Fils, onglet « Fils », contexte du dossier
 
@@ -144,4 +144,19 @@ Chaque fil arrive « Proposé », dans le dossier de la conversation, avec ses b
 
 ## Étape 5 — Fils lisibles par d’autres outils
 
-Le programme local de la base centrale peut exposer les fils d’un dossier en lecture, par un serveur MCP : Claude Code ou un autre agent lit le contexte du projet sans copier-coller.
+Un serveur MCP, [brinfolio-mcp.mjs](../host/brinfolio-mcp.mjs), à côté du programme local de la base centrale : Claude Code ou un autre agent lit le contexte d’un projet sans copier-coller. Il lit le dossier de la base (celui de `config.json`, ou `--root <dossier>`, qui peut être le dossier de sauvegarde, de même forme) et n’écrit rien. Il n’a pas de dépendance : MCP sur stdio, en JSON-RPC 2.0, un message par ligne.
+
+`install.ps1` le copie avec le programme local et affiche la commande qui le branche :
+
+```powershell
+claude mcp add --scope user brinfolio -- node "$env:LOCALAPPDATA\ConversationArchivist\host\brinfolio-mcp.mjs"
+```
+
+| Outil | Ce qu’il donne |
+|---|---|
+| `list_folders` | Les dossiers, avec leurs fils comptés par statut. |
+| `folder_context` | Le contexte d’un dossier, nommé par son nom ou son id : ses fils validés et à vérifier (`include_to_check: false` pour les seuls validés), dans la forme du « Contexte du dossier » pour une IA, chaque fil avec son `id`, ses passages et ses relations. |
+| `search_fils` | Les fils trouvés par mots, dans l’énoncé, les étiquettes, les passages et leurs notes ; dans un dossier ou partout ; d’un statut ou en cours. 100 au plus. |
+| `get_fil` | Un fil en entier : énoncé, statut, étiquettes, dossier, dates, chaque passage avec sa conversation, son adresse et sa note, et ses relations dans les deux sens. |
+
+Les données sont relues à chaque appel : ce que les navigateurs écrivent entre deux appels est vu. Comme l’extension, le serveur fusionne `fils.json` et `folders.json` avec les copies qu’une application de synchronisation fait à côté (« fils (1).json ») : la version la plus récente de chaque fil gagne, une suppression en cas d’égalité. Il ne lit, des conversations, que celles que citent les fils, par `index.json`. À l’initialisation, il dit à l’agent de lire le contexte du projet avant d’y travailler et de ne pas tenir pour acquis un fil à vérifier ou proposé.
