@@ -2,6 +2,7 @@ import { liveBrins, locateBrin, normalizeLabels, type BrinPlace } from "../../da
 import { formatDate, plural } from "../../shared/format";
 import { renderMarkdown } from "../../shared/markdown-render";
 import { providerIcon } from "../../shared/provider-icons";
+import { providerNames } from "../export/ai-exporter";
 import type { ArchiveSummary, Brin } from "../../data/schema";
 import { readArchive } from "../../data/store";
 
@@ -19,7 +20,7 @@ export interface BrinRow {
   messageNumber?: number;
 }
 
-const providers = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+const providers = providerNames;
 
 /** The live brins of these archives; only those whose summary counts some are read. */
 export async function collectBrins(summaries: ArchiveSummary[]): Promise<BrinRow[]> {

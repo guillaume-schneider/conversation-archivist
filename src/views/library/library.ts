@@ -4,7 +4,7 @@ import { activateReader } from "../export/reader";
 import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
-import { estimateTokens, exportForAi, exportManyForAi } from "../export/ai-exporter";
+import { estimateTokens, exportForAi, exportManyForAi, providerNames } from "../export/ai-exporter";
 import { folioForAi, folioMarkdown, folioSections } from "../export/folio-exporter";
 import { offlineHtml, type Asset } from "../export/offline-assets";
 import { exportZip, textEntry, writeStoredZip, zipEntries, type ZipEntry } from "../export/zip-exporter";
@@ -58,7 +58,7 @@ let listRender = 0;
 
 type Format = "zip" | "markdown" | "ai" | "ai-copy" | "html" | "json";
 
-const providers = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+const providers = providerNames;
 const list = byId("archives");
 /** What each row of the list shows (« Paramètres », list-prefs.ts). */
 let shownPrefs: ListPrefs = listPrefs();

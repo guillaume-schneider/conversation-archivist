@@ -2,6 +2,7 @@ import { renderMarkdown } from "../../shared/markdown-render";
 import type { ArchiveSummary } from "../../data/schema";
 import { collectBrins, filterBrins, type BrinRow } from "./brin-list";
 import { searchTerms } from "../../data/search";
+import { providerNames } from "../export/ai-exporter";
 import { listArchives } from "../../data/store";
 
 /**
@@ -11,7 +12,7 @@ import { listArchives } from "../../data/store";
  * is, as a quote with its note and source; the person still sends it.
  */
 
-const providers = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+const providers = providerNames;
 const SHOWN = 60;
 
 function day(iso: string): string {

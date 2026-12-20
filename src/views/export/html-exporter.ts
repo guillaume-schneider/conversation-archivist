@@ -7,6 +7,7 @@ import type { ArchivedMessage, ConversationArchive } from "../../data/schema";
 import { escapeHtml } from "../../shared/utils";
 import { typedQuestionHtml } from "../../render/typed-markdown";
 import { brinsHtml } from "./brins-export";
+import { providerNames } from "./ai-exporter";
 import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
 import { activateReader } from "./reader";
 import readerStyles from "./reader.css?raw";
@@ -22,7 +23,7 @@ const readingWidths = [
 ].map(([value, label, half]) => `<button type="button" role="radio" aria-checked="false" data-width="${value}" aria-label="${label}" title="Largeur ${String(label).toLowerCase()}"><svg viewBox="0 0 28 20" aria-hidden="true"><path d="M${14 - Number(half)} 6h${2 * Number(half)}M${14 - Number(half)} 10h${2 * Number(half)}M${14 - Number(half)} 14h${2 * Number(half) - 4}"/></svg></button>`).join("");
 
 export function exportHtml(archive: ConversationArchive): string {
-  const provider = { gemini: "Gemini", chatgpt: "ChatGPT", claude: "Claude" }[archive.provider];
+  const provider = providerNames[archive.provider];
   const roles = { user: "Vous", assistant: provider, system: "Système", tool: "Outil", unknown: "Message" };
   const title = escapeHtml(archive.conversation.title);
   const date = new Date(archive.conversation.exportedAt).toLocaleDateString("fr-FR", { dateStyle: "long" });

@@ -33,11 +33,11 @@ Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, s
 
 ## Nouvelles sources
 
-- [ ] **Importer les sessions d'agents en ligne de commande.** Claude Code (`~/.claude/projects/…`) et Codex CLI (`~/.codex/sessions/…`) gardent leurs sessions en JSONL sur le disque. Le programme local de la base centrale pourrait les lire et les importer, sans dépendre d'une page web. Le lecteur replierait les appels d'outils, diffs et sorties de commandes pour laisser voir la demande, les décisions et le résultat.
+- [ ] **Importer les sessions d'agents en ligne de commande.** Claude Code (`~/.claude/projects/…`) et Codex CLI (`~/.codex/sessions/…`) gardent leurs sessions en JSONL sur le disque. Le programme local de la base centrale pourrait les lire et les importer, sans dépendre d'une page web. Le lecteur replierait les appels d'outils, diffs et sorties de commandes pour laisser voir la demande, les décisions et le résultat. Claude Code : import d’un fichier `.jsonl` ou d’un dossier, fait ([plan](docs/agents.md)) ; restent la mise à jour par le programme local, Codex CLI et la mise en forme dans le lecteur.
 - [ ] **Agents dans le navigateur.** Un adaptateur de plus pour Codex sur chatgpt.com et les agents du même genre, sur le modèle de ChatGPT, Claude et Gemini.
 - [ ] **Plus tard : conversations entre humains, par les exports officiels.** Importer l'export de discussion WhatsApp ou les données téléchargées de TikTok et Discord, plutôt que lire leurs pages : ces sites combattent le scraping, et les messages des autres personnes posent une question de vie privée (à refléter dans PRIVACY.md).
 
-Priorité : essayer les fils dans Chrome (étapes 1 à 4), dont « Tirer les fils » sur les trois sites.
+Priorité : essayer les fils dans Chrome (étapes 1 à 4), dont « Tirer les fils » sur les trois sites, et l’import d’une session Claude Code.
 
 ## Identité
 

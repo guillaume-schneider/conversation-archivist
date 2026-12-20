@@ -1,7 +1,7 @@
 /** The data's format: raise its major when it changes, with a step in data/migrate.ts. */
 export const SCHEMA_VERSION = "2.0.0";
 
-export type Provider = "chatgpt" | "claude" | "gemini";
+export type Provider = "chatgpt" | "claude" | "gemini" | "claude-code";
 export type MessageRole = "user" | "assistant" | "system" | "tool" | "unknown";
 export type ExportFormat = "json" | "markdown" | "html" | "zip";
 export type ExtractionMode = "fast" | "complete";
@@ -17,6 +17,9 @@ export interface ConversationMetadata {
   updatedAt?: string;
   exportedAt: string;
   language?: string;
+  /** Where an agent's session ran (Claude Code): its working folder's name, and its git branch. */
+  project?: string;
+  branch?: string;
 }
 
 /** How ChatGPT draws a laid out reply (a diagram, a simulator), read in its page (capture/chatgpt/dil-state.ts). */

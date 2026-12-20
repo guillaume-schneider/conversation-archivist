@@ -25,9 +25,9 @@
         <button id="refresh-all" type="button" title="Ouvre chaque conversation dans une fenêtre à part, la met à jour et la referme">Tout mettre à jour</button>
         <button id="all-ai" type="button" class="ai-export" title="Toutes les conversations en un seul texte qu’une IA lit bien (pendant une recherche, celles trouvées) : à copier, enregistrer ou donner à une nouvelle conversation" hidden>Format IA</button>
         <button id="import-folder" type="button">Importer un dossier</button>
-        <button id="import-archive" type="button">Importer une archive (ZIP)</button>
+        <button id="import-archive" type="button" title="Le ZIP d’une conversation ou d’un dossier de sauvegarde, ou une session Claude Code (.jsonl, dans ~/.claude/projects)">Importer une archive (ZIP ou .jsonl)</button>
         <input id="import-directory" type="file" webkitdirectory multiple hidden />
-        <input id="import-file" type="file" accept=".zip,application/zip" multiple hidden />
+        <input id="import-file" type="file" accept=".zip,application/zip,.jsonl" multiple hidden />
       </div>
       <p id="status" role="status"></p>
       <div class="shelf">

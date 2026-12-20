@@ -9,7 +9,7 @@ import { renderMessage as rendered } from "../../render/render";
  * only by name (their addresses expire and their bytes would cost thousands of tokens).
  */
 
-export const providerNames: Record<Provider, string> = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+export const providerNames: Record<Provider, string> = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini", "claude-code": "Claude Code" };
 const roleNames: Record<ArchivedMessage["role"], string> = {
   user: "utilisateur", assistant: "assistant", system: "système", tool: "outil", unknown: "inconnu"
 };

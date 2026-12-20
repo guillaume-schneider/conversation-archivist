@@ -3,7 +3,9 @@ import type { Provider } from "./schema";
 const patterns: Record<Provider, RegExp> = {
   gemini: /^\/(?:u\/\d+\/)?(?:app|gem\/[^/]+)\/([\w-]+)/,
   chatgpt: /^\/(?:g\/[^/]+\/)?c\/([\w-]+)/,
-  claude: /^\/chat\/([\w-]+)/
+  claude: /^\/chat\/([\w-]+)/,
+  // No address: a session is imported from its file, its key made from its id (capture/agents).
+  "claude-code": /(?!)/
 };
 
 /**

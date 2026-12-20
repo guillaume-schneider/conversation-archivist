@@ -5,8 +5,8 @@ Version actuelle : `2.0.0`. Une archive d'un schéma plus ancien est mise à jou
 `ConversationArchive` contient:
 
 - `schemaVersion`
-- `provider`: `chatgpt`, `claude` ou `gemini`
-- `conversation`: titre, URL, date d'export, langue si disponible
+- `provider`: `chatgpt`, `claude`, `gemini`, ou `claude-code` pour une session importée de son fichier ([sessions d’agents](agents.md))
+- `conversation`: titre, URL, date d'export, langue si disponible ; pour une session d’agent, `project` (le nom de son dossier de travail) et `branch` (sa branche git)
 - `messages`: messages ordonnes
 - `sources`: citations et sources rattachees aux messages
 - `attachments`: images et fichiers detectes

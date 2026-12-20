@@ -34,6 +34,10 @@ const PAGE_TIMEOUT = 45_000;
 const BEAT = 40;
 const JOB_TIMEOUT = 10 * 60_000;
 
+/** Read from a file (a Claude Code session), not from a page: no site to open. */
+const imported = (summary: ArchiveSummary) => summary.provider === "claude-code";
+const IMPORTED = "session Claude Code, importée de son fichier : réimportez-le (.jsonl) pour la mettre à jour";
+
 export class RefreshSession {
   protected windowId: number | undefined;
   protected tabId: number | undefined;
@@ -54,6 +58,7 @@ export class RefreshSession {
    */
   async check(summary: ArchiveSummary, progress: (text: string) => void): Promise<CheckOutcome> {
     if (this.stopped) return { status: "stopped" };
+    if (imported(summary)) return { status: "failed", reason: IMPORTED };
     return this.beating(() => this.checkNow(summary, progress));
   }
 
@@ -70,6 +75,7 @@ export class RefreshSession {
 
   async refresh(summary: ArchiveSummary, progress: (text: string) => void): Promise<RefreshOutcome> {
     if (this.stopped) return { status: "stopped" };
+    if (imported(summary)) return { status: "failed", reason: IMPORTED };
     return this.beating(() => this.refreshNow(summary, progress));
   }
 

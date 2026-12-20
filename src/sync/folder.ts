@@ -15,6 +15,7 @@ import { syncFilList } from "../data/fils";
 import { RENDER_VERSION } from "../render/render";
 import { clearDownloadsIndex, downloadsAvailable, openDownloadsFolder } from "./downloads-folder";
 import { MemoryFolder } from "./memory-folder";
+import { importSessions, isSessionFile } from "./agent-import";
 import { noteSync } from "./sync-settings";
 import { reportProgress, startSync, syncCancelled } from "./sync-progress";
 import type { ArchiveSummary, StoredArchive } from "../data/schema";
@@ -241,8 +242,12 @@ export async function freeFolderName(root: FolderHandle, summary: ArchiveSummary
   }
 }
 
-/** Restores the archive(s) of a ZIP: a conversation's « ZIP complet », or a whole backup folder zipped. */
+/**
+ * Restores the archive(s) of a ZIP: a conversation's « ZIP complet », or a whole backup folder
+ * zipped. A Claude Code session (.jsonl) is taken in as an archive (sync/agent-import.ts).
+ */
 export async function importZip(file: File): Promise<ImportReport> {
+  if (/\.jsonl$/i.test(file.name)) return importSessions([file]);
   return importFrom(await MemoryFolder.fromZip(new Uint8Array(await file.arrayBuffer()), file.name), false);
 }
 
@@ -291,7 +296,12 @@ export interface ImportReport {
 
 /** Restores archives from folders picked with a file input: one conversation's folder, or the whole backup folder. */
 export async function importFiles(files: File[]): Promise<ImportReport> {
-  return importFrom(MemoryFolder.fromFiles(files), false);
+  // Claude Code's sessions, when the folder picked holds them (~/.claude/projects, or one project of it).
+  const sessions = files.filter(file => isSessionFile(file.webkitRelativePath || file.name));
+  const report = await importFrom(MemoryFolder.fromFiles(files.filter(file => !sessions.includes(file))), false);
+  if (!sessions.length) return report;
+  const taken = await importSessions(sessions.map(file => ({ name: file.name, path: file.webkitRelativePath || file.name, text: () => file.text() })));
+  return { imported: report.imported + taken.imported, skipped: report.skipped + taken.skipped, failures: [...report.failures, ...taken.failures] };
 }
 
 export async function importFolder(): Promise<ImportReport> {
@@ -347,7 +357,7 @@ export function checkArchive(archive: StoredArchive): void {
   if (archive.key === undefined && Array.isArray(archive.messages)) {
     throw new Error("export simple, sans suivi : ouvrez la conversation et cliquez « Enregistrer dans les archives »");
   }
-  if (!/^(chatgpt|claude|gemini):[\w-]+$/.test(archive.key) || !Array.isArray(archive.messages) || !Array.isArray(archive.attachments)) {
+  if (!/^(chatgpt|claude|gemini|claude-code):[\w-]+$/.test(archive.key) || !Array.isArray(archive.messages) || !Array.isArray(archive.attachments)) {
     throw new Error("conversation.json illisible");
   }
   migrateArchive(archive);
