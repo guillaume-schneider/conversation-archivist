@@ -1,4 +1,5 @@
-import { readArchive } from "../../data/store";
+import { readArchive, saveArchive } from "../../data/store";
+import { HELD, newHeldConversation, withExchange } from "../../data/held-conversations";
 import { messageRevision, save, type Answer, type Consultation, type Turn } from "../../data/consultations";
 export * from "../../data/consultations";
 import { answerEngine, engineRef, type Engine } from "../../engines/engine";
@@ -110,9 +111,10 @@ export class ConsultationRun {
         }, history(turns.slice(0, -1), engine.id));
         answer.markdown = result.markdown ?? answer.markdown;
         if (result.status === "done" && !("update" in result)) {
-          // Kept here: the engine has no conversation of its own to archive.
+          // Kept here: the engine has no conversation of its own, Brinfolio holds one for it.
           answer.state = "answered";
           if (result.model) answer.answeredModel = result.model;
+          await keepHeld(answer, turn, engine);
         } else if (result.status === "done") {
           if (result.update.status === "updated") {
             const { key, url } = result.update.update.summary;
@@ -159,10 +161,32 @@ export class ConsultationRun {
 export function history(turns: Turn[], engineId: string): ChatMessage[] {
   return turns.flatMap(turn => {
     const answer = turn.answers.find(each => answerEngine(each).id === engineId);
-    return answer?.state === "answered" && answer.markdown.trim()
+    const kept = answer?.state === "answered" || (answer?.state === "saved" && answer.engine?.kind !== undefined && answer.engine.kind !== "relay");
+    return kept && answer.markdown.trim()
       ? [{ role: "user" as const, content: turn.question }, { role: "assistant" as const, content: answer.markdown }]
       : [];
   });
+}
+
+/**
+ * An answer of an engine without a site, kept in a conversation held in Brinfolio: the one its
+ * earlier answers in this consultation went to, or a new one. A brin can then be kept from it, as
+ * from a site's. If it cannot be saved, the answer stays in the consultation all the same.
+ */
+async function keepHeld(answer: Answer, turn: Turn, engine: Engine): Promise<void> {
+  try {
+    const known = answer.source ? await readArchive(answer.source.key) : undefined;
+    const base = known?.provider === HELD ? known : newHeldConversation(turn.question, turn.createdAt);
+    const model = answer.answeredModel ?? answer.requestedModel;
+    const archive = withExchange(base, { question: turn.question, askedAt: turn.createdAt,
+      answer: { markdown: answer.markdown, engine: engineRef(engine), ...(model ? { model } : {}), answeredAt: new Date().toISOString() } });
+    await saveArchive(archive);
+    const last = archive.messages[archive.messages.length - 1]!;
+    answer.source = { key: archive.key, url: "", messageId: last.id, revision: messageRevision(archive, last.id), capturedAt: archive.updatedAt };
+    answer.state = "saved";
+  } catch {
+    delete answer.source;
+  }
 }
 
 /** Each engine once: two copies of one engine would write in the same conversation. */

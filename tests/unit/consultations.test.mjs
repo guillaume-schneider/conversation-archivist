@@ -173,7 +173,13 @@ test("an engine's own model and power are set on the site and confirmed; each en
   await assert.rejects(new ConsultationRun(open([])).send(row, "Clé", [{ id: "own:a", name: "Sonnet API", kind: "anthropic", url: "https://api.anthropic.com" }], noop, noop), /pas encore répondre/);
 });
 
-test("a local engine answers in place: kept here, given its own earlier exchanges, its model noted", async () => {
+test("a local engine answers in place: kept in a conversation held here, given its own earlier exchanges, its model noted", async t => {
+  const dom = new JSDOM("");
+  globalThis.document = dom.window.document;
+  t.after(() => { delete globalThis.document; dom.window.close(); });
+  const storeBundle = await build({ configFile: false, logLevel: "silent", build: { write: false, rollupOptions: {
+    input: "src/data/store.ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } } });
+  const { readArchive } = await import("data:text/javascript;base64," + Buffer.from(storeBundle.output[0].code).toString("base64"));
   const row = { id: "local", turns: [] };
   const qwen = { id: "own:q", name: "Qwen local", kind: "openai", url: "http://localhost:11434/v1" };
   const given = [];
@@ -187,10 +193,19 @@ test("a local engine answers in place: kept here, given its own earlier exchange
   });
   await new ConsultationRun(open).send(row, "Un", [qwen, relay("claude")], noop, noop);
   const [local, site] = row.turns[0].answers;
-  assert.deepEqual([local.site, local.state, local.answeredModel, local.markdown, local.source], [undefined, "answered", "qwen3:4b", "Local Un", undefined]);
+  assert.deepEqual([local.site, local.state, local.answeredModel, local.markdown], [undefined, "saved", "qwen3:4b", "Local Un"]);
+  assert.match(local.source.key, /^brinfolio:/);
+  assert.equal(local.source.url, "");
+  const held = await readArchive(local.source.key);
+  assert.equal(held.provider, "brinfolio");
+  assert.equal(local.source.messageId, held.messages[1].id, "a brin can be kept from it");
+  assert.deepEqual([held.messages[1].markdown, held.messages[1].engine.name, held.messages[1].model], ["Local Un", "Qwen local", "qwen3:4b"]);
   assert.equal(site.state, "saved");
   await new ConsultationRun(open).send(row, "Deux", [qwen], noop, noop);
-  assert.deepEqual(given.at(-1), ["own:q", undefined, ["user:Un", "assistant:Local Un"]], "its own exchanges, not the site's");
+  assert.deepEqual(given.at(-1), ["own:q", { key: local.source.key, url: "" }, ["user:Un", "assistant:Local Un"]], "its own exchanges, not the site's");
+  const next = row.turns[1].answers[0];
+  assert.equal(next.source.key, local.source.key, "the same conversation goes on");
+  assert.deepEqual((await readArchive(local.source.key)).messages.map(each => each.markdown), ["Un", "Local Un", "Deux", "Local Deux"]);
 });
 
 test("the Analyste's model is chosen on its own thread, and confirmed before sending", async () => {

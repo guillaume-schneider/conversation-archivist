@@ -99,7 +99,7 @@ test("without the Analyste in backups: written raw, and a raw copy keeps the dia
   assert.equal((await api.keptOutOfBackups()).size, 0);
 });
 
-test("an answer kept here by a local engine is read back; one claiming a site or an archive is not", () => {
+test("an answer kept here by a local engine is read back; one claiming a site, or an archive not held here, is not", () => {
   const engine = { id: "own:q", name: "Qwen local", kind: "openai" };
   const row = answer => api.serializeConsultations([{ id: "loc", updatedAt: createdAt, turns: [{ createdAt, question: "Q", answers: [answer] }] }]);
   const kept = { engine, state: "answered", markdown: "R", answeredModel: "qwen3:4b" };
@@ -109,4 +109,10 @@ test("an answer kept here by a local engine is read back; one claiming a site or
   assert.throws(() => api.parseConsultations(row({ ...kept, source: turn.answers[0].source })));
   assert.throws(() => api.parseConsultations(row({ state: "answered", markdown: "R", site: "claude" })), "a site's relay never answers in place");
   assert.throws(() => api.parseConsultations(row({ markdown: "R", state: "saved" })), "no site, no engine");
+  // Kept in a conversation held in Brinfolio: its archive, never a site's.
+  const held = { ...kept, state: "saved", source: { key: "brinfolio:0b9e6a1c-1d2e-4f00-8a7b-123456789abc", url: "", messageId: "m2", revision: 0, capturedAt: createdAt } };
+  assert.equal(api.parseConsultations(row(held))[0].turns[0].answers[0].source.key, held.source.key);
+  assert.throws(() => api.parseConsultations(row({ ...held, state: "answered" })));
+  assert.throws(() => api.parseConsultations(row({ ...held, source: { ...held.source, url: "https://claude.ai/chat/x" } })));
+  assert.throws(() => api.parseConsultations(row({ ...held, source: { ...held.source, key: "claude:x" } })));
 });

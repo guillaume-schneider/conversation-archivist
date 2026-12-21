@@ -18,9 +18,15 @@ export function validTurn(turn: Turn, analysis = false): boolean {
       if (!a || typeof a.markdown !== "string" ||
           ![a.requestedModel,a.answeredModel,a.reason,a.siteUrl].every(x => x === undefined || typeof x === "string") ||
           (a.engine !== undefined && !validEngineRef(a.engine))) return false;
-      // An engine with no site (a local model) answers here: no site, no archive.
+      // An engine with no site (a local model) answers here: kept in a conversation held in
+      // Brinfolio (docs/moteurs.md, step 4), or, for answers given before, in the consultation only.
       if (a.engine && a.engine.kind !== "relay") {
-        return a.site === undefined && a.source === undefined && ["pending","stopped","failed","answered"].includes(a.state);
+        if (a.site !== undefined) return false;
+        if (!a.source) return ["pending","stopped","failed","answered"].includes(a.state);
+        const {key,url,messageId,revision,capturedAt} = a.source;
+        return ["pending","stopped","failed","saved"].includes(a.state) && typeof key === "string" && /^brinfolio:[\w-]+$/.test(key) && url === "" &&
+          (revision === undefined || (Number.isSafeInteger(revision) && revision >= 0 && !!messageId)) &&
+          (messageId === undefined || typeof messageId === "string") && (capturedAt === undefined || validDate(capturedAt));
       }
       if (!a.site || !Object.hasOwn(sites, a.site) || !["pending","stopped","failed","unsaved","saved"].includes(a.state)) return false;
       if (!a.source) return a.state !== "saved";

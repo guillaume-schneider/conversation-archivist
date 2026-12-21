@@ -220,7 +220,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       const firstDate = row.turns[0]?.createdAt;
       head.querySelector("span")!.textContent = row.turns.length ? [
         ...(firstDate ? [new Date(firstDate).toLocaleDateString("fr-FR", { dateStyle: "long" })] : []),
-        count(new Set(answers.map(a => a.site)).size, "site"), count(row.turns.length, "question"), count(answers.length, "réponse")
+        count(new Set(answers.map(a => answerEngine(a).id)).size, "moteur"), count(row.turns.length, "question"), count(answers.length, "réponse")
       ].join("   ·   ") : "ChatGPT   ·   Claude   ·   Gemini";
       head.querySelector("h1")!.textContent = row.title || row.turns[0]?.question.slice(0, 110) || "Comparer les réponses des IA";
       document.title = head.querySelector("h1")!.textContent + " · Brinfolio";

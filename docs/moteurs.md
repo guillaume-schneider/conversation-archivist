@@ -9,7 +9,7 @@ Les docs produit prévoient déjà « trois modes d'exécution » : le [moteur l
 | 1 | Le moteur, et le relais comme premier moteur | Fait |
 | 2 | Choisir un moteur partout où l'on choisit un site | Fait |
 | 3 | Moteur local, par le programme local | Fait |
-| 4 | Conversations tenues dans Brinfolio, avec n'importe quel moteur | En cours |
+| 4 | Conversations tenues dans Brinfolio, avec n'importe quel moteur | Fait |
 | 5 | Moteurs à clé d'API | À faire |
 | 6 | Usages automatiques | À faire |
 | 7 | Essais | À faire |
@@ -99,7 +99,7 @@ Le premier moteur qui n'est pas un relais. Le genre `openai` parle à `/v1/chat/
 **Pas fait, à reprendre :**
 - **La sortie JSON imposée pour Tirer les fils.** `parseProposals` lit toujours son format texte, demandé dans la consigne. Imposer un schéma (`response_format`) demanderait un second lecteur.
 - **La trace légère des appels par lots**, pour le [pilote d'annotation locale](produit/annotation-locale.md), qui n'est pas encore construit.
-- **Retenir un brin dans une réponse gardée ici.** Un brin s'ancre dans une archive : ce sera possible à l'étape 4, quand ces échanges seront des archives.
+- **Retenir un brin dans une réponse gardée ici.** Fait à l'étape 4 (4c) : ces réponses sont désormais des archives.
 - **Le filtrage par usage** se limite à `canAnswer`. Aucun usage n'exige encore de rester sur la machine : ce sera l'étape 6.
 
 ## Étape 4 — Conversations tenues dans Brinfolio, avec n'importe quel moteur
@@ -115,6 +115,10 @@ Le premier moteur qui n'est pas un relais. Le genre `openai` parle à `/v1/chat/
 **Nouvelle conversation et réponses** (4b, fait). « Nouvelle conversation » propose, à côté des sites, les moteurs qui peuvent répondre sans site (un modèle local, aujourd'hui), avec l'icône de Brinfolio. La page de la première question dit où le moteur répond (« sur cette machine », ou l'adresse). Il n'y a ni fenêtre ni site : la réponse s'écrit en direct, puis l'archive est créée à la première réponse et rangée là où la liste était. Dans le lecteur d'une telle conversation, « Continuer la conversation » reprend le champ « Répondre ». Son bouton de modèle devient un menu, avec les moteurs d'abord, puis les modèles du moteur choisi. Le moteur proposé est celui de la dernière réponse, s'il peut encore répondre. Chaque envoi donne toute la conversation au moteur ([relay.test.mjs](../tests/unit/relay.test.mjs) : deux moteurs, la seconde question reçoit les trois messages d'avant). L'archive est relue juste avant d'être réécrite, pour que le dossier, les tags ou les brins changés pendant la réponse ne se perdent pas. Une réponse continue et est gardée même si l'on quitte le lecteur ; quitter la page des archives l'arrête, après avertissement. Une réponse arrêtée ou en échec n'est pas gardée : la question revient dans le champ si rien n'avait été écrit. Les relais ne sont pas proposés dans une conversation tenue ici : un site garde sa propre conversation, et il faudrait lui renvoyer tout l'historique en un message (voir 4c).
 
 **Continuer ailleurs une conversation archivée.** Dans « Répondre », le destinataire par défaut reste le site de la conversation, par le relais. Choisir un autre moteur crée une **suite** : une nouvelle conversation Brinfolio qui renvoie à l'archive d'origine et au message où elle s'en détache. L'archive capturée n'est jamais modifiée. L'historique part sous forme de messages par rôle, ou en Format IA s'il dépasse la taille du moteur. C'est le prolongement de « Reprendre une conversation archivée sur un autre site », déjà fait, sans passer par un autre site.
+
+**Suites et réponses gardées** (4c, fait). Dans « Répondre » d'une conversation archivée, le bouton « Autre moteur » propose les moteurs sans site. En choisir un prépare une suite : le champ devient « Continuer avec … », et le brouillon est gardé. Le menu permet de revenir au site tant que rien n'est envoyé. À la première réponse, une archive `brinfolio` est créée sous le titre « Suite : … », avec `conversation.continues` (l'archive d'origine et son dernier message), dans son dossier et avec ses tags. L'original n'est pas modifié. À chaque question, le moteur reçoit l'original jusqu'à ce message, puis la suite (`continuedHistory`, relu au moment de l'envoi). Sous le titre de la suite, « Suite de « … » (Claude) » ramène à l'original, sur le message où elle s'en détache. Dans les consultations et l'Analyste, une réponse d'un moteur local est gardée dans une conversation tenue ici, une par moteur et par consultation, continuée d'une question à l'autre comme un site garde la sienne. Elle passe à l'état `saved`, avec un `source` vers cette archive (`brinfolio:…`, sans adresse), donc « Retenir » et « Voir le message » marchent comme pour un site. Si l'archive ne peut pas être enregistrée, la réponse reste dans la consultation, à l'état `answered`. La synchronisation accepte ces `source`, et seulement vers une archive `brinfolio`. Attention : une version plus ancienne de Brinfolio les refuse.
+
+**Reste ouvert.** Envoyer l'historique en Format IA quand il dépasse la taille du moteur : aujourd'hui, il part toujours message par message. Laisser répondre un relais dans une conversation tenue ici : il faudrait lui renvoyer tout l'historique en un seul message. Garder une réponse arrêtée en cours de route.
 
 **Ce que ces conversations n'ont pas**, dit au moment du choix : la recherche web, les artefacts, les fichiers et les outils des sites, la mémoire des comptes. Brinfolio n'en reproduit aucun au départ. L'écran se limite au texte, au Markdown, à l'écriture en direct, à « Arrêter », à la copie et à « Retenir ». Les images viennent ensuite, pour les moteurs qui les acceptent.
 

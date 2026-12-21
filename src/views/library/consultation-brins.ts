@@ -11,7 +11,7 @@ export async function keepAnswer(answer: Answer, selection: string | BrinInput =
   const key = answer.source?.key;
   if (!key || answer.state !== "saved") throw new Error("Cette réponse n’a pas été archivée.");
   let id: string | undefined;
-  let reason = "La réponse a changé ou figure plusieurs fois. Sélectionnez le passage dans le fil.";
+  let reason = "La réponse a changé ou figure plusieurs fois. Sélectionnez le passage dans la conversation.";
   const summary = await updateArchive(key, archive => {
     const message = sourceMessage(archive, answer);
     if (!message) return false;
@@ -20,7 +20,7 @@ export async function keepAnswer(answer: Answer, selection: string | BrinInput =
       const excerpt = selection.trim() || message.text;
       const start = message.text.indexOf(excerpt);
       if (!excerpt.trim() || start < 0 || message.text.lastIndexOf(excerpt) !== start) {
-        reason = "Sélection ambiguë ou introuvable. Essayez un passage plus précis dans le fil.";
+        reason = "Sélection ambiguë ou introuvable. Essayez un passage plus précis dans la conversation.";
         return false;
       }
       input = { messageId: message.id, quote: quoteOf(message.text, start, start + excerpt.length), markdown: selection.trim() || answer.markdown };

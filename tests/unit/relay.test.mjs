@@ -901,6 +901,62 @@ test("a new conversation with a local moteur: held here, the whole conversation 
   assert.deepEqual(archive.tags, ["x"], "kept on the second reply");
 });
 
+test("an archived conversation goes on with a local moteur in a suite held here: the original unchanged, given to the moteur", async t => {
+  const key = "claude:relay-1";
+  const setup = setUp(t, { site: "claude", turns: [["user", "Bonjour"], ["assistant", "Salut, que puis-je faire ?"]], reply: "", title: "Test" });
+  const first = setup.openTab(sites.claude.url("relay-1"));
+  assert.equal((await setup.toTab(first, { type: "ARCHIVIST_EXPORT", options: archiveOptions })).error, undefined);
+  const page = setup.open();
+  const other = new JSDOM("", { runScripts: "outside-only" }).window;
+  t.after(() => other.close());
+  Object.assign(other, { indexedDB: page.indexedDB, IDBKeyRange, structuredClone });
+  other.navigator.locks = { request: (_, options, callback) => callback({}) };
+  await other.eval(bundles["data/engines"] + ";engines").saveEngine({ name: "Maison", kind: "openai", url: "http://localhost:11434/v1", model: "llama" });
+  const store = other.eval(bundles["data/store"] + ";store");
+  const original = await store.readArchive(key);
+  const sent = [];
+  Object.assign(page, { TextDecoder, fetch: async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response("data: " + JSON.stringify({ choices: [{ delta: { content: "Une suite." } }] }) + "\n\ndata: [DONE]\n\n");
+  } });
+  const doc = page.document;
+  await until(() => !doc.getElementById("list-view").hidden, "list shown");
+  page.history.pushState(null, "", "?key=" + encodeURIComponent(key));
+  page.dispatchEvent(new page.PopStateEvent("popstate"));
+  await until(() => !byId(doc, "relay").hidden && byId(doc, "relay-text").placeholder === "Répondre à Claude…", "relay offered");
+  const suite = byId(doc, "relay-suite");
+  assert.equal(suite.hidden, false, "another moteur offered");
+  byId(doc, "relay-text").value = "Et ensuite ?";
+  suite.click();
+  byId(doc, "relay-models").querySelector('[data-kind="suite"]').click();
+  assert.equal(byId(doc, "relay-text").placeholder, "Continuer avec Maison…");
+  assert.equal(byId(doc, "relay-text").value, "Et ensuite ?", "the draft kept");
+  assert.equal(suite.hidden, true);
+  press(page, byId(doc, "relay-text"));
+  await until(() => /Suite gardée ici/.test(byId(doc, "relay-status")?.textContent ?? ""), () => "kept: " + byId(doc, "relay-status")?.textContent);
+  assert.equal(setup.windows.length, 0, "no site opened");
+  assert.deepEqual(sent[0].messages.map(each => each.role + ": " + each.content),
+    ["user: Bonjour", "assistant: Salut, que puis-je faire ?", "user: Et ensuite ?"]);
+  const suiteKey = decodeURIComponent(new URLSearchParams(page.location.search).get("key"));
+  assert.match(suiteKey, /^brinfolio:/);
+  const kept = await store.readArchive(suiteKey);
+  assert.equal(kept.conversation.title, "Suite : Test");
+  assert.deepEqual(kept.conversation.continues, { key, messageId: original.messages[1].id });
+  assert.equal(kept.messages.length, 2, "only its own exchanges");
+  assert.deepEqual(await store.readArchive(key), original, "the original unchanged");
+  const root = doc.getElementById("reader-content").shadowRoot;
+  await until(() => root.querySelector(".heading .continues a"), "the original named");
+  assert.equal(root.querySelector(".heading .continues").textContent, "Suite de « Test » (Claude)");
+
+  // The next question of the suite: the original still given first.
+  byId(doc, "relay-text").value = "Encore ?";
+  press(page, byId(doc, "relay-text"));
+  await until(() => sent.length === 2 && /Réponse ajoutée/.test(byId(doc, "relay-status")?.textContent ?? ""), "second reply kept");
+  assert.equal(sent[1].messages.length, 5);
+  root.querySelector(".heading .continues a").click();
+  await until(() => page.location.search.includes("claude%3Arelay-1") && byId(doc, "relay-text")?.placeholder === "Répondre à Claude…", "back to the original");
+});
+
 test("the first question's page switches site without losing what was typed or where it goes", async t => {
   const setup = setUp(t, { site: "claude", turns: [], reply: "Bien sûr.", address: "?new=claude&tag=" + encodeURIComponent("idées") });
   const page = setup.open();

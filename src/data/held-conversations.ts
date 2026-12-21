@@ -101,3 +101,17 @@ export function heldHistory(archive: StoredArchive): { role: "user" | "assistant
 export function lastEngineId(archive: StoredArchive): string | undefined {
   return [...archive.messages].reverse().find(each => each.role === "assistant" && each.engine)?.engine?.id;
 }
+
+/**
+ * What a moteur is given in a suite (`conversation.continues`): the archived conversation it goes
+ * on from, up to the message where it parts from it, then its own exchanges. The archive it goes
+ * on from is never changed; gone, only the suite's own exchanges are left.
+ */
+export function continuedHistory(archive: StoredArchive, origin: StoredArchive | undefined): { role: "user" | "assistant"; content: string }[] {
+  const from = archive.conversation.continues;
+  if (!from || !origin) return heldHistory(archive);
+  const end = from.messageId ? origin.messages.findIndex(each => each.id === from.messageId) : -1;
+  const before = (end >= 0 ? origin.messages.slice(0, end + 1) : origin.messages)
+    .flatMap(each => each.role === "user" || each.role === "assistant" ? [{ role: each.role, content: each.markdown || each.text }] : []);
+  return [...before, ...heldHistory(archive)];
+}

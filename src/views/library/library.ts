@@ -1,7 +1,7 @@
 import { answerName, engineRef, implicitEngines, isLocalUrl, type Engine } from "../../engines/engine";
 import { listEngines } from "../../data/engines";
 import { canAnswer, openEngine, prepareEngine, type EngineSession } from "./engines";
-import { HELD, heldHistory, lastEngineId, newHeldConversation, withExchange } from "../../data/held-conversations";
+import { continuedHistory, HELD, lastEngineId, newHeldConversation, withExchange } from "../../data/held-conversations";
 import { CONSULTATIONS_FILE, serializeConsultations } from "../../sync/consultations";
 import { readerControls } from "../export/reader-runtime";
 import liveMotion from "./live-motion.css?raw";
@@ -61,7 +61,7 @@ import { inFolder, isFilFilter, renderFils } from "./fil-view";
 import { openFilProposals } from "./fil-proposals-dialog";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
 import { searchArchive, searchTerms, type ArchiveMatch } from "../../data/search";
-import { getSetting, setSetting, listArchives, readArchive, readFiles, refreshCache, renameArchive, saveArchive, type StoredFile } from "../../data/store";
+import { getSetting, getSummary, setSetting, listArchives, readArchive, readFiles, refreshCache, renameArchive, saveArchive, type StoredFile } from "../../data/store";
 import { refreshDerived } from "../../render/derived";
 import { RENDER_VERSION } from "../../render/version";
 import { cleanTag, deleteTag, hasTag, MAX_TAGS, renameTag, sameTag, setTags, tagCounts } from "../../data/tags";
@@ -126,8 +126,18 @@ const heldEngines = () => engineList.filter(engine => engine.kind !== "relay" &&
  * The engine for the next message, chosen in the model menu, and the model it is asked for; the
  * archive's key once the first reply is kept. `session`: the reply under way.
  */
-interface Talk { key: string | undefined; engineId: string; model?: string; session?: EngineSession }
+interface Talk {
+  key: string | undefined;
+  engineId: string;
+  model?: string;
+  session?: EngineSession;
+  /** A suite not yet started: the archived conversation it goes on from, and where. */
+  origin?: StoredArchive;
+  continues?: { key: string; messageId?: string };
+}
 let talk: Talk | undefined;
+/** The captured conversation « Répondre » answers in: a suite with another engine can go on from it. */
+let relayOrigin: StoredArchive | undefined;
 /** Replies of held conversations under way, the reader left or not: leaving the page stops them. */
 const talking = new Set<Talk>();
 /** In the address: a site's own relay by the site (as before engines), another engine by its id. */
@@ -2708,6 +2718,7 @@ function setUpRelay(archive: StoredArchive): void {
     return;
   }
   relay ??= new RelaySession({ key: archive.key, url: archive.conversation.url, provider: archive.provider });
+  relayOrigin = archive;
   relayFolder = archive.folderId ?? "";
   const name = providers[archive.provider];
   mountRelay(readerRoot(), "Répondre à " + name + "…", "Envoyé dans la vraie conversation, ouverte dans une fenêtre en arrière-plan.", "Répondre à " + name);
@@ -2796,6 +2807,7 @@ function endRelay(): void {
   modelCache = undefined;
   composerSetup = undefined;
   talk = undefined; // A reply under way goes on, and is kept: see sendTalk.
+  relayOrigin = undefined;
   relayFolder = "";
   brinPicker.close();
   relayForm.hidden = true;
@@ -2807,6 +2819,7 @@ function showRelayState(text: string, { busy = false, failed = false } = {}): vo
   relayForm.classList.toggle("busy", busy);
   relayForm.querySelector<HTMLButtonElement>("#relay-send")!.disabled = busy;
   relayForm.querySelector<HTMLButtonElement>("#relay-model")!.disabled = busy;
+  relayForm.querySelector<HTMLButtonElement>("#relay-suite")!.disabled = busy;
   relayForm.querySelector<HTMLElement>("#relay-stop")!.hidden = !busy;
   // Neither a window to show nor a site to diagnose for a conversation held here.
   relayForm.querySelector<HTMLElement>("#relay-show")!.hidden = !failed || !!talk;
@@ -2970,7 +2983,8 @@ async function sendTalk(): Promise<void> {
   }
   relayExpanded ??= true;
   const started = !state.key;
-  const place = started ? startThread(text) : undefined;
+  const origin = state.origin;
+  const place = !started ? undefined : origin ? { folder: origin.folderId ?? "", tag: "" } : startThread(text);
   closeModels();
   const here = () => talk === state;
   const show = (line: string, options?: { busy?: boolean; failed?: boolean }) => { if (here()) showRelayState(line, options); };
@@ -2984,8 +2998,12 @@ async function sendTalk(): Promise<void> {
   show("Envoi à " + engine.name + "…", { busy: true });
   let written = false;
   try {
-    const known = state.key ? await readArchive(state.key) : newHeldConversation(text, askedAt);
+    const known = state.key ? await readArchive(state.key)
+      : newHeldConversation(origin ? "Suite : " + origin.conversation.title : text, askedAt, state.continues);
     if (!known) throw new Error("cette conversation n’est plus dans les archives");
+    // A suite: the archived conversation it goes on from, as it stands now.
+    const from = known.conversation.continues;
+    const before = from ? await readArchive(from.key) : undefined;
     if (state.model) await session.chooseModel(state.model);
     const outcome = await session.reply(text, step => {
       if (!here()) return;
@@ -2998,7 +3016,7 @@ async function sendTalk(): Promise<void> {
         turn.state("réfléchit…");
         showRelayState(engine.name + " réfléchit…", { busy: true });
       }
-    }, heldHistory(known));
+    }, continuedHistory(known, before));
     if (outcome.status === "done" && !("update" in outcome)) {
       if (here()) {
         turn.state("");
@@ -3013,6 +3031,7 @@ async function sendTalk(): Promise<void> {
       const { key, title } = await saveArchive(withExchange(current, exchange));
       state.key = key;
       if (place) await placeNew(key, place);
+      if (place && origin?.tags?.length) await setTags(key, origin.tags, knownTags()).catch(() => undefined);
       void backgroundSync();
       if (!here()) {
         status.textContent = "Réponse de " + engine.name + " gardée : « " + title + " ».";
@@ -3022,7 +3041,8 @@ async function sendTalk(): Promise<void> {
       if (place) history.replaceState(null, "", location.pathname + "?key=" + encodeURIComponent(key));
       await openReader(key, "", "", { keepPlace: !started });
       markKept();
-      showRelayState(started ? "Conversation gardée ici. Continuez-la avec le moteur de votre choix." : "Réponse ajoutée à la conversation.");
+      showRelayState(!started ? "Réponse ajoutée à la conversation." : (origin ? "Suite gardée ici, l’original n’a pas changé." : "Conversation gardée ici.") +
+        " Continuez-la avec le moteur de votre choix.");
       relayText.focus();
       return;
     }
@@ -3084,7 +3104,8 @@ async function openTalkModels(state: Talk): Promise<void> {
       }
       pick();
     }, "engine")),
-    ...(engines.length ? [] : [modelNote("Aucun moteur ne peut répondre ici : déclarez un modèle local dans Paramètres → Moteurs.")])
+    ...(engines.length ? [] : [modelNote("Aucun moteur ne peut répondre ici : déclarez un modèle local dans Paramètres → Moteurs.")]),
+    ...(state.origin && !state.key ? [backEntry(state.origin)] : [])
   );
   menu.querySelector<HTMLElement>('[aria-checked="true"], button')?.focus();
   if (!engine) return;
@@ -3103,6 +3124,51 @@ async function openTalkModels(state: Talk): Promise<void> {
   } catch (error) {
     if (talk === state) loading.textContent = "Modèles illisibles : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".";
   }
+}
+
+/** A suite not yet started: back to answering in the conversation on its site. */
+function backEntry(origin: StoredArchive): HTMLElement {
+  const entry = document.createElement("button");
+  entry.type = "button";
+  entry.dataset.kind = "back";
+  entry.className = "diagnose";
+  entry.textContent = "Répondre plutôt sur " + providers[origin.provider];
+  entry.addEventListener("click", () => {
+    closeModels();
+    endRelay();
+    setUpRelay(origin);
+    relayText.focus();
+  });
+  return entry;
+}
+
+/**
+ * « Autre moteur »: the archived conversation goes on here, with an engine that has no site, in a
+ * suite of its own; the captured conversation stays as it was. Its messages are given to the
+ * engine with each question of the suite.
+ */
+function openSuiteMenu(): void {
+  const origin = relayOrigin;
+  const menu = modelMenu();
+  if (!origin || !menu.hidden || relay?.sending) return closeModels();
+  menu.hidden = false;
+  menu.replaceChildren(modelNote("Continuer ici avec", "group-title"), ...heldEngines().map(engine =>
+    choiceButton({ label: engine.name, ...(engine.model ? { detail: engine.model } : {}), selected: false }, false, () => startSuite(origin, engine), "suite")));
+  menu.querySelector<HTMLElement>("button")?.focus();
+}
+
+function startSuite(origin: StoredArchive, engine: Engine): void {
+  closeModels();
+  const draft = relayText.value;
+  endRelay();
+  const last = origin.messages[origin.messages.length - 1];
+  talk = { key: undefined, engineId: engine.id, origin, continues: { key: origin.key, ...(last ? { messageId: last.id } : {}) } };
+  relayFolder = origin.folderId ?? "";
+  mountRelay(readerRoot(), "Continuer avec " + engine.name + "…",
+    "Une suite tenue ici : " + engine.name + " reçoit cette conversation, et celle de " + providers[origin.provider] + " ne change pas.",
+    "Continuer avec " + engine.name, true);
+  relayText.value = draft;
+  relayText.focus();
 }
 
 /** The reply just archived: a sheen passes over it once, and its header says so a moment (relay.css). */
@@ -3147,6 +3213,7 @@ addEventListener("beforeunload", event => {
 /* The model: the site's own list, read from its menu, and chosen there. */
 /** The chip: the model, and its power when the site has one (« Opus 5.5 · High »). */
 function showModelLabel(): void {
+  relayForm.querySelector<HTMLElement>("#relay-suite")!.hidden = !(relay?.archive.key && relayOrigin && heldEngines().length);
   const button = relayForm.querySelector<HTMLElement>("#relay-model")!;
   button.title = talk ? "Choisir le moteur, et son modèle" : "Choisir le modèle sur le site";
   if (talk) {
@@ -3362,6 +3429,7 @@ async function choosePower(session: RelaySession, label: string, index: number, 
 }
 
 byId("relay-model").addEventListener("click", () => void openModels());
+byId("relay-suite").addEventListener("click", openSuiteMenu);
 byId("relay-models").addEventListener("keydown", event => {
   // The entries and the slider, in order; the slider's own arrows (left, right) move it.
   const items = [...modelMenu().querySelectorAll<HTMLElement>("button:not([data-kind='power']), input")];
@@ -3430,6 +3498,27 @@ byId("relay-show").addEventListener("click", () => {
 });
 addEventListener("pagehide", () => void relay?.end());
 
+/** Under a suite's title: the archived conversation it goes on from, opened at the message where it parts. */
+async function showOrigin(heading: HTMLElement, from: { key: string; messageId?: string }): Promise<void> {
+  const summary = await getSummary(from.key).catch(() => undefined);
+  const line = document.createElement("p");
+  line.className = "continues";
+  if (!summary) line.textContent = "Suite d’une conversation qui n’est plus dans les archives.";
+  else {
+    const link = document.createElement("a");
+    const params = new URLSearchParams({ key: from.key, ...(from.messageId ? { m: from.messageId } : {}) });
+    link.href = "?" + params.toString();
+    link.textContent = "« " + summary.title + " »";
+    link.addEventListener("click", event => {
+      event.preventDefault();
+      history.pushState(null, "", link.href);
+      void route();
+    });
+    line.append("Suite de ", link, " (" + providers[summary.provider] + ")");
+  }
+  heading.after(line);
+}
+
 /** Shows an archive. `keepPlace`: it is already shown, and the page stays where it is (no flash, no jump). */
 async function openReader(key: string, query = "", messageId = "", { keepPlace = false, analyst = false } = {}): Promise<void> {
   const place = scrollY;
@@ -3485,6 +3574,8 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
         document.title = title + " · Mes archives";
       }));
     }
+    const from = archive.conversation.continues;
+    if (from && heading) void showOrigin(heading, from);
     if (!keepPlace) reader.scrollIntoView?.();
     else if (scrollY !== place) scrollTo({ top: place });
     if (query) {
