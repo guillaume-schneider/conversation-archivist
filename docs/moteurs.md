@@ -9,7 +9,7 @@ Les docs produit prévoient déjà « trois modes d'exécution » : le [moteur l
 | 1 | Le moteur, et le relais comme premier moteur | Fait |
 | 2 | Choisir un moteur partout où l'on choisit un site | Fait |
 | 3 | Moteur local, par le programme local | Fait |
-| 4 | Conversations tenues dans Brinfolio, avec n'importe quel moteur | À faire |
+| 4 | Conversations tenues dans Brinfolio, avec n'importe quel moteur | En cours |
 | 5 | Moteurs à clé d'API | À faire |
 | 6 | Usages automatiques | À faire |
 | 7 | Essais | À faire |
@@ -107,6 +107,8 @@ Le premier moteur qui n'est pas un relais. Le genre `openai` parle à `/v1/chat/
 « Nouvelle conversation » propose tous les moteurs, pas seulement les sites. Le choix d'un relais ouvre la conversation sur le site, comme aujourd'hui. Le choix d'un autre moteur ouvre une conversation que Brinfolio tient lui-même.
 
 **Une archive comme les autres.** Elle est rangée dans un dossier, porte des tags, se lit dans le lecteur, accepte les brins, s'exporte et se synchronise. Son origine est Brinfolio : `provider` prend une valeur de plus, `"brinfolio"`. Le principe de l'[architecture](architecture.md) tient : la donnée brute d'un message est ce que le moteur a renvoyé (Markdown, modèle réellement utilisé, tokens, raison d'arrêt, durée). Elle ne change plus ensuite, et l'affichage se calcule à partir d'elle par le traducteur Markdown.
+
+**Le modèle de données** (4a, fait, [held-conversations.ts](../src/data/held-conversations.ts)). Une archive d'origine `brinfolio`, de clé `brinfolio:<uuid>`, sans adresse. `newHeldConversation` la crée vide. `withExchange` en rend une copie avec une question et sa réponse de plus. La réponse est gardée telle que le moteur l'a écrite : son Markdown, son moteur (`message.engine`, aussi dans `authorName`), son modèle. Son HTML est calculé à partir du Markdown par le même rendu que les brins, qui ne laisse passer aucun balisage. `heldHistory` donne toute la conversation au moteur suivant, quel que soit le moteur qui a écrit chaque réponse. `conversation.continues` est prévu pour la suite (4c). Une telle archive n'est jamais mise à jour depuis un site : elle est écartée des mises à jour groupées, son bouton est masqué, et la mise à jour dit pourquoi. Les exports signent chaque réponse du nom de son moteur : l'en-tête en HTML, `assistant (Qwen local)` en Markdown, `moteur="…"` au Format IA. À la lecture d'une copie, un moteur illisible est retiré du message, et la réponse reste. Le serveur MCP les nomme « Brinfolio ». Attention : une version plus ancienne de Brinfolio refuse ces archives dans la base (« conversation.json illisible »).
 
 **Le moteur se choisit à chaque message.** Un moteur sans mémoire reçoit tout l'historique de toute façon, donc changer de moteur entre deux questions ne coûte rien. Chaque réponse porte le nom du moteur qui l'a écrite.
 

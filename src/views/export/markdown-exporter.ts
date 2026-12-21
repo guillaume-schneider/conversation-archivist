@@ -53,7 +53,7 @@ export function exportMarkdown(archive: ConversationArchive): string {
 
 function renderMessage(message: ArchivedMessage): string[] {
   return [
-    `### ${message.index + 1}. ${message.role}`,
+    `### ${message.index + 1}. ${message.role}${message.engine ? " (" + message.engine.name + ")" : ""}`,
     "",
     rendered(message).markdown || message.text || "_Message vide ou non converti._",
     "",

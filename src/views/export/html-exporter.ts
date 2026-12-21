@@ -40,7 +40,8 @@ export function exportHtml(archive: ConversationArchive): string {
     }
   }
   const messages = archive.messages.map((message, index) => {
-    const role = roles[message.role] || "Message";
+    // Held in Brinfolio, each reply is signed by the moteur that wrote it.
+    const role = message.role === "assistant" && message.engine ? message.engine.name : roles[message.role] || "Message";
     const body = archive.provider === "gemini" && message.role === "user"
       ? geminiQuestion(renderMessage(message, archive.icons).html, message.rawHtml) : messageHtml(message, archive.icons);
     const typed = message.role === "user" ? typedQuestionHtml(message.markdown || message.text, body) : undefined;

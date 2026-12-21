@@ -5,7 +5,9 @@ const patterns: Record<Provider, RegExp> = {
   chatgpt: /^\/(?:g\/[^/]+\/)?c\/([\w-]+)/,
   claude: /^\/chat\/([\w-]+)/,
   // No address: a session is imported from its file, its key made from its id (capture/agents).
-  "claude-code": /(?!)/
+  "claude-code": /(?!)/,
+  // No address either: held here, its key made when it starts (data/held-conversations.ts).
+  brinfolio: /(?!)/
 };
 
 /**

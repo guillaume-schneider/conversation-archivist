@@ -1,7 +1,10 @@
 /** The data's format: raise its major when it changes, with a step in data/migrate.ts. */
 export const SCHEMA_VERSION = "2.0.0";
 
-export type Provider = "chatgpt" | "claude" | "gemini" | "claude-code";
+import type { EngineRef } from "../engines/engine";
+
+/** brinfolio: a conversation held here, with moteurs that have no site of their own (docs/moteurs.md, step 4). */
+export type Provider = "chatgpt" | "claude" | "gemini" | "claude-code" | "brinfolio";
 export type MessageRole = "user" | "assistant" | "system" | "tool" | "unknown";
 export type ExportFormat = "json" | "markdown" | "html" | "zip";
 export type ExtractionMode = "fast" | "complete";
@@ -20,6 +23,8 @@ export interface ConversationMetadata {
   /** Where an agent's session ran (Claude Code): its working folder's name, and its git branch. */
   project?: string;
   branch?: string;
+  /** A conversation held here that goes on from an archived one, after this message of it (docs/moteurs.md, step 4). */
+  continues?: { key: string; messageId?: string };
 }
 
 /** How ChatGPT draws a laid out reply (a diagram, a simulator), read in its page (capture/chatgpt/dil-state.ts). */
@@ -50,6 +55,8 @@ export interface ArchivedMessage {
   authorName?: string;
   createdAt?: string;
   model?: string;
+  /** In a conversation held here: the moteur that wrote this reply, as it was named then. */
+  engine?: EngineRef;
   text: string;
   markdown: string;
   html: string;

@@ -39,6 +39,9 @@ const JOB_TIMEOUT = 10 * 60_000;
 /** Read from a file (a Claude Code session), not from a page: no site to open. */
 const imported = (summary: ArchiveSummary) => summary.provider === "claude-code";
 const IMPORTED = "session Claude Code, lue dans son fichier : « Mettre à jour » la relit";
+/** Held here (docs/moteurs.md, step 4): no site, no file, nothing to bring up to date. */
+export const held = (summary: Pick<ArchiveSummary, "provider">) => summary.provider === "brinfolio";
+const HELD = "conversation tenue dans Brinfolio : elle n’a pas de site d’où se mettre à jour";
 
 export class RefreshSession {
   protected windowId: number | undefined;
@@ -61,6 +64,7 @@ export class RefreshSession {
   async check(summary: ArchiveSummary, progress: (text: string) => void): Promise<CheckOutcome> {
     if (this.stopped) return { status: "stopped" };
     if (imported(summary)) return { status: "failed", reason: IMPORTED };
+    if (held(summary)) return { status: "failed", reason: HELD };
     return this.beating(() => this.checkNow(summary, progress));
   }
 
@@ -78,6 +82,7 @@ export class RefreshSession {
   async refresh(summary: ArchiveSummary, progress: (text: string) => void): Promise<RefreshOutcome> {
     if (this.stopped) return { status: "stopped" };
     if (imported(summary)) return this.rereadSession(summary, progress);
+    if (held(summary)) return { status: "failed", reason: HELD };
     return this.beating(() => this.refreshNow(summary, progress));
   }
 

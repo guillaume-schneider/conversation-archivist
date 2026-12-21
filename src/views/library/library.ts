@@ -42,7 +42,7 @@ import {
   colorLabels, createFolder, deleteFolder, editFolder, folderColors, folderOf, listFolders, moveArchive, serializeFolders,
   type ArchiveFolder, type FolderColor
 } from "../../data/folders";
-import { checkText, RefreshSession, refreshText } from "./refresh";
+import { checkText, held, RefreshSession, refreshText } from "./refresh";
 import { liveResponse, markArchived } from "./live-writer";
 import { LIST_DEFAULTS, LIST_KEY, LIST_SHOWN, LIST_SORTS, listPrefs, saveListPrefs, sortSummaries, type ListPrefs, type ListSort } from "./list-prefs";
 import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, type RelayProgress } from "./relay";
@@ -1355,6 +1355,8 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   item.dataset.key = summary.key;
   wirePick(item, find<HTMLInputElement>(".pick input"), summary);
   find(".refresh").addEventListener("click", () => void runSession("update", [summary]));
+  // Held here: no site to bring it up to date from.
+  if (held(summary)) find<HTMLElement>(".refresh").hidden = true;
   showRefresh(item);
   return item;
 }
@@ -1522,7 +1524,10 @@ byId("picked-move").addEventListener("click", event => {
   openMoveMenu(event.currentTarget as HTMLButtonElement, pickedSummaries(), () => void renderList());
 });
 byId("picked-tags").addEventListener("click", event => openTagMenu(event.currentTarget as HTMLButtonElement, pickedSummaries()));
-byId("picked-refresh").addEventListener("click", () => void runSession("update", pickedSummaries()));
+byId("picked-refresh").addEventListener("click", () => {
+  const chosen = pickedSummaries().filter(summary => !held(summary));
+  if (chosen.length) void runSession("update", chosen);
+});
 byId("picked-ai").addEventListener("click", event => void openAiDialog(event.currentTarget as HTMLButtonElement, pickedSummaries()));
 byId("picked-export").addEventListener("click", event => {
   const chosen = pickedSummaries();
@@ -2316,7 +2321,7 @@ function startOrStop(kind: Run, button: HTMLButtonElement, pick: (archives: Arch
     return;
   }
   void listArchives().then(async archives => {
-    const chosen = pick(archives.filter(inScope));
+    const chosen = pick(archives.filter(inScope).filter(summary => !held(summary)));
     if (!chosen.length || !await askUser({ title: ask(chosen.length), text: [WINDOW_NOTE], ok: kind === "check" ? "Vérifier" : "Mettre à jour" })) return;
     if (!session) void runSession(kind, chosen, button);
   });

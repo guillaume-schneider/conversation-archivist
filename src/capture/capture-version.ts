@@ -39,6 +39,8 @@ const CHANGES: Record<Provider, Array<{ version: number; concerns: (message: Arc
   ],
   // Read from its session files (capture/agents), never from a page: nothing to capture again.
   "claude-code": [],
+  // Written here from what the moteurs answered: nothing to capture.
+  brinfolio: [],
   gemini: [
     // Version 2 was a translation (source chips, follow-ups). The page's markup kept as XHTML.
     { version: 3, concerns: kept }

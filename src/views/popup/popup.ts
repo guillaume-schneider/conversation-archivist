@@ -115,7 +115,7 @@ async function runAnalyze(): Promise<void> {
     }
     if (token !== view) return;
     available = Boolean(result.provider);
-    const names = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini", "claude-code": "Claude Code" };
+    const names = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini", "claude-code": "Claude Code", brinfolio: "Brinfolio" };
     providerEl.textContent = result.provider ? names[result.provider] : "Onglet actif";
     if (result.provider) providerEl.insertAdjacentHTML("afterbegin", providerIcon(result.provider));
     titleEl.textContent = result.title || "Aucune conversation détectée";

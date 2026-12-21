@@ -1,3 +1,4 @@
+import { validEngineRef } from "../engines/engine";
 import { archiveBaseName } from "../views/export/filename";
 import { sha256Hex } from "../shared/utils";
 import { migrateArchive } from "../data/migrate";
@@ -380,9 +381,11 @@ export function checkArchive(archive: StoredArchive): void {
   if (archive.key === undefined && Array.isArray(archive.messages)) {
     throw new Error("export simple, sans suivi : ouvrez la conversation et cliquez « Enregistrer dans les archives »");
   }
-  if (!/^(chatgpt|claude|gemini|claude-code):[\w-]+$/.test(archive.key) || !Array.isArray(archive.messages) || !Array.isArray(archive.attachments)) {
+  if (!/^(chatgpt|claude|gemini|claude-code|brinfolio):[\w-]+$/.test(archive.key) || !Array.isArray(archive.messages) || !Array.isArray(archive.attachments)) {
     throw new Error("conversation.json illisible");
   }
+  // A moteur's name is shown: one that does not read as one is dropped, the reply kept.
+  for (const message of archive.messages) if (message.engine !== undefined && !validEngineRef(message.engine)) delete message.engine;
   migrateArchive(archive);
 }
 

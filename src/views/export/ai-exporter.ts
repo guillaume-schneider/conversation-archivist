@@ -9,7 +9,7 @@ import { renderMessage as rendered } from "../../render/render";
  * only by name (their addresses expire and their bytes would cost thousands of tokens).
  */
 
-export const providerNames: Record<Provider, string> = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini", "claude-code": "Claude Code" };
+export const providerNames: Record<Provider, string> = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini", "claude-code": "Claude Code", brinfolio: "Brinfolio" };
 const roleNames: Record<ArchivedMessage["role"], string> = {
   user: "utilisateur", assistant: "assistant", system: "système", tool: "outil", unknown: "inconnu"
 };
@@ -88,6 +88,7 @@ function header(archive: ConversationArchive): string {
 
 function renderMessage(message: ArchivedMessage, n: number, sources: ArchivedSource[], artifacts: ArchivedArtifact[], files: string[]): string {
   const attributes = [`n="${n}"`, `role="${roleNames[message.role]}"`];
+  if (message.engine) attributes.push(`moteur="${attribute(message.engine.name)}"`);
   if (message.model) attributes.push(`modèle="${attribute(message.model)}"`);
   if (message.createdAt) attributes.push(`date="${day(message.createdAt)}"`);
   const parts: string[] = [];
