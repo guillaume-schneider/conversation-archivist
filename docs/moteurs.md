@@ -85,7 +85,7 @@ Partout où l'on choisissait un site, on choisit un moteur. Les sites restent l�
 
 ## Étape 3 — Moteur local, par le programme local
 
-Le premier moteur qui n'est pas un relais. Le genre `openai` parle à `/v1/chat/completions`, qu'Ollama, LM Studio, llama.cpp et vLLM servent tous. Fait, sans essai sur un vrai modèle : les tests utilisent un faux serveur qui répond comme Ollama.
+Le premier moteur qui n'est pas un relais. Le genre `openai` parle à `/v1/chat/completions`, qu'Ollama, LM Studio, llama.cpp et vLLM servent tous. Fait, et essayé avec un vrai modèle le 21 décembre 2026 : ça marche. Les tests utilisent un faux serveur qui répond comme Ollama.
 
 - **Par le [programme local](../host/archivist-host.mjs)**, version 4, à réinstaller avec `install.ps1`. `chatStart` lance la demande et rend aussitôt la main. `chatRead` rend le texte déjà écrit, et `chatStop` arrête la demande. Le programme répond à une demande à la fois : une réponse longue ne bloque donc pas les écritures de la base. Ses demandes n'ont pas d'en-tête d'origine, et Ollama les accepte. Par défaut, il refuse celles d'une extension (`chrome-extension://` n'est pas dans ses origines admises). `chatModels` lit la liste des modèles. Une réponse que personne ne relit pendant 10 minutes est oubliée.
 - **Sans le programme local**, ou avec une version plus ancienne, la page appelle directement l'adresse. La politique de contenu de l'extension autorise `http://localhost:*` et `http://127.0.0.1:*`, et aucune permission nouvelle n'est demandée. Si Ollama refuse, le message dit de le lancer avec `OLLAMA_ORIGINS=chrome-extension://*` ou d'installer la base centrale. S'il ne répond pas, le message demande s'il est lancé.
