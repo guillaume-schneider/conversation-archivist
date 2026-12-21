@@ -2836,9 +2836,9 @@ function showRelayState(text: string, { busy = false, failed = false } = {}): vo
   relayForm.querySelector<HTMLButtonElement>("#relay-send")!.disabled = busy;
   relayForm.querySelector<HTMLButtonElement>("#relay-model")!.disabled = busy;
   relayForm.querySelector<HTMLElement>("#relay-stop")!.hidden = !busy;
-  // Neither a window to show nor a site to diagnose for a conversation held here.
+  // Neither a window to show nor a site to diagnose for a conversation held here, unless a site failed in it.
   relayForm.querySelector<HTMLElement>("#relay-show")!.hidden = !failed || (!!talk && !talkWindow);
-  relayForm.querySelector<HTMLElement>("#relay-diagnose")!.hidden = !failed || !!talk;
+  relayForm.querySelector<HTMLElement>("#relay-diagnose")!.hidden = !failed || (!!talk && !talkWindow);
   showRelayLabel();
 }
 
@@ -3432,8 +3432,9 @@ function diagnoseEntry(): HTMLElement {
 
 /** Notes what the extension finds on the site's page, into a file in the downloads (and the clipboard). */
 async function diagnoseSite(): Promise<void> {
-  const session = relay;
+  const session = relay ?? talkWindow;
   if (!session) return;
+  const still = () => (relay ?? talkWindow) === session;
   closeModels();
   showRelayState("Diagnostic du site…", { busy: true });
   try {
@@ -3443,9 +3444,9 @@ async function diagnoseSite(): Promise<void> {
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
     save("diagnostic-" + session.archive.provider + "-" + stamp + ".txt", "text/plain;charset=utf-8", report);
     const copied = await navigator.clipboard?.writeText(report).then(() => true, () => false) ?? false;
-    if (relay === session) showRelayState("Diagnostic enregistré dans vos téléchargements" + (copied ? ", et copié" : "") + ".");
+    if (still()) showRelayState("Diagnostic enregistré dans vos téléchargements" + (copied ? ", et copié" : "") + ".");
   } catch (error) {
-    if (relay === session) {
+    if (still()) {
       showRelayState("Diagnostic impossible : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
     }
   }
