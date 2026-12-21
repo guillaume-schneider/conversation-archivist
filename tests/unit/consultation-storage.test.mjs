@@ -115,4 +115,8 @@ test("an answer kept here by a local engine is read back; one claiming a site, o
   assert.throws(() => api.parseConsultations(row({ ...held, state: "answered" })));
   assert.throws(() => api.parseConsultations(row({ ...held, source: { ...held.source, url: "https://claude.ai/chat/x" } })));
   assert.throws(() => api.parseConsultations(row({ ...held, source: { ...held.source, key: "claude:x" } })));
+  // Its tokens, as the API counted them; never a relay's.
+  assert.deepEqual(api.parseConsultations(row({ ...held, usage: { input: 10, output: 2 } }))[0].turns[0].answers[0].usage, { input: 10, output: 2 });
+  assert.throws(() => api.parseConsultations(row({ ...held, usage: { input: -1, output: 2 } })));
+  assert.throws(() => api.parseConsultations(row({ ...turn.answers[0], usage: { input: 1, output: 1 } })));
 });

@@ -296,7 +296,8 @@ export function chatStart(request, fetchImpl = fetch) {
     try {
       const response = await fetchImpl(url, {
         method: "POST", signal: job.controller.signal, headers: { "content-type": "application/json", ...headers },
-        body: JSON.stringify({ ...(request.model ? { model: request.model } : {}), messages: request.messages, stream: true })
+        body: JSON.stringify({ ...(request.model ? { model: request.model } : {}), messages: request.messages, stream: true,
+          ...(request.includeUsage === true ? { stream_options: { include_usage: true } } : {}) })
       });
       if (!response.ok) throw new Error("Le moteur répond " + response.status + " : " + (await response.text().catch(() => "")).slice(0, 300));
       const decoder = new TextDecoder();
@@ -304,6 +305,8 @@ export function chatStart(request, fetchImpl = fetch) {
       for await (const chunk of response.body) {
         buffer = streamDeltas(buffer + decoder.decode(chunk, { stream: true }), event => {
           if (typeof event?.model === "string") job.model = event.model;
+          const input = event?.usage?.prompt_tokens, output = event?.usage?.completion_tokens;
+          if (Number.isSafeInteger(input) && Number.isSafeInteger(output)) job.usage = { input, output };
           const delta = event?.choices?.[0]?.delta?.content;
           if (typeof delta === "string") job.text += delta;
         });
@@ -322,7 +325,7 @@ export function chatRead(request) {
   if (!job) throw new Error("Réponse inconnue ou oubliée");
   job.touched = Date.now();
   if (job.done) chats.delete(String(request.chat));
-  return { text: job.text, done: job.done, ...(job.model ? { model: job.model } : {}), ...(job.error ? { failed: job.error } : {}) };
+  return { text: job.text, done: job.done, ...(job.model ? { model: job.model } : {}), ...(job.usage ? { usage: job.usage } : {}), ...(job.error ? { failed: job.error } : {}) };
 }
 
 export function chatStop(request) {

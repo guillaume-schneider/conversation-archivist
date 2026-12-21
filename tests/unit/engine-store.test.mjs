@@ -12,7 +12,8 @@ const bundle = await build({
     load(id) { if (id === "fixture") return [
       'export * from "/src/data/engines.ts";',
       'export {getSetting,setSetting} from "/src/data/store.ts";',
-      'export {MemoryFolder} from "/src/sync/memory-folder.ts";'
+      'export {MemoryFolder} from "/src/sync/memory-folder.ts";',
+      'export * from "/src/data/engine-usage.ts";'
     ].join("\n"); }
   }],
   build: { write: false, rollupOptions: { input: "fixture", preserveEntrySignatures: "strict",
@@ -63,6 +64,30 @@ test("moteurs.json: written, read back, merged; anything odd dropped", async () 
   await writable.close();
   await api.syncEngineList(folder, "test");
   assert.equal((await api.findEngine("own:remote")).name, "Venu d’ailleurs");
+});
+
+test("an API's prices and monthly cap are kept with it; its tokens counted by month, on this device", async () => {
+  const claude = { id: "own:usage", name: "Claude API", kind: "anthropic", url: "https://api.anthropic.com/v1", model: "m" };
+  assert.deepEqual(api.cleanEngine({ ...claude, prices: { input: 3, output: 15 }, monthlyTokens: 1000 }),
+    { ...claude, usesKey: true, prices: { input: 3, output: 15 }, monthlyTokens: 1000 });
+  assert.equal(api.cleanEngine({ ...claude, prices: { input: -1, output: 15 }, monthlyTokens: 0.5 }).prices, undefined, "odd prices dropped");
+  assert.equal(api.cleanEngine({ ...claude, monthlyTokens: 0.5 }).monthlyTokens, undefined);
+  assert.equal(api.cleanEngine({ id: "own:r", name: "R", kind: "relay", site: "claude", monthlyTokens: 10 }).monthlyTokens, undefined, "only an API's");
+  const dec = new Date(2026, 11, 21), nov = new Date(2026, 10, 3);
+  await api.addUsage(claude.id, { input: 100, output: 20 }, dec);
+  await api.addUsage(claude.id, { input: 50, output: 5 }, dec);
+  await api.addUsage(claude.id, { input: 7, output: 3 }, nov);
+  assert.deepEqual(await api.usageOf(claude.id), [["2026-12", { input: 150, output: 25, calls: 2 }], ["2026-11", { input: 7, output: 3, calls: 1 }]]);
+  assert.equal(api.monthOf(dec), "2026-12");
+  assert.equal(api.costOf({ input: 1e6, output: 2e6 }, { input: 3, output: 15 }), 33);
+  // This month's count against the cap: only what this month used.
+  await api.addUsage("own:cap", { input: 900, output: 100 });
+  await assert.rejects(api.engineLedger.check({ ...claude, id: "own:cap", monthlyTokens: 1000 }), /a atteint son plafond de 1\s000 tokens ce mois-ci/);
+  await api.engineLedger.check({ ...claude, id: "own:cap", monthlyTokens: 1001 });
+  await api.engineLedger.add({ id: "own:local", name: "Q", kind: "openai", url: "http://localhost:1/v1" }, { input: 1, output: 1 });
+  assert.deepEqual(await api.usageOf("own:local"), [], "a local model's tokens are not counted");
+  // Never in moteurs.json: the usage is the device's own.
+  assert.doesNotMatch(api.serializeEngines(await api.engineRecords()), /calls/);
 });
 
 test("Paramètres → Moteurs: a new engine is created from the form", async () => {
@@ -126,12 +151,17 @@ test("Paramètres → Moteurs: a new engine is created from the form", async () 
   control("Nom").value = "Claude API";
   control("Modèle").value = "claude-opus-5-5";
   control("Clé d’API").value = " sk-ant-secret ";
+  control("Prix en entrée ($ par million de tokens)").value = "3";
+  control("Prix en sortie ($ par million de tokens)").value = "15";
+  control("Plafond par mois (tokens)").value = "2000000";
   await submit("Claude API");
   assert.deepEqual(Object.values(stored.engineKeys), ["sk-ant-secret"]);
   const records = await api.getSetting("engines");
   assert.doesNotMatch(JSON.stringify(records), /sk-ant-secret/);
   assert.doesNotMatch(api.serializeEngines(records), /sk-ant-secret/, "moteurs.json: never the key");
   assert.equal(records.find(r => r.name === "Claude API").usesKey, true);
+  assert.deepEqual(records.find(r => r.name === "Claude API").prices, { input: 3, output: 15 });
+  assert.match(card.textContent, /: 0 tokens, ≈ 0,00 \$, plafond 2\s000\s000/, "this month's count, its estimate and its cap");
   assert.match(card.textContent, /API Anthropic · https:\/\/api\.anthropic\.com\/v1 · claude-opus-5-5 · clé sur cet appareil · hors de cette machine/);
 
   // Changed with the field left empty: the key stays; forgotten: gone from this device.

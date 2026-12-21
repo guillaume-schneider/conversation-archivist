@@ -3024,7 +3024,8 @@ async function sendTalk(): Promise<void> {
         showRelayState("Enregistrement…", { busy: true });
       }
       const model = outcome.model ?? state.model ?? engine.model;
-      const exchange = { question: text, askedAt, answer: { markdown: outcome.markdown, engine: engineRef(engine), ...(model ? { model } : {}), answeredAt: new Date().toISOString() } };
+      const exchange = { question: text, askedAt, answer: { markdown: outcome.markdown, engine: engineRef(engine), ...(model ? { model } : {}),
+        ...(outcome.usage ? { usage: outcome.usage } : {}), answeredAt: new Date().toISOString() } };
       // Read again: the folder, tags or brins may have changed while the engine wrote.
       const current = state.key ? await readArchive(state.key) : known;
       if (!current) throw new Error("cette conversation n’est plus dans les archives");

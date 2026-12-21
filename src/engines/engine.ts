@@ -23,6 +23,21 @@ export interface Engine {
   contextTokens?: number;
   /** Asks for an API key: the key itself stays on each device (engines/keys.ts), never here. */
   usesKey?: true;
+  /** What the service charges, per million tokens, in its currency (most say dollars): for an estimate. */
+  prices?: { input: number; output: number };
+  /** No question goes once this many tokens were used this month, on this device. */
+  monthlyTokens?: number;
+}
+
+/** The tokens an answer took, as the API counted them: the question with what preceded it, and the reply. */
+export interface TokenUsage {
+  input: number;
+  output: number;
+}
+
+export function validUsage(usage: unknown): usage is TokenUsage {
+  const { input, output } = (usage ?? {}) as TokenUsage;
+  return !!usage && typeof usage === "object" && [input, output].every(n => Number.isSafeInteger(n) && n >= 0);
 }
 
 /**

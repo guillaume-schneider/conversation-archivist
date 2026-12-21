@@ -110,6 +110,7 @@ export class ConsultationRun {
           progress(answer, step);
         }, history(turns.slice(0, -1), engine.id));
         answer.markdown = result.markdown ?? answer.markdown;
+        if ("usage" in result && result.usage) answer.usage = result.usage;
         if (result.status === "done" && !("update" in result)) {
           // Kept here: the engine has no conversation of its own, Brinfolio holds one for it.
           answer.state = "answered";
@@ -179,7 +180,7 @@ async function keepHeld(answer: Answer, turn: Turn, engine: Engine): Promise<voi
     const base = known?.provider === HELD ? known : newHeldConversation(turn.question, turn.createdAt);
     const model = answer.answeredModel ?? answer.requestedModel;
     const archive = withExchange(base, { question: turn.question, askedAt: turn.createdAt,
-      answer: { markdown: answer.markdown, engine: engineRef(engine), ...(model ? { model } : {}), answeredAt: new Date().toISOString() } });
+      answer: { markdown: answer.markdown, engine: engineRef(engine), ...(model ? { model } : {}), ...(answer.usage ? { usage: answer.usage } : {}), answeredAt: new Date().toISOString() } });
     await saveArchive(archive);
     const last = archive.messages[archive.messages.length - 1]!;
     answer.source = { key: archive.key, url: "", messageId: last.id, revision: messageRevision(archive, last.id), capturedAt: archive.updatedAt };

@@ -1,7 +1,8 @@
 import type { RelayChoices } from "../../capture/relay";
-import { isDirectApi, type Engine } from "../../engines/engine";
+import { isDirectApi, type Engine, type TokenUsage } from "../../engines/engine";
+import { engineLedger, type UsageLedger } from "../../data/engine-usage";
 import { engineKey, missingKey } from "../../engines/keys";
-import { refusal, saidOf, streamDeltas, type ChatMessage, type ChatOutcome } from "./openai-session";
+import { counted, refusal, saidOf, streamDeltas, type ChatMessage, type ChatOutcome } from "./openai-session";
 import type { RelayProgress } from "./relay";
 
 /**
@@ -14,12 +15,18 @@ const VERSION = "2023-06-01";
 /** The longest answer asked for: within what every current model can write. */
 const MAX_TOKENS = 8192;
 
+type Count = { input_tokens?: unknown; output_tokens?: unknown; cache_creation_input_tokens?: unknown; cache_read_input_tokens?: unknown };
 type StreamEvent = {
   type?: string;
-  message?: { model?: unknown };
+  message?: { model?: unknown; usage?: Count };
   delta?: { type?: string; text?: unknown; stop_reason?: unknown };
+  usage?: Count;
   error?: { message?: unknown };
 };
+
+const tokens = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : 0;
+/** What the question cost: its own tokens and those read from or written to the cache. */
+const inputOf = (count: Count) => tokens(count.input_tokens) + tokens(count.cache_creation_input_tokens) + tokens(count.cache_read_input_tokens);
 
 export class AnthropicSession {
   private model: string | undefined;
@@ -28,7 +35,8 @@ export class AnthropicSession {
   private busy = false;
 
   constructor(readonly engine: Engine, private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
-    private readonly key: (id: string) => Promise<string | undefined> = engineKey) {
+    private readonly key: (id: string) => Promise<string | undefined> = engineKey,
+    private readonly ledger: UsageLedger = engineLedger) {
     this.model = engine.model;
   }
 
@@ -72,14 +80,27 @@ export class AnthropicSession {
     return undefined;
   }
 
-  async reply(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[] = []): Promise<ChatOutcome> {
+  reply(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[] = []): Promise<ChatOutcome> {
+    return counted(this.engine, this.ledger, count => this.exchange(text, progress, history, count));
+  }
+
+  private async exchange(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[], count: (usage: TokenUsage) => void): Promise<ChatOutcome> {
     if (this.busy) return { status: "failed", reason: "un message est déjà en cours" };
     if (!this.model) return { status: "failed", reason: "Aucun modèle choisi pour « " + this.engine.name + " » : choisissez-en un dans Paramètres → Moteurs, ou dans le menu du modèle" };
     this.busy = true;
     this.stopped = false;
     let markdown = "";
     let model: string | undefined;
+    // Its message_start says the question's tokens, its message_delta the reply's, as they add up.
+    const usage = { input: 0, output: 0 };
+    const note = (found: Count | undefined, start: boolean) => {
+      if (!found) return;
+      if (start || found.input_tokens !== undefined) usage.input = Math.max(usage.input, inputOf(found));
+      usage.output = Math.max(usage.output, tokens(found.output_tokens));
+      count({ ...usage });
+    };
     try {
+      await this.ledger.check(this.engine);
       progress({ phase: "sending" });
       const system = history.filter(each => each.role === "system").map(each => each.content).join("\n\n");
       const messages = [...history.filter(each => each.role !== "system"), { role: "user" as const, content: text }];
@@ -108,6 +129,8 @@ export class AnthropicSession {
           if (done) break;
           buffer = streamDeltas<StreamEvent>(buffer + decoder.decode(value, { stream: true }), event => {
             if (event.type === "message_start" && typeof event.message?.model === "string") model = event.message.model;
+            if (event.type === "message_start") note(event.message?.usage, true);
+            if (event.type === "message_delta") note(event.usage, false);
             if (event.type === "content_block_delta" && event.delta?.type === "text_delta" && typeof event.delta.text === "string" && event.delta.text) {
               markdown += event.delta.text;
               progress({ phase: "writing", markdown, html: "" });

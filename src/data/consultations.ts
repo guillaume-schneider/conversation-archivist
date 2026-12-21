@@ -1,5 +1,5 @@
 import type { StoredArchive } from "./schema";
-import type { EngineRef } from "../engines/engine";
+import type { EngineRef, TokenUsage } from "../engines/engine";
 import { getSetting, transact } from "./store";
 import { analysisThreads, listAnalyses } from "./analyses";
 import { later } from "./records";
@@ -20,6 +20,8 @@ export interface Answer {
   requestedModel?: string;
   /** The model the engine says answered, when it says so. */
   answeredModel?: string;
+  /** Its tokens, as an API with a key counted them. */
+  usage?: TokenUsage;
   siteUrl?: string;
   reason?: string;
   source?: { key: string; url: string; messageId?: string; revision?: number; capturedAt?: string };

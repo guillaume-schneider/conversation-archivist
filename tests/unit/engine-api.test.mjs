@@ -39,7 +39,7 @@ test("Anthropic's API: the key in its header, the dialogue before the question, 
   const steps = [];
   const outcome = await session.reply("Et ensuite ?", step => steps.push(step.phase === "writing" ? step.markdown : step.phase),
     [{ role: "user", content: "Salut" }, { role: "assistant", content: "Bonjour" }]);
-  assert.deepEqual(outcome, { status: "done", markdown: "Bonjour.", model: "claude-opus-5-5" });
+  assert.deepEqual(outcome, { status: "done", markdown: "Bonjour.", model: "claude-opus-5-5", usage: { input: 12, output: 3 } });
   assert.deepEqual(steps, ["sending", "waiting", "Bon", "Bonjour."]);
   const sent = asked.at(-1);
   assert.equal(sent.url, "https://api.anthropic.com/v1/messages");
@@ -124,4 +124,58 @@ test("the local program adds the key to what it relays, and keeps nothing of it"
   assert.deepEqual(seen, [["https://api.together.xyz/v1/models", "Bearer sk-1"], ["https://api.together.xyz/v1/chat/completions", "Bearer sk-1"]]);
   assert.throws(() => chatStart({ url: "https://x.example/v1", key: "two words", messages: [{ role: "user", content: "?" }] }, fetch), /Clé d’API illisible/);
   await chatModels({ url: "http://localhost:1/v1" }, async (url, init) => { assert.equal(init.headers.authorization, undefined); return Response.json({ data: [] }); });
+});
+
+/** A ledger as engine-usage.ts keeps it, in memory: what was counted, and a cap. */
+const ledger = (used = 0) => {
+  const added = [];
+  return { added, async check(engine) { if (engine.monthlyTokens && used >= engine.monthlyTokens) throw new Error("plafond atteint"); }, async add(engine, usage) { added.push([engine.id, usage]); } };
+};
+
+test("the tokens each API counted: given with the answer and noted; none sent once the month's cap is reached", async () => {
+  // Anthropic's count: the question's with its cache, then the reply's as it adds up.
+  const book = ledger();
+  const session = new anthropic.AnthropicSession(claude, async () => sse([
+    ["message_start", { type: "message_start", message: { model: "m", usage: { input_tokens: 10, cache_read_input_tokens: 90, cache_creation_input_tokens: 5, output_tokens: 1 } } }],
+    ["content_block_delta", { type: "content_block_delta", delta: { type: "text_delta", text: "Oui" } }],
+    ["message_delta", { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 7 } }]
+  ]), async () => "sk", book);
+  assert.deepEqual((await session.reply("?", () => {})).usage, { input: 105, output: 7 });
+  assert.deepEqual(book.added, [["own:a", { input: 105, output: 7 }]]);
+
+  // An OpenAI-compatible API is asked for its count; Mistral's is not asked, and counts anyway.
+  const bodies = [];
+  const stream = async (url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return new Response("data: " + JSON.stringify({ choices: [{ delta: { content: "Oui" } }] }) + "\n\n" +
+      "data: " + JSON.stringify({ choices: [], usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 } }) + "\n\ndata: [DONE]\n\n");
+  };
+  const openaiBook = ledger();
+  const gpt = new openai.OpenAiSession({ id: "own:g", name: "GPT", kind: "openai", url: "https://api.openai.com/v1", model: "g", usesKey: true }, undefined, stream, async () => "sk", openaiBook);
+  assert.deepEqual((await gpt.reply("?", () => {})).usage, { input: 20, output: 4 });
+  assert.deepEqual(bodies[0].stream_options, { include_usage: true });
+  const mistral = new openai.OpenAiSession({ id: "own:m", name: "Mistral", kind: "openai", url: "https://api.mistral.ai/v1", model: "m", usesKey: true }, undefined, stream, async () => "sk", openaiBook);
+  assert.deepEqual((await mistral.reply("?", () => {})).usage, { input: 20, output: 4 });
+  assert.equal(bodies[1].stream_options, undefined);
+  assert.deepEqual(openaiBook.added.map(([id]) => id), ["own:g", "own:m"]);
+  const local = new openai.OpenAiSession({ id: "own:q", name: "Q", kind: "openai", url: "http://localhost:1/v1" }, async () => undefined, stream, undefined, ledger());
+  await local.reply("?", () => {});
+  assert.equal(bodies[2].stream_options, undefined, "a local model is not asked");
+
+  // The cap: nothing leaves.
+  const capped = new anthropic.AnthropicSession({ ...claude, monthlyTokens: 1000 }, async () => { throw new Error("sent over the cap"); }, async () => "sk", ledger(1000));
+  assert.deepEqual(await capped.reply("?", () => {}), { status: "failed", reason: "plafond atteint" });
+});
+
+test("the local program asks for the count when told to, and gives it", async () => {
+  const { chatStart, chatRead } = await import("../../host/archivist-host.mjs");
+  let body;
+  const { chat } = chatStart({ url: "https://api.together.xyz/v1", key: "sk", includeUsage: true, messages: [{ role: "user", content: "?" }] }, async (url, init) => {
+    body = JSON.parse(init.body);
+    return new Response("data: " + JSON.stringify({ choices: [{ delta: { content: "Oui" } }] }) + "\n\ndata: " + JSON.stringify({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 1 } }) + "\n\n");
+  });
+  let read;
+  for (let i = 0; i < 100 && !(read = chatRead({ chat })).done; i++) await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(body.stream_options, { include_usage: true });
+  assert.deepEqual(read.usage, { input: 3, output: 1 });
 });

@@ -64,6 +64,10 @@ export function cleanEngine(engine: Partial<Engine>): Engine | undefined {
   if (model) clean.model = model;
   if (power && clean.kind === "relay") clean.power = power;
   if (clean.kind === "anthropic" || (clean.kind === "openai" && engine.usesKey === true)) clean.usesKey = true;
+  const price = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value < 1e6;
+  if (clean.usesKey && engine.prices && price(engine.prices.input) && price(engine.prices.output)) clean.prices = { input: engine.prices.input, output: engine.prices.output };
+  const cap = engine.monthlyTokens;
+  if (clean.usesKey && typeof cap === "number" && Number.isSafeInteger(cap) && cap > 0) clean.monthlyTokens = cap;
   const tokens = engine.contextTokens;
   if (typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens > 0) clean.contextTokens = tokens;
   return clean;

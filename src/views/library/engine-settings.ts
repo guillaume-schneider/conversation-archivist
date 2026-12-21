@@ -3,6 +3,7 @@ import { deleteEngine, engineRecords, listEngines, saveEngine } from "../../data
 import { sites, type Site } from "../../data/consultations";
 import { capabilities, defaultUrls, directApis, engineKinds, implicitEngines, isDirectApi, relayEngine, type Engine } from "../../engines/engine";
 import { engineKey, forgetEngineKey, keyedEngines, setEngineKey } from "../../engines/keys";
+import { costOf, monthOf, usageOf, type MonthUsage } from "../../data/engine-usage";
 import { providerIcon } from "../../shared/provider-icons";
 import { openDraft } from "./engines";
 
@@ -65,6 +66,21 @@ export function engineDetail(engine: Engine, keyed?: Set<string>): string {
   ].filter(Boolean).join(" · ");
 }
 
+const count = (n: number) => n.toLocaleString("fr-FR");
+
+/** « décembre 2026 : 12 345 tokens, 4 réponses, ≈ 0,42 $, plafond 1 000 000 · novembre 2026 : … » (the last three months). */
+export function usageText(months: [string, MonthUsage][], engine: Engine, now = new Date()): string {
+  const current = monthOf(now);
+  const shown = months.some(([month]) => month === current) ? months : [[current, { input: 0, output: 0, calls: 0 }] as [string, MonthUsage], ...months];
+  return shown.slice(0, 3).map(([month, used]) => {
+    const name = new Date(month + "-15T12:00:00").toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+    const cost = costOf(used, engine.prices);
+    return name + " : " + count(used.input + used.output) + " tokens" + (used.calls ? ", " + count(used.calls) + (used.calls > 1 ? " réponses" : " réponse") : "") +
+      (cost !== undefined ? ", ≈ " + cost.toLocaleString("fr-FR", { maximumFractionDigits: 2, minimumFractionDigits: 2 }) + " $" : "") +
+      (month === current && engine.monthlyTokens ? ", plafond " + count(engine.monthlyTokens) : "");
+  }).join(" · ");
+}
+
 export async function renderEngineSettings(card: HTMLElement, changed: () => void = () => {}): Promise<void> {
   const [engines, records, keyed] = await Promise.all([listEngines(), engineRecords(), keyedEngines()]);
   const implicit = new Map(implicitEngines().map(engine => [engine.id, engine]));
@@ -86,6 +102,8 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     name.append(engine.name);
     const text = make("div", "engine-text");
     text.append(name, make("small", "engine-detail", engineDetail(engine, keyed)));
+    // What it used, on this device: what the API counted.
+    if (engine.usesKey) text.append(make("small", "engine-usage", usageText(await usageOf(engine.id).catch(() => []), engine)));
     const actions = make("div", "engine-actions");
     actions.append(button("Modifier", () => edit(engine)));
     if (implicit.has(engine.id)) {
@@ -174,7 +192,20 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     note.setAttribute("role", "status");
     const relayFields = [field("Site", site), field("Puissance", power)];
     const localFields = [field("Adresse", url), field("Taille de contexte (tokens)", tokens)];
-    const keyFields = [field("Clé d’API", key), forgetButton];
+    const number = (value: number | undefined, placeholder: string, step: string) => {
+      const node = make("input");
+      node.type = "number";
+      node.min = "0";
+      node.step = step;
+      node.value = value === undefined ? "" : String(value);
+      node.placeholder = placeholder;
+      return node;
+    };
+    const priceIn = number(engine?.prices?.input, "Par exemple 3", "any");
+    const priceOut = number(engine?.prices?.output, "Par exemple 15", "any");
+    const cap = number(engine?.monthlyTokens, "Aucun", "100000");
+    const keyFields = [field("Clé d’API", key), forgetButton, field("Prix en entrée ($ par million de tokens)", priceIn),
+      field("Prix en sortie ($ par million de tokens)", priceOut), field("Plafond par mois (tokens)", cap)];
     /** The engine as the form now says it, for reading its models. */
     const draft = (): Engine => genre() === "relay" ? relayEngine(site.value as Site) : {
       id: engine?.id ?? "draft", name: nameInput.value || "Ce moteur", kind: genre() === "anthropic" ? "anthropic" : "openai",
@@ -249,7 +280,9 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
               : { kind: "relay" as const, site: site.value as Site }),
             ...(model.value.trim() ? { model: model.value } : {}),
             ...(!local && power.value.trim() ? { power: power.value } : {}),
-            ...(local && size > 0 ? { contextTokens: size } : {})
+            ...(local && size > 0 ? { contextTokens: size } : {}),
+            ...(needsKey() && priceIn.value !== "" && priceOut.value !== "" ? { prices: { input: Number(priceIn.value), output: Number(priceOut.value) } } : {}),
+            ...(needsKey() && Number.parseInt(cap.value, 10) > 0 ? { monthlyTokens: Number.parseInt(cap.value, 10) } : {})
           });
           if (needsKey()) {
             if (key.value.trim()) await setEngineKey(saved.id, key.value);
@@ -268,8 +301,8 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const title = make("h4", "engine-form-title", engine ? "Modifier « " + engine.name + " »" : "Nouveau moteur");
     const actions = make("div", "editor-actions");
     actions.append(cancel, save);
-    form.append(title, field("Genre", kind), field("Nom", nameInput), relayFields[0]!, localFields[0]!, ...keyFields, field("Modèle", model),
-      relayFields[1]!, localFields[1]!, read, note, models, powers, actions);
+    form.append(title, field("Genre", kind), field("Nom", nameInput), relayFields[0]!, localFields[0]!, keyFields[0]!, keyFields[1]!, field("Modèle", model),
+      relayFields[1]!, localFields[1]!, ...keyFields.slice(2), read, note, models, powers, actions);
     card.replaceChildren(form);
     shape();
     nameInput.focus();

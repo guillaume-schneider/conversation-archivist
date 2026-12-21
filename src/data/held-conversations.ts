@@ -1,5 +1,5 @@
 import { SCHEMA_VERSION, type ArchivedMessage, type StoredArchive } from "./schema";
-import type { EngineRef } from "../engines/engine";
+import type { EngineRef, TokenUsage } from "../engines/engine";
 import { renderMarkdown } from "../shared/markdown-render";
 
 /**
@@ -22,6 +22,8 @@ export interface Exchange {
     engine: EngineRef;
     /** The model the moteur says answered, when it says so. */
     model?: string;
+    /** Its tokens, when the API counted them. */
+    usage?: TokenUsage;
     answeredAt: string;
   };
 }
@@ -52,7 +54,7 @@ export function newHeldConversation(title: string, now: string, continues?: { ke
 }
 
 function message(index: number, role: "user" | "assistant", markdown: string, createdAt: string, doc: Document,
-  author?: { engine: EngineRef; model?: string }): ArchivedMessage {
+  author?: { engine: EngineRef; model?: string; usage?: TokenUsage }): ArchivedMessage {
   const box = doc.createElement("div");
   box.append(renderMarkdown(markdown, doc));
   return {
@@ -60,7 +62,7 @@ function message(index: number, role: "user" | "assistant", markdown: string, cr
     index,
     role,
     createdAt,
-    ...(author ? { engine: author.engine, authorName: author.engine.name, ...(author.model ? { model: author.model } : {}) } : {}),
+    ...(author ? { engine: author.engine, authorName: author.engine.name, ...(author.model ? { model: author.model } : {}), ...(author.usage ? { usage: author.usage } : {}) } : {}),
     text: box.textContent?.trim() ?? markdown,
     markdown,
     html: box.innerHTML,
@@ -79,7 +81,7 @@ export function withExchange(archive: StoredArchive, exchange: Exchange, doc: Do
   copy.messages.push(
     message(index, "user", exchange.question, exchange.askedAt, doc),
     message(index + 1, "assistant", exchange.answer.markdown, exchange.answer.answeredAt, doc,
-      { engine: exchange.answer.engine, ...(exchange.answer.model ? { model: exchange.answer.model } : {}) })
+      { engine: exchange.answer.engine, ...(exchange.answer.model ? { model: exchange.answer.model } : {}), ...(exchange.answer.usage ? { usage: exchange.answer.usage } : {}) })
   );
   const at = exchange.answer.answeredAt;
   copy.conversation.updatedAt = at;

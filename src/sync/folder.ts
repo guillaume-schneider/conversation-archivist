@@ -1,4 +1,4 @@
-import { validEngineRef } from "../engines/engine";
+import { validEngineRef, validUsage } from "../engines/engine";
 import { archiveBaseName } from "../views/export/filename";
 import { sha256Hex } from "../shared/utils";
 import { migrateArchive } from "../data/migrate";
@@ -385,7 +385,10 @@ export function checkArchive(archive: StoredArchive): void {
     throw new Error("conversation.json illisible");
   }
   // A moteur's name is shown: one that does not read as one is dropped, the reply kept.
-  for (const message of archive.messages) if (message.engine !== undefined && !validEngineRef(message.engine)) delete message.engine;
+  for (const message of archive.messages) {
+    if (message.engine !== undefined && !validEngineRef(message.engine)) delete message.engine;
+    if (message.usage !== undefined && !validUsage(message.usage)) delete message.usage;
+  }
   migrateArchive(archive);
 }
 

@@ -1,5 +1,6 @@
 import type { RelayChoices } from "../../capture/relay";
-import { isDirectApi, type Engine } from "../../engines/engine";
+import { isDirectApi, type Engine, type TokenUsage } from "../../engines/engine";
+import { engineLedger, type UsageLedger } from "../../data/engine-usage";
 import { engineKey, missingKey } from "../../engines/keys";
 import { connectHost, type HostConnection } from "../../sync/central";
 import type { RelayProgress } from "./relay";
@@ -19,10 +20,28 @@ export interface ChatMessage {
   content: string;
 }
 
-export type ChatOutcome =
+/** `usage`: the tokens, when the API counted them. */
+export type ChatOutcome = (
   | { status: "done"; markdown: string; model?: string }
   | { status: "failed"; reason: string; markdown?: string }
-  | { status: "stopped"; markdown?: string };
+  | { status: "stopped"; markdown?: string }
+) & { usage?: TokenUsage };
+
+/** Asks an API for its count when it can, then notes it (engine-usage.ts) and gives it with the outcome. */
+export async function counted(engine: Engine, ledger: UsageLedger, ask: (count: (usage: TokenUsage) => void) => Promise<ChatOutcome>): Promise<ChatOutcome> {
+  let usage: TokenUsage | undefined;
+  const outcome = await ask(found => { usage = found; });
+  if (!usage) return outcome;
+  await ledger.add(engine, usage).catch(() => {});
+  return { ...outcome, usage };
+}
+
+/** An OpenAI-compatible stream's count, in its last event when asked for. */
+type OpenAiUsage = { prompt_tokens?: unknown; completion_tokens?: unknown };
+export function openAiUsage(usage: OpenAiUsage | null | undefined): TokenUsage | undefined {
+  const input = usage?.prompt_tokens, output = usage?.completion_tokens;
+  return Number.isSafeInteger(input) && Number.isSafeInteger(output) ? { input: input as number, output: output as number } : undefined;
+}
 
 /** The local program's version that relays chats. */
 export const HOST_CHAT = 4;
@@ -33,7 +52,7 @@ const POLL = 300;
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** The text an OpenAI-compatible stream adds, event by event (« data: {...} »); what is left of an unfinished line. */
-export function streamDeltas<T = { model?: unknown; choices?: { delta?: { content?: unknown } }[] }>(buffer: string, onEvent: (event: T) => void): string {
+export function streamDeltas<T = { model?: unknown; choices?: { delta?: { content?: unknown } }[]; usage?: OpenAiUsage | null }>(buffer: string, onEvent: (event: T) => void): string {
   const lines = buffer.split("\n");
   const rest = lines.pop() ?? "";
   for (const line of lines) {
@@ -82,8 +101,17 @@ export class OpenAiSession {
 
   constructor(readonly engine: Engine, private readonly host: () => Promise<HostConnection | undefined> = connectHost,
     private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
-    private readonly key: (id: string) => Promise<string | undefined> = engineKey) {
+    private readonly key: (id: string) => Promise<string | undefined> = engineKey,
+    private readonly ledger: UsageLedger = engineLedger) {
     this.model = engine.model;
+  }
+
+  /**
+   * An API with a key is asked for its count (stream_options), except Mistral's, which refuses
+   * fields it does not know and gives its count anyway; a local model is not asked.
+   */
+  private get countAsked(): boolean {
+    return !!this.engine.usesKey && URL.parse(this.engine.url ?? "")?.host !== "api.mistral.ai";
   }
 
   get sending(): boolean {
@@ -148,7 +176,11 @@ export class OpenAiSession {
     return undefined;
   }
 
-  async reply(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[] = []): Promise<ChatOutcome> {
+  reply(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[] = []): Promise<ChatOutcome> {
+    return counted(this.engine, this.ledger, count => this.exchange(text, progress, history, count));
+  }
+
+  private async exchange(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[], count: (usage: TokenUsage) => void): Promise<ChatOutcome> {
     if (this.busy) return { status: "failed", reason: "un message est déjà en cours" };
     this.busy = true;
     this.stopped = false;
@@ -160,19 +192,21 @@ export class OpenAiSession {
       progress({ phase: "writing", markdown, html: "" });
     };
     try {
+      await this.ledger.check(this.engine);
       progress({ phase: "sending" });
       const messages = [...history, { role: "user", content: text }];
       const body = { ...(this.model ? { model: this.model } : {}), messages };
       const host = await this.via();
       if (host) {
-        const { chat } = await host.request<{ chat: string }>("chatStart", { url: this.engine.url, ...body, ...await this.hostKey() });
+        const { chat } = await host.request<{ chat: string }>("chatStart", { url: this.engine.url, ...body, ...await this.hostKey(), ...(this.countAsked ? { includeUsage: true } : {}) });
         this.abort = () => void host.request("chatStop", { chat }).catch(() => {});
         progress({ phase: "waiting" });
         for (;;) {
           if (this.stopped) return { status: "stopped", ...(markdown ? { markdown } : {}) };
-          const read = await host.request<{ text: string; done: boolean; model?: string; failed?: string }>("chatRead", { chat });
+          const read = await host.request<{ text: string; done: boolean; model?: string; failed?: string; usage?: TokenUsage }>("chatRead", { chat });
           write(read.text.slice(markdown.length));
           model = read.model ?? model;
+          if (read.usage) count(read.usage);
           if (read.failed) return { status: "failed", reason: read.failed, ...(markdown ? { markdown } : {}) };
           if (read.done) break;
           await pause(POLL);
@@ -185,7 +219,7 @@ export class OpenAiSession {
         try {
           response = await this.fetchImpl(this.engine.url + "/chat/completions", {
             method: "POST", signal: controller.signal, headers: { "content-type": "application/json", ...headers },
-            body: JSON.stringify({ ...body, stream: true })
+            body: JSON.stringify({ ...body, stream: true, ...(this.countAsked ? { stream_options: { include_usage: true } } : {}) })
           });
         } catch (error) {
           if (this.stopped) return { status: "stopped" };
@@ -202,6 +236,8 @@ export class OpenAiSession {
             if (done) break;
             buffer = streamDeltas(buffer + decoder.decode(value, { stream: true }), event => {
               if (typeof event.model === "string") model = event.model;
+              const usage = openAiUsage(event.usage);
+              if (usage) count(usage);
               const delta = event.choices?.[0]?.delta?.content;
               if (typeof delta === "string") write(delta);
             });

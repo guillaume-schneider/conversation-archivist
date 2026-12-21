@@ -4,7 +4,8 @@
 .engine-item:first-child { border-top: 0; }
 .engine-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .engine-name { display: inline-flex; align-items: center; gap: 6px; color: var(--text-strong); font-size: 14px; font-weight: 600; }
-.engine-detail { color: var(--text-muted); font-size: 13px; }
+.engine-detail, .engine-usage { color: var(--text-muted); font-size: 13px; }
+.engine-usage { display: block; }
 .engine-actions { display: flex; flex-shrink: 0; gap: 6px; }
 .engine-add { margin-top: 10px; }
 .engine-status:empty { display: none; }

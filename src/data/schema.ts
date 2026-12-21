@@ -1,7 +1,7 @@
 /** The data's format: raise its major when it changes, with a step in data/migrate.ts. */
 export const SCHEMA_VERSION = "2.0.0";
 
-import type { EngineRef } from "../engines/engine";
+import type { EngineRef, TokenUsage } from "../engines/engine";
 
 /** brinfolio: a conversation held here, with moteurs that have no site of their own (docs/moteurs.md, step 4). */
 export type Provider = "chatgpt" | "claude" | "gemini" | "claude-code" | "brinfolio";
@@ -57,6 +57,8 @@ export interface ArchivedMessage {
   model?: string;
   /** In a conversation held here: the moteur that wrote this reply, as it was named then. */
   engine?: EngineRef;
+  /** Its tokens, as the API counted them (an answer of a moteur with a key). */
+  usage?: TokenUsage;
   text: string;
   markdown: string;
   html: string;

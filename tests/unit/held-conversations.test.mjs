@@ -46,7 +46,8 @@ test("a conversation held here: its exchanges, each reply signed by its moteur, 
   assert.equal(reply.markdown, "Par **projet**.\n\n<script>alert(1)</script>", "kept as it came");
   assert.equal(one.updatedAt, "2026-12-21T10:00:05.000Z");
   const two = api.withExchange(one, { question: "Et par date ?", askedAt: "2026-12-21T10:01:00.000Z",
-    answer: { markdown: "Aussi.", engine: sonnet, answeredAt: "2026-12-21T10:01:02.000Z" } });
+    answer: { markdown: "Aussi.", engine: sonnet, usage: { input: 120, output: 4 }, answeredAt: "2026-12-21T10:01:02.000Z" } });
+  assert.deepEqual(two.messages.map(m => m.usage), [undefined, undefined, undefined, { input: 120, output: 4 }], "the tokens the API counted, on its reply");
   assert.deepEqual(two.messages.map(m => m.engine?.name ?? "Vous"), ["Vous", "Qwen local", "Vous", "Sonnet API"], "the moteur chosen for each message");
   assert.deepEqual(api.heldHistory(two).map(m => m.role + ":" + m.content.slice(0, 12)),
     ["user:Comment rang", "assistant:Par **projet", "user:Et par date ", "assistant:Aussi."]);

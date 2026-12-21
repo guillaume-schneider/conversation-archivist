@@ -2,7 +2,7 @@ import { conversationKey } from "../data/conversation-key";
 import { analystInBackups, consultationRecords, mergeConsultations, sites, withoutAnalyst, type ConsultationRecord, type Turn } from "../data/consultations";
 import { getSetting, setSetting } from "../data/store";
 import type { FolderHandle } from "./folder";
-import { validEngineRef } from "../engines/engine";
+import { validEngineRef, validUsage } from "../engines/engine";
 
 export const CONSULTATIONS_FILE = "consultations.json";
 export function serializeConsultations(rows: ConsultationRecord[]) {
@@ -17,7 +17,7 @@ export function validTurn(turn: Turn, analysis = false): boolean {
     Array.isArray(turn.answers) && turn.answers.length > 0 && turn.answers.every(a => {
       if (!a || typeof a.markdown !== "string" ||
           ![a.requestedModel,a.answeredModel,a.reason,a.siteUrl].every(x => x === undefined || typeof x === "string") ||
-          (a.engine !== undefined && !validEngineRef(a.engine))) return false;
+          (a.engine !== undefined && !validEngineRef(a.engine)) || (a.usage !== undefined && (a.engine?.kind === "relay" || !a.engine || !validUsage(a.usage)))) return false;
       // An engine with no site (a local model) answers here: kept in a conversation held in
       // Brinfolio (docs/moteurs.md, step 4), or, for answers given before, in the consultation only.
       if (a.engine && a.engine.kind !== "relay") {
