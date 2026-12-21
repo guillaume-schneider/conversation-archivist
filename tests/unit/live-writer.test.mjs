@@ -39,7 +39,7 @@ test("a reply is woven at a steady pace that catches up with what came, its new 
   run(1, 100);
   const first = section.textContent.length;
   assert.ok(first > 0 && first < text.length, "a part of it at the first frame");
-  assert.ok(section.classList.contains("live-weaving"), "the thread woven down its margin");
+  assert.ok(section.classList.contains("live-weaving"), "marked as being written");
   const inked = section.querySelector("p > .live-ink");
   assert.ok(inked && /^-?\d+ms$/.test(inked.style.animationDelay), "the words just written in ink, drying from when they came");
   run(10, 100);

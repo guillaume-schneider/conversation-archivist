@@ -198,6 +198,47 @@ test("a brin's copy is formatted again from its Markdown, without letting markup
   assert.equal(html("<img src=x onerror=alert(1)> **gras non fermé"), "<p>&lt;img src=x onerror=alert(1)&gt; **gras non fermé</p>");
 });
 
+test("a whole answer keeps its headings, its rules and its nested lists", () => {
+  const { renderMarkdown, WHOLE } = modules["shared/markdown-render"];
+  const doc = new JSDOM("").window.document;
+  const html = (markdown, options) => {
+    const box = doc.createElement("div");
+    box.append(renderMarkdown(markdown, doc, options));
+    return box.innerHTML;
+  };
+  const answer = [
+    "Voici un plan :",
+    "",
+    "---",
+    "",
+    "### 1. Définir votre vision",
+    "- **Objectif** : clarifier",
+    "  - pour l’équipe",
+    "  - pour les clients",
+    "- **Mesure**",
+    "",
+    "***",
+    "",
+    "1. premier",
+    "",
+    "2. second",
+    "   suite du second",
+    "",
+    "   - détail",
+    "3) autre genre ? non, même liste"
+  ].join("\n");
+  assert.equal(html(answer, WHOLE),
+    "<p>Voici un plan :</p><hr><h3>1. Définir votre vision</h3>" +
+    "<ul><li><strong>Objectif</strong> : clarifier<ul><li>pour l’équipe</li><li>pour les clients</li></ul></li><li><strong>Mesure</strong></li></ul>" +
+    "<hr>" +
+    "<ol><li>premier</li><li><p>second<br>suite du second</p><ul><li>détail</li></ul></li><li>autre genre ? non, même liste</li></ol>");
+  assert.equal(html("## Titre ##", WHOLE), "<h2>Titre</h2>");
+  assert.equal(html("## Titre"), "<h4>Titre</h4>", "a brin's copy keeps its headings smaller");
+  assert.equal(html("texte\n---\nsuite"), "<p>texte</p><hr><p>suite</p>");
+  assert.equal(html("3. trois\n4. quatre"), '<ol start="3"><li>trois</li><li>quatre</li></ol>');
+  assert.equal(html("* * *\n- a\n\tb"), "<hr><ul><li>a<br>b</li></ul>");
+});
+
 test("the exports list the brins after the messages, in the thread's order", () => {
   const { exportMarkdown } = modules["views/export/markdown-exporter"];
   const { exportHtml } = modules["views/export/html-exporter"];

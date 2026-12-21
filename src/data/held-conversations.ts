@@ -1,6 +1,6 @@
 import { SCHEMA_VERSION, type ArchivedMessage, type StoredArchive } from "./schema";
 import type { EngineRef, TokenUsage } from "../engines/engine";
-import { renderMarkdown } from "../shared/markdown-render";
+import { renderMarkdown, WHOLE } from "../shared/markdown-render";
 
 /**
  * Conversations held in Brinfolio (docs/moteurs.md, step 4): with moteurs that have no site of
@@ -56,7 +56,7 @@ export function newHeldConversation(title: string, now: string, continues?: { ke
 function message(index: number, role: "user" | "assistant", markdown: string, createdAt: string, doc: Document,
   author?: { engine: EngineRef; model?: string; usage?: TokenUsage }): ArchivedMessage {
   const box = doc.createElement("div");
-  box.append(renderMarkdown(markdown, doc));
+  box.append(renderMarkdown(markdown, doc, WHOLE));
   return {
     id: crypto.randomUUID(),
     index,

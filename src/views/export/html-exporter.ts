@@ -13,6 +13,8 @@ import { brinsHtml } from "./brins-export";
 import { providerNames } from "./ai-exporter";
 import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
 import { activateReader, activateContent } from "./reader";
+import { renderMarkdown, WHOLE } from "../../shared/markdown-render";
+import { HELD } from "../../data/held-conversations";
 
 export function exportHtml(archive: ConversationArchive): string {
   const provider = providerNames[archive.provider];
@@ -43,7 +45,8 @@ export function exportHtml(archive: ConversationArchive): string {
     // Held in Brinfolio, each reply is signed by the moteur that wrote it.
     const role = message.role === "assistant" && message.engine ? message.engine.name : roles[message.role] || "Message";
     const body = archive.provider === "gemini" && message.role === "user"
-      ? geminiQuestion(renderMessage(message, archive.icons).html, message.rawHtml) : messageHtml(message, archive.icons);
+      ? geminiQuestion(renderMessage(message, archive.icons).html, message.rawHtml)
+      : archive.provider === HELD ? heldHtml(message) : messageHtml(message, archive.icons);
     const typed = message.role === "user" ? typedQuestionHtml(message.markdown || message.text, body) : undefined;
     return `<article id="${escapeHtml(message.id)}" class="message ${escapeHtml(message.role)}">
       <header><strong>${escapeHtml(role)}</strong><span>№ ${index + 1}</span></header>
@@ -84,6 +87,18 @@ ${readerSummary}
  * kept is rebuilt from the page's markup the archive also holds.
  */
 /** `icons`: its archive's (ConversationArchive.icons). */
+/**
+ * A message held in Brinfolio is drawn again from its Markdown, so earlier conversations
+ * follow the rendering as it improves (headings, rules, nested lists). Built element by
+ * element (shared/markdown-render.ts), never from the text as markup.
+ */
+function heldHtml(message: ArchivedMessage): string {
+  if (typeof document === "undefined" || !message.markdown) return message.html;
+  const box = document.createElement("div");
+  box.append(renderMarkdown(message.markdown, document, WHOLE));
+  return box.innerHTML;
+}
+
 export function messageHtml(message: ArchivedMessage, icons?: Record<string, string>): string {
   if (message.markup === MARKUP_FORMAT) return renderMessage(message, icons).html;
   const raw = message.rawHtml;

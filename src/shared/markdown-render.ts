@@ -6,7 +6,35 @@
  * loaded; links open outside, and only http(s) ones are links.
  */
 
-export function renderMarkdown(markdown: string, doc: Document = document): DocumentFragment {
+export interface RenderOptions {
+  /** Shifted two levels down (the default), for a copy shown inside a card; as written, for a whole answer. */
+  headings?: "shifted" | "as-written";
+}
+
+/** For a whole answer read in the reader: its headings at the level it gave them. */
+export const WHOLE: RenderOptions = { headings: "as-written" };
+
+const ITEM = /^(\s*)([-*+]|\d+[.)])(\s+|$)(.*)$/;
+const RULE = /^\s{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
+function indentOf(space: string): number {
+  let width = 0;
+  for (const char of space) width += char === "\t" ? 4 - (width % 4) : 1;
+  return width;
+}
+
+/** The line without up to `width` columns of its leading space. */
+function dedent(line: string, width: number): string {
+  let column = 0;
+  let index = 0;
+  while (index < line.length && column < width && (line[index] === " " || line[index] === "\t")) {
+    column += line[index] === "\t" ? 4 - (column % 4) : 1;
+    index++;
+  }
+  return line.slice(index);
+}
+
+export function renderMarkdown(markdown: string, doc: Document = document, options: RenderOptions = {}): DocumentFragment {
   const out = doc.createDocumentFragment();
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   let index = 0;
@@ -33,17 +61,23 @@ export function renderMarkdown(markdown: string, doc: Document = document): Docu
       out.append(element("pre", code));
       continue;
     }
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+    const heading = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/.exec(line);
     if (heading) {
-      const level = Math.min(heading[1]!.length + 2, 6) as 3 | 4 | 5 | 6;
+      const written = heading[1]!.length;
+      const level = (options.headings === "as-written" ? written : Math.min(written + 2, 6)) as 1 | 2 | 3 | 4 | 5 | 6;
       out.append(element(`h${level}`, inline(heading[2]!, doc)));
+      index++;
+      continue;
+    }
+    if (RULE.test(line)) {
+      out.append(element("hr"));
       index++;
       continue;
     }
     if (/^\s*>/.test(line)) {
       const quoted: string[] = [];
       for (; index < lines.length && /^\s*>/.test(lines[index]!); index++) quoted.push(lines[index]!.replace(/^\s*>\s?/, ""));
-      out.append(element("blockquote", renderMarkdown(quoted.join("\n"), doc)));
+      out.append(element("blockquote", renderMarkdown(quoted.join("\n"), doc, options)));
       continue;
     }
     if (/^\s*\|.*\|\s*$/.test(line)) {
@@ -52,19 +86,8 @@ export function renderMarkdown(markdown: string, doc: Document = document): Docu
       out.append(table(rows, doc));
       continue;
     }
-    const item = /^\s*([-*+]|\d+[.)])\s+/;
-    if (item.test(line)) {
-      const ordered = /^\s*\d/.test(line);
-      const list = doc.createElement(ordered ? "ol" : "ul");
-      const start = /^\s*(\d+)/.exec(line);
-      if (ordered && start && start[1] !== "1") list.setAttribute("start", start[1]!);
-      for (; index < lines.length && lines[index]!.trim(); index++) {
-        const current = lines[index]!;
-        if (item.test(current) && /^\s*\d/.test(current) === ordered) list.append(element("li", inline(current.replace(item, ""), doc)));
-        else if (list.lastElementChild) list.lastElementChild.append(element("br"), inline(current.trim(), doc));
-        else break;
-      }
-      out.append(list);
+    if (ITEM.test(line)) {
+      index = list(lines, index, out, doc, options);
       continue;
     }
     // A paragraph runs to the next blank line or block; its line breaks stay.
@@ -80,7 +103,61 @@ export function renderMarkdown(markdown: string, doc: Document = document): Docu
 }
 
 function startsBlock(line: string): boolean {
-  return /^\s*(```|~~~|#{1,6}\s|>|\|.*\|\s*$|[-*+]\s|\d+[.)]\s)/.test(line);
+  return RULE.test(line) || /^\s*(```|~~~|#{1,6}\s|>|\|.*\|\s*$|[-*+]\s|\d+[.)]\s)/.test(line);
+}
+
+/**
+ * A list from lines[start], to its last item: items at one indentation and of one kind,
+ * each with the lines indented under it (paragraphs, nested lists, code), blank lines
+ * between them allowed. Returns the index of the first line after the list.
+ */
+function list(lines: string[], start: number, out: DocumentFragment, doc: Document, options: RenderOptions): number {
+  const head = ITEM.exec(lines[start]!)!;
+  const indent = indentOf(head[1]!);
+  const ordered = /\d/.test(head[2]!);
+  const node = doc.createElement(ordered ? "ol" : "ul");
+  const number = /^\d+/.exec(head[2]!);
+  if (ordered && number && Number(number[0]) !== 1) node.setAttribute("start", String(Number(number[0])));
+  const sibling = (line: string) => {
+    const match = ITEM.exec(line);
+    return !!match && !RULE.test(line) && Math.abs(indentOf(match[1]!) - indent) < 2 && /\d/.test(match[2]!) === ordered;
+  };
+  let index = start;
+  while (index < lines.length && sibling(lines[index]!)) {
+    const match = ITEM.exec(lines[index]!)!;
+    const content = indentOf(match[1]!) + match[2]!.length + (match[3] ? Math.max(1, Math.min(indentOf(match[3]), 4)) : 1);
+    const body = [match[4]!];
+    let loose = false;
+    for (index++; index < lines.length; index++) {
+      const line = lines[index]!;
+      if (!line.trim()) {
+        let next = index;
+        while (next < lines.length && !lines[next]!.trim()) next++;
+        if (next >= lines.length || indentOf(/^\s*/.exec(lines[next]!)![0]) <= indent + 1) break;
+        for (; index < next; index++) body.push("");
+        index--;
+        loose = true;
+        continue;
+      }
+      const deeper = indentOf(/^\s*/.exec(line)![0]) > indent + 1;
+      if (deeper) body.push(dedent(line, content));
+      else if (!sibling(line) && !startsBlock(line) && body[body.length - 1]!.trim()) body.push(line.trim());
+      else break;
+    }
+    const item = doc.createElement("li");
+    const rendered = renderMarkdown(body.join("\n"), doc, options);
+    const first = rendered.firstChild;
+    // A tight item's first paragraph is its text, without a paragraph's margins.
+    if (!loose && first?.nodeName === "P") (first as Element).replaceWith(...first.childNodes);
+    item.append(rendered);
+    node.append(item);
+    // Blank lines between two items of this list: it goes on.
+    let next = index;
+    while (next < lines.length && !lines[next]!.trim()) next++;
+    if (next < lines.length && sibling(lines[next]!)) index = next;
+  }
+  out.append(node);
+  return index;
 }
 
 function cells(row: string): string[] {

@@ -70,6 +70,19 @@ test("a conversation held here: its exchanges, each reply signed by its moteur, 
   assert.match(api.exportForAi(two), /plateforme: Brinfolio/);
 });
 
+test("a reply held here is drawn from its Markdown, headings at the level the moteur gave them", () => {
+  const empty = api.newHeldConversation("Un plan ?", "2026-12-21T10:00:00.000Z");
+  const held = api.withExchange(empty, { question: "Un plan ?", askedAt: "2026-12-21T10:00:00.000Z",
+    answer: { markdown: "### 1. Vision\n\n---\n\n- **But**\n  - précis\n\n<b>non</b>", engine: qwen, answeredAt: "2026-12-21T10:00:05.000Z" } });
+  assert.match(held.messages[1].html, /<h3>1\. Vision<\/h3><hr><ul><li><strong>But<\/strong><ul><li>précis<\/li><\/ul><\/li><\/ul>/);
+  // Kept before this rendering (a smaller heading, the rule as text): drawn again when read.
+  const older = structuredClone(held);
+  older.messages[1].html = "<h5>1. Vision</h5><p>---</p>";
+  const page = api.exportHtml(older);
+  assert.match(page, /<h3>1\. Vision<\/h3><hr>/);
+  assert.doesNotMatch(page, /<h5>|<b>non/);
+});
+
 test("a conversation held here is never brought up to date from a site", async () => {
   const session = new api.RefreshSession();
   const summary = { key: "brinfolio:x", provider: "brinfolio", url: "", title: "x" };

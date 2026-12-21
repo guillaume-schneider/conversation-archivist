@@ -1,13 +1,13 @@
-import { renderMarkdown } from "../../shared/markdown-render";
+import { renderMarkdown, WHOLE } from "../../shared/markdown-render";
 
 /**
  * A reply as the site writes it, in the archives page: the site's text comes by bursts (each look
  * at its page), shown here at a steady pace that catches up with what has come; and the page
  * follows that end as it grows, unless the person scrolls up to read, until they come back down.
  *
- * Brinfolio's way of showing it (live-motion.css): a thread is woven down the reply's margin as it is
- * written (.live-weaving), the words just written come in the accent's ink that dries into the
- * text's colour (.live-ink), and the thread ties a knot once the site is done (.live-knotted).
+ * Brinfolio's way of showing it (live-motion.css): the words just written come in the accent's ink
+ * that dries into the text's colour (.live-ink), nothing drawn in the margin. The article is
+ * .live-weaving while it is written and .live-knotted once the site is done.
  */
 /** How long a word's ink takes to dry, in ms (live-motion.css, live-ink). */
 export const INK_MS = 900;
@@ -61,7 +61,7 @@ export function liveWriter(section: HTMLElement, options: LiveWriterOptions = {}
     const count = Math.floor(shown);
     if (count === drawn) return;
     drawn = count;
-    section.replaceChildren(renderMarkdown(target.slice(0, count), doc));
+    section.replaceChildren(renderMarkdown(target.slice(0, count), doc, WHOLE));
     const now = section.textContent?.length ?? 0;
     if (now > length) inked.push({ from: length, to: now, at: time });
     length = now;

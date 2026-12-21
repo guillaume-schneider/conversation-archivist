@@ -3,7 +3,7 @@ import { bindAnswerBrins } from "./brin-reader";
 import { readArchive } from "../../data/store";
 import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
 import { sanitizeHtml } from "../../render/html-sanitizer";
-import { renderMarkdown } from "../../shared/markdown-render";
+import { renderMarkdown, WHOLE } from "../../shared/markdown-render";
 import { messageHtml } from "../export/html-exporter";
 import { activateContent } from "../export/reader";
 import { liveResponse, markArchived } from "./live-writer";
@@ -56,7 +56,7 @@ export function streamAnswer(body: HTMLElement, answer: Answer, measure?: () => 
     const top = body.scrollTop;
     const pinned = !!writer && body.scrollHeight - body.clientHeight - top <= 8;
     if (html) body.innerHTML = html;
-    else if (writer || !body.hasChildNodes()) body.replaceChildren(renderMarkdown(answer.markdown));
+    else if (writer || !body.hasChildNodes()) body.replaceChildren(renderMarkdown(answer.markdown, document, WHOLE));
     if (match) {
       bindAnswerBrins(article, match.archive, match.id);
       const link = article.querySelector<HTMLAnchorElement>(".compare-actions > a");
@@ -99,7 +99,7 @@ export function streamAnswer(body: HTMLElement, answer: Answer, measure?: () => 
           });
         }
         if (writer) writer.write(finalHtml, previous);
-        else if (changed) body.replaceChildren(renderMarkdown(previous));
+        else if (changed) body.replaceChildren(renderMarkdown(previous, document, WHOLE));
       }
       if (step.phase === "saving") writer?.finish();
       return;
@@ -111,7 +111,7 @@ export function streamAnswer(body: HTMLElement, answer: Answer, measure?: () => 
     }
     if (!writer && !previous && !finalHtml) return;
     if (writer) writer.finish();
-    else if (changed || !body.hasChildNodes()) body.replaceChildren(renderMarkdown(previous));
+    else if (changed || !body.hasChildNodes()) body.replaceChildren(renderMarkdown(previous, document, WHOLE));
     void restore();
   };
 }
