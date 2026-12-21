@@ -19,6 +19,11 @@ before(async () => {
     build: { write: false, minify: false, rollupOptions: { input: "src/shared/clock.ts", preserveEntrySignatures: "strict", output: { format: "iife", name: "clock" } } }
   });
   bundles["shared/clock"] = clock.output.find(entry => entry.type === "chunk").code;
+  const engines = await build({
+    configFile: false, logLevel: "silent",
+    build: { write: false, minify: false, rollupOptions: { input: "src/data/engines.ts", preserveEntrySignatures: "strict", output: { format: "iife", name: "engines" } } }
+  });
+  bundles["data/engines"] = engines.output.find(entry => entry.type === "chunk").code;
 });
 
 /**
@@ -787,6 +792,44 @@ test("a fresh Gemini answer can arrive before the query is readable, with a hidd
   doc.getElementById("back").click();
   await until(() => /Réponse de Gemini archivée/.test(doc.getElementById("status").textContent), "reply detected");
   assert.equal(sends, 1);
+});
+
+test("a new conversation with the person's engine: its model, then its power, set on the site before the first message", async t => {
+  const setup = setUp(t, { site: "claude", turns: [], reply: "Bien sûr.", address: "?tag=x" });
+  // The engine, made in « Paramètres → Moteurs » of another page of the same browser.
+  const other = new JSDOM("", { runScripts: "outside-only" }).window;
+  t.after(() => other.close());
+  const page = setup.open();
+  Object.assign(other, { indexedDB: page.indexedDB, IDBKeyRange, structuredClone });
+  other.navigator.locks = { request: (_, options, callback) => callback({}) };
+  const store = other.eval(bundles["data/engines"] + ";engines");
+  const engine = await store.saveEngine({ name: "Opus · High", kind: "relay", site: "claude", model: "Opus", power: "High" });
+  const doc = page.document;
+  await until(() => !doc.getElementById("list-view").hidden, "list shown");
+  const send = page.chrome.tabs.sendMessage;
+  const asked = [];
+  let model = "Sonnet", power = "Low";
+  page.chrome.tabs.sendMessage = async (id, message) => {
+    if (message.type === "ARCHIVIST_RELAY_MODEL") { asked.push("model " + message.label); model = message.label; return { current: model }; }
+    if (message.type === "ARCHIVIST_RELAY_POWER") { asked.push("power " + message.label + " " + message.index); power = message.label; return { current: power }; }
+    if (message.type === "ARCHIVIST_RELAY_MODELS") return { current: model, models: [{ label: "Sonnet", selected: model === "Sonnet" }, { label: "Opus", selected: model === "Opus" }],
+      power: { current: power, levels: [{ label: "Low", selected: power === "Low" }, { label: "High", selected: power === "High" }] } };
+    if (message.type === "ARCHIVIST_RELAY_SEND") asked.push("send");
+    return send(id, message);
+  };
+  doc.getElementById("new-conversation").click();
+  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector(`main.composing [data-engine="${engine.id}"]`), "the engine offered");
+  const root = doc.getElementById("reader-content").shadowRoot;
+  root.querySelector(`[data-engine="${engine.id}"]`).click();
+  await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Opus · High ?", "engine chosen");
+  assert.equal(page.location.search, "?new=" + encodeURIComponent(engine.id) + "&tag=x");
+  assert.match(root.querySelector(".heading p").textContent, /claude\.ai avec Opus · High/);
+  byId(doc, "relay-text").value = "Bonjour";
+  press(page, byId(doc, "relay-text"));
+  await until(() => asked.includes("send"), "sent");
+  assert.deepEqual(asked, ["model Opus", "power High 1", "send"]);
+  await until(() => /Conversation archivée/.test(byId(doc, "relay-status")?.textContent ?? ""), "archived");
+  assert.equal(page.localStorage.getItem("archivist.relay.site"), engine.id, "chosen again next time");
 });
 
 test("the first question's page switches site without losing what was typed or where it goes", async t => {

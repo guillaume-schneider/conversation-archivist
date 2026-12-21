@@ -7,7 +7,7 @@ Les docs produit prévoient déjà « trois modes d'exécution » : le [moteur l
 | Étape | Contenu | État |
 |---|---|---|
 | 1 | Le moteur, et le relais comme premier moteur | Fait |
-| 2 | Choisir un moteur partout où l'on choisit un site | En cours |
+| 2 | Choisir un moteur partout où l'on choisit un site | Fait |
 | 3 | Moteur local, par le programme local | À faire |
 | 4 | Conversations tenues dans Brinfolio, avec n'importe quel moteur | À faire |
 | 5 | Moteurs à clé d'API | À faire |
@@ -68,14 +68,20 @@ interface Engine {
 
 ## Étape 2 — Choisir un moteur partout où l'on choisit un site
 
-Chaque usage déclare ce qu'il demande (tableau ci-dessus). Les listes de destinataires ne montrent que les moteurs compatibles et grisent les autres, avec la raison (« ne garantit pas une réponse JSON », « envoie hors de la machine »).
+Partout où l'on choisissait un site, on choisit un moteur. Les sites restent là, chacun sous la forme de son propre moteur. Seuls les relais existent à cette étape, donc tous les moteurs conviennent à tous les usages. Le filtrage par capacités arrive à l'étape 3 avec le premier moteur qui n'est pas un relais.
 
 - **Stockage et synchronisation** (fait, [engines.ts](../src/data/engines.ts)). Les moteurs créés par la personne sont gardés comme les folios et les fils : une liste dans les réglages, partagée par `moteurs.json` avec la base centrale et le dossier de sauvegarde. La version la plus récente l'emporte, une suppression à date égale. Le moteur implicite d'un site n'est stocké que si la personne le modifie, sous l'identifiant du site. Le supprimer lui rend le nom du site.
 - **Paramètres → Moteurs** (fait, [engine-settings.ts](../src/views/library/engine-settings.ts)) liste les moteurs, avec leur genre, leur site, leur modèle et leur puissance. « Nouveau moteur » crée un relais avec un nom, un site, et si on le veut un modèle et une puissance. « Lire les modèles du site » remplit les suggestions à partir du menu du site. « Modifier » change un moteur, « Supprimer » retire un moteur créé, « Rétablir » rend son nom au moteur d'un site. Seuls les relais se créent à cette étape.
 - **Consultations et Analyste** (fait). Les destinataires d'une consultation sont des moteurs : une case par moteur, avec son nom et l'icône de son site. Le menu de l'Analyste liste les moteurs. Chaque moteur garde sa propre conversation, y compris deux moteurs du même site. `previous` cherche la réponse précédente par moteur, et les anciennes réponses comptent pour le relais de leur site. Le modèle d'un moteur sert quand aucun autre n'est demandé pour la question. Sa puissance est réglée sur le site après le modèle, puis vérifiée : si le site ne la propose pas ou ne la confirme pas, la question ne part pas. Un dialogue de l'Analyste dont le moteur a été supprimé l'affiche « (supprimé) » et ne peut plus continuer.
-- **Un moteur par défaut par usage** : Analyste, consultations, Tirer les fils, nouvelle conversation. Le choix fait dans une fenêtre reste proposé la fois suivante, comme aujourd'hui.
+- **Tirer les fils** (fait). Le menu « Moteur » liste les relais qui peuvent ouvrir une conversation d'ici. Le dernier choisi est retenu (une valeur gardée avant les moteurs, un site, se lit comme le relais de ce site). Le modèle et la puissance du moteur sont réglés sur le site avant l'envoi.
+- **Nouvelle conversation et Reprendre ailleurs** (fait). Un bouton par moteur au lieu d'un par site. L'adresse garde le site pour le moteur d'un site (`?new=claude`), et prend l'identifiant pour un moteur créé (`?new=own:…`). Le dernier choisi est retenu. Le modèle et la puissance du moteur sont réglés avant le premier message, et vérifiés comme dans une consultation. Un choix fait à la main dans le menu des modèles l'emporte. « Répondre » reste le relais du site de la conversation : continuer avec un autre moteur, c'est l'étape 4.
+- **Le réglage du modèle et de la puissance** est commun à tous ces usages : `prepareEngine` ([engines.ts](../src/views/library/engines.ts)).
+- **Un moteur par défaut par usage.** Chaque fenêtre retient déjà son dernier choix. Un réglage par usage dans Paramètres n'est pas fait : il ne sera utile qu'avec les usages automatiques (étape 6).
+
+**Reporté à l'étape 3**, faute de moteur concerné avant :
+- **Le filtrage par capacités.** Les listes de destinataires ne montrent que les moteurs compatibles avec l'usage et grisent les autres, avec la raison (« ne garantit pas une réponse JSON », « envoie hors de la machine »).
 - **Le volume.** La ligne « ≈ N tokens » compare la taille à `contextTokens` du moteur, au lieu du seuil unique de 60 000. Pour un moteur payant, elle ajoute une estimation du coût.
-- **Le modèle demandé est vérifié.** Le relais garde « non confirmé ». Une API dit quel modèle a répondu, et c'est ce nom qui est noté.
+- **Le modèle qui a répondu.** Le relais garde « non confirmé ». Une API dit quel modèle a répondu, et c'est ce nom qui est noté.
 
 ## Étape 3 — Moteur local, par le programme local
 

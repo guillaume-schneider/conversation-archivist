@@ -2,7 +2,7 @@ import { readArchive } from "../../data/store";
 import { messageRevision, save, type Answer, type Consultation, type Turn } from "../../data/consultations";
 export * from "../../data/consultations";
 import { answerEngine, engineRef, type Engine } from "../../engines/engine";
-import { openEngine, type EngineSession } from "./engines";
+import { openEngine, prepareEngine, type EngineSession } from "./engines";
 import type { RelayProgress } from "./relay";
 
 /** The last answer this engine gave in the consultation: its conversation is where the next question goes. */
@@ -20,14 +20,6 @@ export async function availableModels(row: Consultation, engine: Engine) {
   } finally {
     await session.close();
   }
-}
-
-/** Sets the power the engine names, on the site's own menu, and checks that the site took it. */
-async function applyPower(session: EngineSession, power: string) {
-  const menu = await session.models();
-  const index = menu.power?.levels.findIndex(level => level.label === power) ?? -1;
-  if (index < 0) throw new Error("Puissance « " + power + " » introuvable sur le site. Question non envoyée.");
-  if (await session.choosePower(power, index) !== power) throw new Error("Puissance non confirmée. Question non envoyée.");
 }
 
 export class ConsultationRun {
@@ -102,13 +94,7 @@ export class ConsultationRun {
         const engine = engines.get(answer)!;
         session = this.open(engine, answer.source);
         this.sessions.add(session);
-        if (answer.requestedModel) {
-          await session.chooseModel(answer.requestedModel);
-          const menu = await session.models();
-          const selected = menu.models.find(item => item.selected)?.label ?? menu.current;
-          if (selected !== answer.requestedModel) throw new Error("Modèle non confirmé. Question non envoyée.");
-        }
-        if (engine.power) await applyPower(session, engine.power);
+        await prepareEngine(session, answer.requestedModel, engine.power);
         if (this.stopped) {
           answer.state = "stopped";
           return;

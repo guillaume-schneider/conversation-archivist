@@ -1,15 +1,17 @@
 import { contextStatuses, listFils } from "../../data/fils";
 import { moveArchive } from "../../data/folders";
-import type { Provider, StoredArchive } from "../../data/schema";
-import { providerNames } from "../export/ai-exporter";
+import type { StoredArchive } from "../../data/schema";
+import { listEngines } from "../../data/engines";
+import type { Engine } from "../../engines/engine";
+import { openEngine, prepareEngine } from "./engines";
 import { inFolder } from "./fil-view";
 import { makeProposals, parseProposals, proposalRequest } from "./fil-proposals";
-import { newConversationUrls, relayProviders, RelaySession, type RelayProgress } from "./relay";
+import { relayProviders, type RelayProgress } from "./relay";
 
 /**
  * The window of « Tirer les fils »: the text to send, shown and changeable before it leaves;
- * the site, the last one chosen for this; then the reply followed as it comes, and the fils it
- * proposes made (« Proposé », in « À revoir »). The exchange is a new conversation on that site,
+ * the engine, the last one chosen for this; then the reply followed as it comes, and the fils it
+ * proposes made (« Proposé », in « À revoir »). The exchange is a new conversation with that engine,
  * archived like any other and filed in the conversation's folder.
  */
 
@@ -23,8 +25,8 @@ export interface SendOutcome {
   stopped?: true;
 }
 
-/** Sends `text` as the first message of a new conversation on `provider`, and gives its reply. */
-export type Send = (provider: Provider, text: string, progress: (phase: SendPhase) => void, signal: AbortSignal) => Promise<SendOutcome>;
+/** Sends `text` as the first message of a new conversation with `engine`, and gives its reply. */
+export type Send = (engine: Engine, text: string, progress: (phase: SendPhase) => void, signal: AbortSignal) => Promise<SendOutcome>;
 
 export interface ProposalHooks {
   archive: StoredArchive;
@@ -37,10 +39,13 @@ export interface ProposalHooks {
 
 const SITE = "brinfolio.proposals.site";
 
-export const relaySend: Send = async (provider, text, progress, signal) => {
-  const session = RelaySession.fresh(provider);
+export const relaySend: Send = async (engine, text, progress, signal) => {
+  const session = openEngine(engine);
   signal.addEventListener("abort", () => session.stop());
   try {
+    progress("opening");
+    await prepareEngine(session, engine.model, engine.power);
+    if (signal.aborted) return { stopped: true };
     const outcome = await session.reply(text, step => progress(step.phase));
     if (outcome.status === "done") {
       return { markdown: outcome.markdown, ...(outcome.update.status === "updated" ? { key: outcome.update.update.summary.key } : {}) };
@@ -56,23 +61,26 @@ export async function openFilProposals(hooks: ProposalHooks): Promise<void> {
   const { archive } = hooks;
   const folder = archive.folderId ?? "none";
   const given = (await listFils()).filter(fil => inFolder(fil, folder) && contextStatuses.includes(fil.status));
-  const sites = [...relayProviders];
-  if (!sites.length) throw new Error("Aucun site ne permet encore d’ouvrir une conversation d’ici.");
-  const last = localStorage.getItem(SITE) as Provider | null;
-  const chosen = last && relayProviders.has(last) ? last : relayProviders.has(archive.provider) ? archive.provider : sites[0]!;
+  // The engines that can open a conversation from here; the one chosen last (before engines: a site, read as its relay).
+  const engines = (await listEngines()).filter(engine => engine.kind === "relay" && engine.site && relayProviders.has(engine.site));
+  if (!engines.length) throw new Error("Aucun site ne permet encore d’ouvrir une conversation d’ici.");
+  const stored = localStorage.getItem(SITE) ?? "";
+  const last = stored.includes(":") ? stored : stored && "relay:" + stored;
+  const has = (id: string) => engines.some(engine => engine.id === id);
+  const chosen = has(last) ? last : has("relay:" + archive.provider) ? "relay:" + archive.provider : engines[0]!.id;
 
   const dialog = make("dialog", "gather fil-proposals");
   dialog.setAttribute("aria-label", "Tirer les fils de cette conversation");
   const heading = make("h2", "", "Tirer les fils de « " + archive.conversation.title + " »");
   const intro = make("p", "gather-intro",
-    "Ce texte part dans une nouvelle conversation, ouverte en arrière-plan sur le site choisi et archivée"
+    "Ce texte part dans une nouvelle conversation, ouverte en arrière-plan avec le moteur choisi et archivée"
     + (archive.folderId ? " dans le même dossier" : "") + ". La réponse devient des fils « Proposé », avec les passages qu’elle cite retenus comme brins : à vous de les valider, dans « À revoir »."
     + (given.length ? ` Les ${given.length} fils validés ou à vérifier du dossier y sont, pour signaler ce qui les contredit ou les précise.` : ""));
   const settings = make("div", "gather-settings");
-  const siteLabel = make("label", "gather-name", "Site");
+  const siteLabel = make("label", "gather-name", "Moteur");
   const site = make("select");
-  site.setAttribute("aria-label", "Site de l’IA");
-  for (const provider of sites) site.append(new Option(providerNames[provider], provider));
+  site.setAttribute("aria-label", "Moteur de l’IA");
+  for (const engine of engines) site.append(new Option(engine.name, engine.id));
   site.value = chosen;
   siteLabel.append(site);
   settings.append(siteLabel);
@@ -114,10 +122,10 @@ export async function openFilProposals(hooks: ProposalHooks): Promise<void> {
   review.addEventListener("click", () => { dialog.close(); hooks.showReview(); });
 
   send.addEventListener("click", () => void (async () => {
-    const provider = site.value as Provider;
-    if (!newConversationUrls[provider] || !text.value.trim() || running) return;
-    localStorage.setItem(SITE, provider);
-    const name = providerNames[provider];
+    const engine = engines.find(each => each.id === site.value);
+    if (!engine || !text.value.trim() || running) return;
+    localStorage.setItem(SITE, engine.id);
+    const name = engine.name;
     const phases: Record<SendPhase, string> = {
       opening: "Ouverture de " + name + "…", sending: "Envoi…", waiting: name + " lit la conversation…",
       writing: name + " écrit…", saving: "Enregistrement de l’échange…"
@@ -129,7 +137,7 @@ export async function openFilProposals(hooks: ProposalHooks): Promise<void> {
     say(phases.opening);
     let outcome: SendOutcome;
     try {
-      outcome = await (hooks.send ?? relaySend)(provider, text.value, phase => say(phases[phase]), running.signal);
+      outcome = await (hooks.send ?? relaySend)(engine, text.value, phase => say(phases[phase]), running.signal);
     } catch (error) {
       outcome = { failed: error instanceof Error ? error.message : String(error) };
     }

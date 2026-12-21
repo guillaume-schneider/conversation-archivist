@@ -563,8 +563,8 @@ test("« Tirer les fils »: the text shown before it leaves, the site remembered
     archive: await readArchive("claude:ask"),
     showReview: () => reviewed++,
     refresh: () => refreshed++,
-    send: async (provider, text, progress) => {
-      sent = { provider, text };
+    send: async (engine, text, progress) => {
+      sent = { engine, text };
       progress("waiting");
       assert.equal(doc.querySelector(".fil-proposals-state").textContent, "Gemini lit la conversation…");
       return { key: "claude:ask", markdown: "```fils\n<fil><énoncé>On garde A</énoncé><citation message=\"2\">100 Go par mois</citation><relation type=\"contredit\" fil=\"1\"/></fil>\n```" };
@@ -576,15 +576,15 @@ test("« Tirer les fils »: the text shown before it leaves, the site remembered
   const text = dialog.querySelector(".fil-proposals-text");
   assert.match(text.value, /<fil n="1" statut="validé">On héberge sur B<\/fil>/);
   assert.match(dialog.querySelector(".gather-intro").textContent, /Les 1 fils validés ou à vérifier du dossier/);
-  assert.equal(dialog.querySelector("select").value, "claude", "the conversation's own site, nothing chosen before");
-  dialog.querySelector("select").value = "gemini";
+  assert.equal(dialog.querySelector("select").value, "relay:claude", "the conversation's own site, nothing chosen before");
+  dialog.querySelector("select").value = "relay:gemini";
   text.value += "\nMerci.";
   [...dialog.querySelectorAll("button")].find(each => each.textContent === "Envoyer").click();
   await until(() => !dialog.querySelector(".fil-proposals-state").textContent.endsWith("…"), "the reply read");
-  assert.equal(sent.provider, "gemini");
+  assert.deepEqual([sent.engine.id, sent.engine.site, sent.engine.name], ["relay:gemini", "gemini", "Gemini"]);
   assert.match(sent.text, /Merci\.$/, "the text as changed");
   assert.equal(dialog.querySelector(".fil-proposals-state").textContent, "1 fil proposé, 1 passage retenu comme brin. Ils attendent votre décision dans « À revoir ».");
-  assert.equal(page.localStorage.getItem("brinfolio.proposals.site"), "gemini");
+  assert.equal(page.localStorage.getItem("brinfolio.proposals.site"), "relay:gemini");
   const proposal = (await listFils()).find(fil => fil.statement === "On garde A");
   assert.equal(proposal.status, "proposed");
   assert.equal(proposal.relations[0].kind, "contradicts");
@@ -596,9 +596,10 @@ test("« Tirer les fils »: the text shown before it leaves, the site remembered
 
   // Next time: the site chosen last; a reply without the form says so and shows it.
   hooks.send = async () => ({ markdown: "Je n’ai rien trouvé." });
+  page.localStorage.setItem("brinfolio.proposals.site", "gemini"); // as kept before engines: a site
   await openFilProposals(hooks);
   const again = doc.querySelector("dialog.fil-proposals");
-  assert.equal(again.querySelector("select").value, "gemini");
+  assert.equal(again.querySelector("select").value, "relay:gemini");
   [...again.querySelectorAll("button")].find(each => each.textContent === "Envoyer").click();
   await until(() => again.querySelector(".fil-proposals-state.failed"), "nothing read");
   assert.match(again.querySelector(".fil-proposals-state").textContent, /^Aucun fil lu dans la réponse/);

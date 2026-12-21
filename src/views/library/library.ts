@@ -1,4 +1,6 @@
-import { answerName } from "../../engines/engine";
+import { answerName, implicitEngines, type Engine } from "../../engines/engine";
+import { listEngines } from "../../data/engines";
+import { prepareEngine } from "./engines";
 import { CONSULTATIONS_FILE, serializeConsultations } from "../../sync/consultations";
 import { readerControls } from "../export/reader-runtime";
 import liveMotion from "./live-motion.css?raw";
@@ -107,6 +109,17 @@ let readerUrls: string[] = [];
 let relay: RelaySession | undefined;
 /** The models the site offered to the current session, read from its menu once. */
 let modelCache: ({ session: RelaySession } & RelayChoices) | undefined;
+/**
+ * The engines a new conversation can start with, read again at each page change (« Paramètres →
+ * Moteurs » may have changed them), and the model and power the chosen one sets: applied on the
+ * site before the first message, unless chosen by hand in the model menu meanwhile.
+ */
+let engineList: Engine[] = implicitEngines();
+let composerSetup: { session: RelaySession; engineId: string; model?: string; power?: string } | undefined;
+const composable = () => engineList.filter(engine => engine.kind === "relay" && engine.site && relayProviders.has(engine.site));
+/** In the address: a site's own relay by the site (as before engines), another engine by its id. */
+const engineParam = (engine: Engine) => engine.id === "relay:" + engine.site ? engine.site! : engine.id;
+const engineFrom = (value: string | null) => value ? composable().find(engine => engineParam(engine) === value || engine.id === value) : undefined;
 /** The new conversation's filing choices, on its page until the first message. */
 let composeControls: { folder: HTMLSelectElement; tag: HTMLInputElement } | undefined;
 /** « Répondre » is optional: folded to a button unless the person opened it last time. */
@@ -766,6 +779,7 @@ async function route(): Promise<void> {
     return;
   }
   const key = params.get("key");
+  engineList = await listEngines().catch(() => engineList);
   if (params.has("settings")) await openSettings();
   else if (key) {
     await openReader(key, params.get("q") ?? "", params.get("m") ?? "", { analyst: params.has("analyste") });
@@ -773,7 +787,7 @@ async function route(): Promise<void> {
     const brin = params.get("brin");
     if (brin) flashBrin(brin);
   }
-  else if (params.has("new")) await openComposer(params.get("new") as ArchiveSummary["provider"], params.get("folder") ?? "", params.get("tag") ?? "");
+  else if (params.has("new")) await openComposer(params.get("new") ?? "", params.get("folder") ?? "", params.get("tag") ?? "");
   else {
     endRelay();
     closeReader();
@@ -2540,7 +2554,9 @@ function readerRoot(): ShadowRoot {
  * The reader without an archive: a new conversation. The site to ask, the question in the
  * middle of the page, the model, and where to file it; the first message makes it a thread.
  */
-async function openComposer(provider: ArchiveSummary["provider"], folder: string, tag: string): Promise<void> {
+async function openComposer(wanted: string, folder: string, tag: string): Promise<void> {
+  const engine = engineFrom(wanted);
+  const provider = (engine?.site ?? wanted) as ArchiveSummary["provider"];
   const draft = relayText.value;
   // Read first, then switch in one go: closing the reader shows the list, which must not flash by.
   [folders, allArchives] = await Promise.all([listFolders().catch(() => folders), listArchives().catch(() => allArchives)]);
@@ -2550,7 +2566,7 @@ async function openComposer(provider: ArchiveSummary["provider"], folder: string
   document.title = "Nouvelle conversation · Mes archives";
   byId("reader-title").textContent = "Nouvelle conversation";
   reader.querySelector(".reader-actions")!.replaceChildren();
-  const name = providers[provider] ?? provider;
+  const name = engine?.name ?? providers[provider] ?? provider;
   const style = document.createElement("style");
   style.textContent = readerStyles;
   const main = document.createElement("main");
@@ -2558,21 +2574,23 @@ async function openComposer(provider: ArchiveSummary["provider"], folder: string
   main.innerHTML = '<div class="thread"><div class="heading"><div class="sites compose-only" role="group" aria-label="Site"></div><h1></h1><p class="compose-only"></p></div></div>';
   const thread = main.querySelector(".thread")!;
   const sites = main.querySelector(".sites")!;
-  for (const each of [...relayProviders].sort((x, y) => providers[x].localeCompare(providers[y]))) {
+  for (const each of composable()) {
     const button = document.createElement("button");
     button.type = "button";
-    button.dataset.provider = each;
-    button.setAttribute("aria-pressed", String(each === provider));
-    button.innerHTML = providerIcon(each);
-    button.append(providers[each]);
+    button.dataset.provider = each.site!;
+    button.dataset.engine = each.id;
+    button.setAttribute("aria-pressed", String(each.id === engine?.id));
+    button.innerHTML = providerIcon(each.site!);
+    button.append(each.name);
+    if (each.model || each.power) button.title = [each.model, each.power].filter(Boolean).join(" · ");
     button.addEventListener("click", () => {
-      if (each === provider || relay?.sending) return;
+      if (each.id === engine?.id || relay?.sending) return;
       const chosen = { folder: composeControls?.folder.value ?? folder, tag: cleanTag(composeControls?.tag.value ?? tag) };
-      const params = new URLSearchParams({ new: each });
+      const params = new URLSearchParams({ new: engineParam(each) });
       if (chosen.folder) params.set("folder", chosen.folder);
       if (chosen.tag) params.set("tag", chosen.tag);
       history.replaceState(null, "", "?" + params.toString());
-      void openComposer(each, chosen.folder, chosen.tag);
+      void openComposer(engineParam(each), chosen.folder, chosen.tag);
     });
     sites.append(button);
   }
@@ -2580,16 +2598,20 @@ async function openComposer(provider: ArchiveSummary["provider"], folder: string
   const root = readerRoot();
   endBrins();
   root.replaceChildren(style, main);
-  if (relay && (relay.archive.key || relay.archive.provider !== provider)) endRelay();
+  if (relay && (relay.archive.key || relay.archive.provider !== provider || composerSetup?.session !== relay || composerSetup.engineId !== engine?.id)) endRelay();
   const intro = main.querySelector(".heading p")!;
-  if (!relayProviders.has(provider)) {
+  if (!engine) {
     intro.textContent = "Ce site ne permet pas encore d’ouvrir une conversation d’ici.";
     return;
   }
+  const fixed = [engine.model, engine.power].filter(Boolean).join(" · ");
   intro.textContent = "La conversation s’ouvre sur " + new URL(newConversationUrls[provider]!).host +
-    " dans une fenêtre en arrière-plan, et s’archive à chaque réponse.";
-  localStorage.setItem(LAST_SITE, provider);
-  relay ??= RelaySession.fresh(provider);
+    (fixed ? " avec " + fixed : "") + " dans une fenêtre en arrière-plan, et s’archive à chaque réponse.";
+  localStorage.setItem(LAST_SITE, engineParam(engine));
+  if (!relay) {
+    relay = RelaySession.fresh(provider);
+    composerSetup = { session: relay, engineId: engine.id, ...(engine.model ? { model: engine.model } : {}), ...(engine.power ? { power: engine.power } : {}) };
+  }
   mountRelay(root, "Écrire à " + name + "…", "", "Écrire à " + name, true);
   thread.append(composePlaceRow(folder, tag));
   relayText.value = draft;
@@ -2726,6 +2748,7 @@ function endRelay(): void {
   relay = undefined;
   relayExpanded = undefined;
   modelCache = undefined;
+  composerSetup = undefined;
   relayFolder = "";
   brinPicker.close();
   relayForm.hidden = true;
@@ -2814,6 +2837,20 @@ async function sendRelay(): Promise<void> {
   };
   showRelayState(steps.opening, { busy: true });
   let written = false;
+  const setup = composerSetup?.session === session ? composerSetup : undefined;
+  if (setup && (setup.model || setup.power)) {
+    try {
+      await prepareEngine(session, setup.model, setup.power);
+      composerSetup = { session, engineId: setup.engineId };
+    } catch (error) {
+      starting.delete(session);
+      if (relay !== session) return;
+      turn.remove();
+      relayText.value ||= text;
+      showRelayState("Échec : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
+      return;
+    }
+  }
   const outcome = await session.reply(text, step => {
     tellStarting(session, step.phase === "writing" ? name + " écrit…" : steps[step.phase]);
     if (relay !== session) return;
@@ -3086,6 +3123,7 @@ async function chooseModel(session: RelaySession, label: string): Promise<void> 
   showRelayState("Changement de modèle sur le site…", { busy: true });
   try {
     const current = await session.chooseModel(label) ?? label;
+    if (composerSetup?.session === session) delete composerSetup.model;
     if (modelCache?.session === session) modelCache.current = current;
     if (relay !== session) return;
     showModelLabel();
@@ -3102,6 +3140,7 @@ async function choosePower(session: RelaySession, label: string, index: number, 
   showRelayState("Changement de puissance sur le site…", { busy: true });
   try {
     const current = await session.choosePower(label, index) ?? label;
+    if (composerSetup?.session === session) delete composerSetup.power;
     if (modelCache?.session === session && modelCache.power) modelCache.power.current = current;
     if (relay !== session) return;
     showModelLabel();
@@ -3154,15 +3193,13 @@ byId("consultations").addEventListener("click", () => navigateConsultation());
  * a first line for the question, the caret at its end: that line also names the conversation
  * until archived. The site used last, the folder and tag shown, unless `place` says otherwise.
  */
-function startConversation(draft?: string, lead = "", place: { provider?: ArchiveSummary["provider"]; folder?: string } = {}): void {
+function startConversation(draft?: string, lead = "", place: { engine?: Engine; folder?: string } = {}): void {
   if (draft !== undefined) {
     relayText.value = lead + "\n\n" + draft;
     composeCaret = lead.length;
   }
-  const sorted = [...relayProviders].sort((a, b) => providers[a].localeCompare(providers[b]));
-  const last = localStorage.getItem(LAST_SITE) as ArchiveSummary["provider"] | null;
-  const provider = place.provider && relayProviders.has(place.provider) ? place.provider : last && relayProviders.has(last) ? last : sorted[0]!;
-  const params = new URLSearchParams({ new: provider });
+  const engine = place.engine ?? engineFrom(localStorage.getItem(LAST_SITE)) ?? composable()[0];
+  const params = new URLSearchParams({ new: engine ? engineParam(engine) : "" });
   const folder = place.folder ?? (shownFolder() !== "none" ? shownFolder() : "");
   if (folder) params.set("folder", folder);
   if (shownTag() && !("folder" in place)) params.set("tag", shownTag());
@@ -3311,11 +3348,11 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
 async function resumeElsewhere(key: string, folder: string | undefined): Promise<void> {
   const archive = await readArchive(key);
   if (!archive) return;
-  const last = localStorage.getItem(LAST_SITE) as ArchiveSummary["provider"] | null;
-  const others = [...relayProviders].filter(each => each !== archive.provider).sort((a, b) => providers[a].localeCompare(providers[b]));
-  const provider = last && last !== archive.provider && relayProviders.has(last) ? last : others[0] ?? archive.provider;
+  const last = engineFrom(localStorage.getItem(LAST_SITE));
+  const others = composable().filter(each => each.site !== archive.provider);
+  const engine = last && last.site !== archive.provider ? last : others[0] ?? engineFrom(archive.provider);
   const lead = "Voici une conversation que j’ai eue avec " + providers[archive.provider] + ". Reprenons-la là où elle s’est arrêtée.";
-  startConversation(exportForAi(archive), lead, { provider, folder: folder ?? "" });
+  startConversation(exportForAi(archive), lead, { ...(engine ? { engine } : {}), folder: folder ?? "" });
 }
 
 function closeReader(): void {
