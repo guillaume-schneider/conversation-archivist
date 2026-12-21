@@ -1,8 +1,8 @@
-import { answerName, engineRef, implicitEngines, isLocalUrl, type Engine } from "../../engines/engine";
+import { answerName, engineRef, implicitEngines, isLocalUrl, relayEngine, type Engine } from "../../engines/engine";
 import { listEngines } from "../../data/engines";
 import { canAnswer, openEngine, prepareEngine, type EngineSession } from "./engines";
 import { knownChoices } from "./site-models";
-import { choiceLabel, drawWho, engineGroup, engineIcon, engineTone, rememberRecent, type WhoChoice, type WhoPreview } from "./who-answers";
+import { choiceLabel, drawWho, engineGroup, engineIcon, engineTone, rememberRecent, type SiteMenu, type WhoChoice, type WhoPreview } from "./who-answers";
 import { costOf, monthOf, usageOf } from "../../data/engine-usage";
 import { catchUpMessage, CATCH_UP_LIMIT, continuedHistory, conversationLine, HELD, lastEngineId, newHeldConversation, siteThread, unseen, withExchange } from "../../data/held-conversations";
 import { CONSULTATIONS_FILE, serializeConsultations } from "../../sync/consultations";
@@ -51,7 +51,7 @@ import { checkText, held, RefreshSession, refreshText } from "./refresh";
 import { liveResponse, markArchived } from "./live-writer";
 import { LIST_DEFAULTS, LIST_KEY, LIST_SHOWN, LIST_SORTS, listPrefs, saveListPrefs, sortSummaries, type ListPrefs, type ListSort } from "./list-prefs";
 import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, type RelayProgress } from "./relay";
-import type { RelayChoices, RelayModel } from "../../capture/relay";
+import type { RelayChoices } from "../../capture/relay";
 import { readerStyles } from "../export/reader-styles";
 import replyBoxStyles from "./reply-box.css?raw";
 import relayStyles from "./relay.css?raw";
@@ -3159,8 +3159,8 @@ async function sendTalk(): Promise<void> {
 function openWho(state: Talk): void {
   const box = relayForm.querySelector<HTMLElement>("#relay-who")!;
   if (!box.hidden) return closeModels();
-  modelMenu().hidden = true;
   box.hidden = false;
+  placeWho(box);
   relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "true");
   // A suite not started yet goes back to its site by « Répondre plutôt sur … », below the moteurs.
   const unstarted = !!state.origin && !state.key;
@@ -3169,11 +3169,7 @@ function openWho(state: Talk): void {
     choice: { engineId: state.engineId, ...(state.model ? { model: state.model } : {}), ...(state.power ? { power: state.power } : {}) },
     once: !!state.back,
     models: async engine => (await openEngine(engine).models()).models.map(({ label, detail }) => ({ label, ...(detail ? { detail } : {}) })),
-    siteMenu: engine => {
-      const known = knownChoices(engine.site!);
-      return known && { ...(known.current ? { current: known.current } : {}), models: known.models,
-        ...(known.power ? { power: known.power } : {}), ...(known.readAt ? { readAt: known.readAt } : {}) };
-    },
+    siteMenu: knownMenu,
     reread: async engine => {
       const session = RelaySession.fresh(engine.site!);
       try {
@@ -3204,6 +3200,114 @@ function openWho(state: Talk): void {
       relayForm.querySelector<HTMLElement>("#relay-model")!.focus();
     },
     ...(unstarted && state.origin ? { extra: backEntry(state.origin) } : {})
+  });
+}
+
+/** A site's menu as last read on this device, wherever it was. */
+function knownMenu(engine: Engine): SiteMenu | undefined {
+  const known = knownChoices(engine.site!);
+  return known && { ...(known.current ? { current: known.current } : {}), models: known.models,
+    ...(known.power ? { power: known.power } : {}), ...(known.readAt ? { readAt: known.readAt } : {}) };
+}
+
+/**
+ * The panel sits on the composer while there is room above it. A long text leaves none: it then
+ * covers the text instead, above the composer's own buttons, never past the top of the window.
+ */
+function placeWho(box: HTMLElement): void {
+  const composer = box.parentElement!.getBoundingClientRect();
+  const above = composer.top - 12;
+  const inside = above < 340;
+  const buttons = relayForm.querySelector<HTMLElement>("#relay-model")!.getBoundingClientRect();
+  box.classList.toggle("inside", inside);
+  box.style.bottom = inside ? Math.max(8, composer.bottom - buttons.top + 8) + "px" : "";
+  box.style.setProperty("--who-room", Math.max(240, inside ? buttons.top - 20 : above) + "px");
+}
+
+addEventListener("resize", () => {
+  const box = relayForm.querySelector<HTMLElement>("#relay-who");
+  if (box && !box.hidden) placeWho(box);
+});
+
+/** The moteur a site's conversation answers with: the one chosen for it, else the site's own. */
+function siteEngine(session: RelaySession): Engine {
+  const chosen = composerSetup?.session === session ? talkEngines().find(each => each.id === composerSetup!.engineId) : undefined;
+  return chosen ?? talkEngines().find(each => each.kind === "relay" && each.site === session.archive.provider) ?? relayEngine(session.archive.provider as NonNullable<Engine["site"]>);
+}
+
+/**
+ * « Qui répond » on a site's own conversation: the site, its models and power read there as the
+ * panel opens, set there on « Utiliser »; or, for one archived, a suite held here with another moteur.
+ */
+function openSiteWho(session: RelaySession): void {
+  const box = relayForm.querySelector<HTMLElement>("#relay-who")!;
+  if (!box.hidden) return closeModels();
+  box.hidden = false;
+  placeWho(box);
+  relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "true");
+  const site = siteEngine(session);
+  const origin = relayOrigin;
+  const suites = origin && session.archive.key && !session.sending ? heldEngines() : [];
+  const fresh = () => modelCache?.session === session ? modelCache : undefined;
+  const now = fresh();
+  drawWho(box, {
+    engines: [site, ...suites],
+    choice: { engineId: site.id, ...(now?.current ? { model: now.current } : {}), ...(now?.power?.current ? { power: now.power.current } : {}) },
+    once: false,
+    live: site.id,
+    ...(now ? {} : { readNow: site.id }),
+    models: async engine => (await openEngine(engine).models()).models.map(({ label, detail }) => ({ label, ...(detail ? { detail } : {}) })),
+    siteMenu: engine => {
+      const read = engine.id === site.id ? fresh() : undefined;
+      if (!read) return knownMenu(engine);
+      return { ...(read.current ? { current: read.current } : {}), models: read.models, ...(read.power ? { power: read.power } : {}), readAt: new Date().toISOString() };
+    },
+    reread: async () => {
+      showRelayState("Lecture des modèles…", { busy: true });
+      try {
+        const choices = await session.models(step => {
+          if (step.phase === "opening" && relay === session) showRelayState("Ouverture de la conversation…", { busy: true });
+        });
+        if (relay !== session) return;
+        modelCache = { session, ...choices };
+        showModelLabel();
+        showRelayState(relayForm.dataset.hint ?? "");
+        if (!choices.models.length && !choices.power) throw new Error(choices.seen?.length ? "aucun modèle dans les menus du site ; boutons essayés : " + choices.seen.join(", ") : "aucun modèle dans le menu du site");
+      } catch (error) {
+        if (relay === session) showRelayState("Modèles illisibles : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
+        throw error;
+      }
+    },
+    preview: async engine => engine.id === site.id
+      ? { title: "Répond dans cette conversation.", text: "Sur " + providers[session.archive.provider] + ", avec le modèle et la puissance choisis ici, réglés sur le site avant l’envoi." + (session.archive.key ? " Sa réponse est archivée avec la conversation." : "") }
+      : { title: "Une suite tenue ici.", text: engine.name + " reçoit toute cette conversation (" + (origin?.messages.length ?? 0) + " messages) avec votre question ; celle de " + providers[session.archive.provider] + " ne change pas." },
+    use: choice => {
+      closeModels();
+      if (relay !== session) return;
+      if (choice.engineId !== site.id) {
+        const engine = suites.find(each => each.id === choice.engineId);
+        if (!engine || !origin) return;
+        startSuite(origin, engine);
+        if (talk) {
+          if (choice.model) talk.model = choice.model;
+          if (choice.power) talk.power = choice.power;
+          showModelLabel();
+        }
+        return;
+      }
+      void (async () => {
+        const read = fresh();
+        if (choice.model && choice.model !== read?.current) await chooseModel(session, choice.model);
+        const index = read?.power?.levels.findIndex(level => level.label === choice.power) ?? -1;
+        if (choice.power && choice.power !== fresh()?.power?.current && index >= 0) await choosePower(session, choice.power, index);
+        relayText.focus();
+      })();
+    },
+    cancel: () => {
+      closeModels();
+      relayForm.querySelector<HTMLElement>("#relay-model")!.focus();
+    },
+    extra: diagnoseEntry()
   });
 }
 
@@ -3307,20 +3411,6 @@ function backEntry(origin: StoredArchive): HTMLElement {
   return entry;
 }
 
-/**
- * In the model menu of a site's conversation, the engines without a site: choosing one makes the
- * conversation go on here, in a suite held in Brinfolio (docs/moteurs.md, step 8); the captured
- * conversation stays as it was, and the site can answer in it again from the suite.
- */
-function suiteEntries(): HTMLElement[] {
-  const origin = relayOrigin;
-  if (!origin || !relay?.archive.key || relay.sending) return [];
-  const engines = heldEngines();
-  if (!engines.length) return [];
-  return [modelNote("Continuer ici avec un autre moteur", "group-title"), ...engines.map(engine =>
-    choiceButton({ label: engine.name, ...(engine.model ? { detail: engine.model } : {}), selected: false }, false, () => startSuite(origin, engine), "suite"))];
-}
-
 function startSuite(origin: StoredArchive, engine: Engine): void {
   closeModels();
   const draft = relayText.value;
@@ -3395,152 +3485,30 @@ function showModelLabel(): void {
     refreshNote();
     return;
   }
-  delete button.dataset.tone;
-  relayForm.querySelector<HTMLElement>(".relay-model-icon")!.hidden = true;
-  button.setAttribute("aria-haspopup", "menu");
+  // A site's conversation: its logo, then the model and power read there.
+  const icon = relayForm.querySelector<HTMLElement>(".relay-model-icon")!;
+  const site = relay ? siteEngine(relay) : undefined;
+  icon.replaceChildren(...(site ? [engineIcon(site, 15)] : []));
+  icon.hidden = !site;
+  if (site) button.dataset.tone = engineTone(site);
+  else delete button.dataset.tone;
+  button.title = "Qui répond : le modèle et la puissance sur le site, ou une suite ici avec un autre moteur";
+  button.setAttribute("aria-haspopup", "dialog");
   relayForm.querySelector<HTMLElement>("#relay-note")!.hidden = true;
   const choices = modelCache?.session === relay ? modelCache : undefined;
   const label = [choices?.current, choices?.power?.current].filter(Boolean).join(" · ");
   relayForm.querySelector(".relay-model-label")!.textContent = label || "Modèle du site";
 }
 
-function modelMenu(): HTMLElement {
-  return relayForm.querySelector<HTMLElement>("#relay-models")!;
-}
-
 function closeModels(): void {
-  modelMenu().hidden = true;
   relayForm.querySelector<HTMLElement>("#relay-who")!.hidden = true;
   relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "false");
 }
 
-function modelNote(text: string, className = "note"): HTMLElement {
-  const note = document.createElement("span");
-  note.className = className;
-  note.textContent = text;
-  return note;
-}
-
-function choiceButton(model: RelayModel, checked: boolean, choose: () => void, kind = "model"): HTMLElement {
-  const item = document.createElement("button");
-  item.type = "button";
-  item.dataset.kind = kind;
-  item.setAttribute("role", "menuitemradio");
-  item.setAttribute("aria-checked", String(checked));
-  item.append(modelNote(model.label, "model-name"));
-  if (model.detail) item.append(modelNote(model.detail, "model-detail"));
-  item.addEventListener("click", choose);
-  return item;
-}
-
-async function openModels(): Promise<void> {
+/** « Qui répond »: the moteurs of a conversation held here, or a site's model and power in its own. */
+function openModels(): void {
   if (talk) return openWho(talk);
-  const session = relay;
-  const menu = modelMenu();
-  if (!session || !menu.hidden) return closeModels();
-  menu.hidden = false;
-  relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "true");
-  if (modelCache?.session !== session) {
-    menu.replaceChildren(modelNote("Lecture des modèles sur le site…"), ...suiteEntries());
-    showRelayState("Lecture des modèles…", { busy: true });
-    try {
-      const choices = await session.models(step => {
-        if (step.phase === "opening" && relay === session) showRelayState("Ouverture de la conversation…", { busy: true });
-      });
-      // Gone on meanwhile (a suite with another moteur, another conversation): nothing to show here.
-      if (relay !== session) return;
-      modelCache = { session, ...choices };
-      showModelLabel();
-      showRelayState(relayForm.dataset.hint ?? "");
-    } catch (error) {
-      if (relay !== session) return;
-      const reason = error instanceof Error ? error.message : String(error);
-      menu.replaceChildren(modelNote("Modèles illisibles : " + reason + "."), ...suiteEntries(), diagnoseEntry());
-      showRelayState("Modèles illisibles : " + reason.replace(/\.$/, "") + ".", { failed: true });
-      return;
-    }
-  }
-  if (relay !== session || menu.hidden) return;
-  const { models, current, power } = modelCache!;
-  const seen = modelCache!.seen?.length ? [modelNote("Aucun modèle dans les menus du site. Boutons essayés :\n" + modelCache!.seen.join("\n"), "note seen")] : [];
-  if (!models.length && !power) {
-    menu.replaceChildren(modelNote("Aucun modèle trouvé dans le menu du site."), ...seen, ...suiteEntries(), diagnoseEntry());
-    return;
-  }
-  menu.replaceChildren(
-    ...(power && models.length ? [modelNote("Modèle", "group-title")] : []),
-    ...models.map(model => choiceButton(model, model.label === current, () => void chooseModel(session, model.label))),
-    ...seen,
-    ...suiteEntries(),
-    diagnoseEntry(),
-    // Last, held at the bottom by the chip while a long list of models scrolls above it.
-    ...(power ? [powerSlider(session, power)] : [])
-  );
-  menu.querySelector<HTMLElement>('[aria-checked="true"], input, button')?.focus();
-}
-
-/**
- * How hard the model thinks, as a slider: the level's name above, every level named under its
- * notch (each one a button), its description below. Set on the site once let go, the menu
- * staying open meanwhile.
- */
-function powerSlider(session: RelaySession, power: NonNullable<RelayChoices["power"]>): HTMLElement {
-  const { levels } = power;
-  const box = document.createElement("div");
-  box.className = "power";
-  box.style.setProperty("--steps", String(levels.length));
-  const head = document.createElement("div");
-  head.className = "power-head";
-  const name = modelNote("", "power-name");
-  head.append(modelNote("Puissance", "power-title"), name);
-  const range = document.createElement("input");
-  range.type = "range";
-  range.min = "0";
-  range.max = String(Math.max(0, levels.length - 1));
-  range.step = "1";
-  range.setAttribute("aria-label", "Puissance");
-  const notches = document.createElement("div");
-  notches.className = "power-levels";
-  const detail = modelNote("", "power-detail");
-  const show = (index: number): void => {
-    const level = levels[index];
-    if (!level) return;
-    range.value = String(index);
-    range.setAttribute("aria-valuetext", level.label);
-    range.style.setProperty("--fill", (levels.length > 1 ? (index / (levels.length - 1)) * 100 : 100) + "%");
-    name.textContent = level.label;
-    detail.textContent = level.detail ?? "";
-    notches.querySelectorAll("button").forEach((notch, at) => {
-      notch.classList.toggle("reached", at <= index);
-      notch.setAttribute("aria-pressed", String(at === index));
-    });
-  };
-  const current = (): number => Math.max(0, levels.findIndex(level => level.label === modelCache?.power?.current));
-  const commit = async (index: number): Promise<void> => {
-    const level = levels[index];
-    if (!level || level.label === modelCache?.power?.current) return;
-    box.classList.add("busy");
-    range.disabled = true;
-    await choosePower(session, level.label, index, { keepOpen: true });
-    range.disabled = false;
-    box.classList.remove("busy");
-    show(current());
-  };
-  notches.append(...levels.map((level, index) => {
-    const notch = document.createElement("button");
-    notch.type = "button";
-    notch.dataset.kind = "power";
-    notch.tabIndex = -1; // the slider takes the keyboard
-    notch.append(modelNote(level.label, "model-name"));
-    if (level.detail) notch.title = level.detail;
-    notch.addEventListener("click", () => { show(index); void commit(index); });
-    return notch;
-  }));
-  range.addEventListener("input", () => show(Number(range.value)));
-  range.addEventListener("change", () => void commit(Number(range.value)));
-  box.append(head, range, notches, detail);
-  show(current());
-  return box;
+  if (relay) openSiteWho(relay);
 }
 
 /** The model menu's last entry: what to do when the site no longer shows what it used to. */
@@ -3612,21 +3580,12 @@ async function choosePower(session: RelaySession, label: string, index: number, 
 }
 
 byId("relay-model").addEventListener("click", () => void openModels());
-byId("relay-models").addEventListener("keydown", event => {
-  // The entries and the slider, in order; the slider's own arrows (left, right) move it.
-  const items = [...modelMenu().querySelectorAll<HTMLElement>("button:not([data-kind='power']), input")];
-  const at = items.indexOf(readerRoot().activeElement as HTMLElement);
-  if (event.key === "Escape") {
-    event.preventDefault();
-    closeModels();
-    relayForm.querySelector<HTMLElement>("#relay-model")!.focus();
-  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-  }
-});
+
 document.addEventListener("click", event => {
-  if (!modelMenu().hidden && !event.composedPath().includes(relayForm.querySelector(".relay-model-wrap")!)) closeModels();
+  // A click outside the panel and its chip closes it.
+  const who = relayForm.querySelector<HTMLElement>("#relay-who")!;
+  const path = event.composedPath();
+  if (!who.hidden && !path.includes(who) && !path.includes(relayForm.querySelector("#relay-model")!)) closeModels();
 });
 
 relayForm.addEventListener("submit", event => {

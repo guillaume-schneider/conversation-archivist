@@ -149,8 +149,15 @@ export interface WhoPanel {
   preview(engine: Engine, choice: WhoChoice): Promise<WhoPreview | undefined>;
   use(choice: WhoChoice, once: boolean): void;
   cancel(): void;
-  /** Below the moteurs: « Répondre plutôt sur … » for a suite not started. */
+  /** Below the moteurs: « Répondre plutôt sur … » for a suite not started, « Diagnostiquer le site… ». */
   extra?: HTMLElement;
+  /** A site whose menu is read at once, in its open conversation. */
+  readNow?: string;
+  /**
+   * The site whose own conversation this is: what its menu shows is what is set, so no « Celui du
+   * site » nor « Du site », and no « Pour ce message seulement » (a choice stays on the site).
+   */
+  live?: string;
 }
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -206,9 +213,9 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
   };
 
   /** The power: its levels side by side, « Du site » or « Par défaut » first, and what the chosen one does. */
-  const powerSection = (levels: { label: string; detail?: string }[], first: string, unset: string): HTMLElement[] => {
+  const powerSection = (levels: { label: string; detail?: string }[], first: string | undefined, unset: string, current?: string): HTMLElement[] => {
     const engine = engineOf()!;
-    const power = draft.power ?? (engine.kind === "relay" ? engine.power : undefined);
+    const power = draft.power ?? (engine.kind === "relay" ? engine.power : undefined) ?? (first ? undefined : current);
     const group = make("div", "who-levels");
     group.setAttribute("role", "radiogroup");
     group.setAttribute("aria-label", "Puissance");
@@ -225,11 +232,24 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
       });
       return button;
     };
-    group.append(level(first, undefined), ...levels.map(each => level(each.label, each.label)));
+    group.append(...(first ? [level(first, undefined)] : []), ...levels.map(each => level(each.label, each.label)));
     const chosen = levels.find(each => each.label === power);
     const section = make("div", "who-power");
     section.append(make("span", "who-label", "Puissance"), group, make("span", "who-note", chosen?.detail ?? (power ? "" : unset)));
     return [section];
+  };
+
+  /** The site's menu read again; said under « Modèle » if it could not be. */
+  const readSite = (engine: Engine): void => {
+    reading = true;
+    loaded.delete("reread:" + engine.id);
+    draw();
+    void panel.reread(engine).catch(error => {
+      loaded.set("reread:" + engine.id, error instanceof Error ? error : new Error(String(error)));
+    }).finally(() => {
+      reading = false;
+      if (box.isConnected) draw();
+    });
   };
 
   const draw = (): void => {
@@ -318,28 +338,22 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
       reread.type = "button";
       reread.dataset.kind = "reread";
       reread.disabled = reading;
-      reread.addEventListener("click", () => {
-        reading = true;
-        draw();
-        void panel.reread(engine).catch(error => {
-          loaded.set("reread:" + engine.id, error instanceof Error ? error : new Error(String(error)));
-        }).finally(() => {
-          reading = false;
-          if (box.isConnected) draw();
-        });
-      });
+      reread.addEventListener("click", () => readSite(engine));
       const note = make("span", "who-note", menu ? ago(menu.readAt) + " · " : "");
       note.append(reread);
       modelHead.append(note);
       const failed = loaded.get("reread:" + engine.id);
       if (failed instanceof Error) side.insertBefore(make("p", "who-note failed", "Modèles illisibles : " + failed.message.replace(/\.$/, "") + "."), models);
-      if (!menu) models.append(make("p", "who-note", "Les modèles de " + engine.name + " n’ont pas encore été lus sur cet appareil."));
+      if (!menu) models.append(make("p", "who-note", reading ? "Lecture des modèles sur le site…" : "Les modèles de " + engine.name + " n’ont pas encore été lus sur cet appareil."));
       else {
-        models.append(radio("Celui du site", menu.current, !model, "model", () => chooseModel(undefined)),
-          ...menu.models.map(each => radio(each.label, each.detail, each.label === model, "model", () => chooseModel(each.label))));
+        // On the site's own conversation, the model in use is checked, not « Celui du site ».
+        const live = panel.live === engine.id;
+        const shown = model ?? (live ? menu.current : undefined);
+        models.append(...(live ? [] : [radio("Celui du site", menu.current, !model, "model", () => chooseModel(undefined))]),
+          ...menu.models.map(each => radio(each.label, each.detail, each.label === shown, "model", () => chooseModel(each.label))));
         if (menu.power?.levels.length) {
           const current = menu.power.current;
-          side.append(...powerSection(menu.power.levels, "Du site", current ? "Celle réglée sur le site : " + current + "." : "Celle réglée sur le site."));
+          side.append(...powerSection(menu.power.levels, live ? undefined : "Du site", current ? "Celle réglée sur le site : " + current + "." : "Celle réglée sur le site.", current));
         }
       }
     } else {
@@ -421,7 +435,7 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     use.dataset.kind = "use";
     use.addEventListener("click", () => panel.use({ ...draft, engineId: engine.id }, once));
     actions.append(cancel, use);
-    foot.append(label, actions);
+    foot.append(...(panel.live ? [make("span")] : [label]), actions);
     box.append(foot);
   };
 
@@ -432,5 +446,7 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     }
   };
   draw();
+  const now = panel.engines.find(each => each.id === panel.readNow);
+  if (now) readSite(now);
   box.querySelector<HTMLElement>('.who-engines [aria-checked="true"]')?.focus();
 }

@@ -571,58 +571,54 @@ for (const site of Object.keys(sites)) test("« Répondre » sends a message int
   const start = site === "gemini" ? 0 : 2;
   const chip = byId(doc, "relay-model");
   assert.equal(chip.textContent, "Modèle du site ▾");
+  assert.ok(chip.querySelector(".relay-model-icon svg, .relay-model-icon img"), "the site's logo on the chip");
   chip.click();
-  const modelMenu = byId(doc, "relay-models");
-  assert.equal(modelMenu.hidden, false);
-  const entries = kind => [...modelMenu.querySelectorAll(`button[data-kind="${kind}"]`)];
-  const names = kind => entries(kind).map(item => item.querySelector(".model-name").textContent);
-  await until(() => entries("model").length, () => "models listed: " + modelMenu.textContent);
+  // « Qui répond », on the site's own conversation: its models and power read there as it opens.
+  const who = byId(doc, "relay-who");
+  assert.equal(who.hidden, false);
+  const entries = kind => [...who.querySelectorAll(`button[data-kind="${kind}"]`)];
+  const names = kind => entries(kind).map(item => (item.querySelector(".who-option-name") ?? item).textContent);
+  await until(() => entries("model").length > 1 && entries("level").length, () => "models listed: " + who.textContent);
   assert.equal(windows.length, 1, "the window opened to read them");
   assert.deepEqual(names("model"), models, "models only: no header, plan links, offers, submenus or power levels");
-  assert.deepEqual(names("power"), levels, "the power levels, each by its name");
-  assert.deepEqual([...modelMenu.querySelectorAll(".group-title, .power-title")].map(title => title.textContent), ["Modèle", "Puissance"]);
+  assert.deepEqual(names("level"), levels, "the power levels, each by its name");
+  assert.equal(who.querySelector(".who-once"), null, "a site's own conversation: no « Pour ce message seulement »");
   if (sites[site].details) {
-    assert.deepEqual(entries("model").map(item => item.querySelector(".model-detail")?.textContent ?? ""), sites[site].details);
+    assert.deepEqual(entries("model").map(item => item.querySelector(".who-option-detail")?.textContent ?? ""), sites[site].details);
   }
-  assert.deepEqual(modelMenu.querySelectorAll('[aria-checked="true"] .model-name').length, 1);
-  assert.equal(modelMenu.querySelector('[data-kind="model"][aria-checked="true"] .model-name').textContent, models[0]);
-  // The power as a slider: on the site's level, named above, every level under its notch.
-  const slider = modelMenu.querySelector(".power input[type='range']");
-  assert.equal(slider.max, String(levels.length - 1));
-  assert.equal(slider.value, String(start));
-  assert.equal(slider.getAttribute("aria-valuetext"), levels[start]);
-  assert.equal(modelMenu.querySelector(".power-name").textContent, levels[start]);
-  assert.equal(modelMenu.querySelector('.power-levels [aria-pressed="true"]').textContent, levels[start]);
+  assert.equal(who.querySelectorAll('[data-kind="model"][aria-checked="true"]').length, 1);
+  assert.equal(who.querySelector('[data-kind="model"][aria-checked="true"] .who-option-name').textContent, models[0]);
+  assert.equal(who.querySelector('[data-kind="level"][aria-checked="true"]').textContent, levels[start]);
   assert.equal(chip.textContent, models[0] + " · " + levels[start] + " ▾");
   const siteWindow = tabs.get(windows[0].tab).window;
   assert.equal(siteWindow.document.querySelector("[role='menu']"), null, "the site's menu closed again");
   assert.equal(siteWindow.power(), levels[start], "reading the levels left the site's power where it was");
   entries("model")[1].click();
-  assert.equal(modelMenu.hidden, true);
+  assert.equal(siteWindow.model(), models[0], "nothing set before « Utiliser »");
+  who.querySelector('[data-kind="use"]').click();
+  assert.equal(who.hidden, true);
   await until(() => /^Modèle : /.test(status()), () => "model chosen: " + status());
   assert.equal(siteWindow.model(), models[1], "chosen in the site's own menu");
   assert.equal(chip.textContent, models[1] + " · " + levels[start] + " ▾");
   chip.click();
-  // Slid to the end: named as it moves, set on the site once let go, the menu staying open.
-  const moved = modelMenu.querySelector(".power input[type='range']");
-  moved.value = String(levels.length - 1);
-  moved.dispatchEvent(new page.Event("input", { bubbles: true }));
-  assert.equal(modelMenu.querySelector(".power-name").textContent, levels.at(-1), "named as it moves");
-  assert.equal(siteWindow.power(), levels[start], "not set before it is let go");
-  moved.dispatchEvent(new page.Event("change", { bubbles: true }));
+  // The last level: set on the site on « Utiliser », the model left as it is.
+  entries("level").at(-1).click();
+  assert.equal(who.querySelector('[data-kind="level"][aria-checked="true"]').textContent, levels.at(-1));
+  assert.equal(siteWindow.power(), levels[start], "not set before « Utiliser »");
+  who.querySelector('[data-kind="use"]').click();
   await until(() => /^Puissance : /.test(status()), () => "power chosen: " + status());
   assert.equal(siteWindow.power(), levels.at(-1), "set on the site");
+  assert.equal(siteWindow.model(), models[1]);
   assert.equal(siteWindow.document.querySelector("[role='menu']"), null, "and its menu closed");
-  assert.equal(modelMenu.hidden, false, "the extension's menu stays open");
-  assert.equal(moved.disabled, false);
   assert.equal(chip.textContent, models[1] + " · " + levels.at(-1) + " ▾");
-  modelMenu.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  assert.equal(modelMenu.hidden, true);
+  chip.click();
+  who.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(who.hidden, true);
 
   // « Diagnostiquer le site… »: what the extension finds there, into a file, without the conversation's words.
   chip.click();
-  await until(() => modelMenu.querySelector(".diagnose"), "diagnose offered");
-  modelMenu.querySelector(".diagnose").click();
+  await until(() => who.querySelector(".diagnose"), "diagnose offered");
+  who.querySelector(".diagnose").click();
   await until(() => /^Diagnostic enregistré/.test(status()), () => "diagnosed: " + status());
   const report = await page.saved.at(-1).text();
   assert.match(report, new RegExp("Diagnostic Brinfolio — " + site));
@@ -938,9 +934,12 @@ test("an archived conversation goes on with a local moteur in a suite held here:
   assert.equal(doc.getElementById("relay-suite"), null, "no button of its own: the moteurs are in the model menu");
   byId(doc, "relay-text").value = "Et ensuite ?";
   byId(doc, "relay-model").click();
-  await until(() => byId(doc, "relay-models").querySelector('[data-kind="suite"]') && /Opus/.test(byId(doc, "relay-models").textContent), "the site's models, and the other moteurs");
-  assert.match(byId(doc, "relay-models").textContent, /Continuer ici avec un autre moteur/);
-  byId(doc, "relay-models").querySelector('[data-kind="suite"]').click();
+  const panel = byId(doc, "relay-who");
+  await until(() => [...panel.querySelectorAll('[data-kind="model"]')].some(item => /Opus/.test(item.textContent)), "the site's models read");
+  assert.match(panel.querySelector(".who-engines").textContent, /Sur cette machine.*Maison/, "and the other moteurs, for a suite");
+  [...panel.querySelectorAll('[data-kind="engine"]')].find(item => /Maison/.test(item.textContent)).click();
+  await until(() => /Une suite tenue ici/.test(panel.querySelector(".who-sends")?.textContent ?? ""), "a suite, said");
+  panel.querySelector('[data-kind="use"]').click();
   assert.equal(byId(doc, "relay-text").placeholder, "Continuer avec Maison…");
   assert.equal(byId(doc, "relay-text").value, "Et ensuite ?", "the draft kept");
   press(page, byId(doc, "relay-text"));
