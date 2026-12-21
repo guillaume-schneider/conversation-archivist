@@ -1,6 +1,7 @@
 import type { RelayChoices, RelaySent, RelayState } from "../../capture/relay";
 import type { ArchiveSummary } from "../../data/schema";
 import { pause, RefreshSession, type RefreshOutcome } from "./refresh";
+import { rememberChoices } from "./site-models";
 
 /**
  * « Répondre » in the reader: the real conversation opens in a window behind (as for
@@ -131,7 +132,9 @@ export class RelaySession extends RefreshSession {
     return this.exclusive(async () => {
       const tabId = await this.connect(progress);
       if (tabId === undefined) throw new Error(this.stopped ? "arrêté" : "conversation introuvable ou connexion requise");
-      return this.send<RelayChoices>(tabId, { type: "ARCHIVIST_RELAY_MODELS" });
+      const choices = await this.send<RelayChoices>(tabId, { type: "ARCHIVIST_RELAY_MODELS" });
+      rememberChoices(this.archive.provider, choices);
+      return choices;
     });
   }
 

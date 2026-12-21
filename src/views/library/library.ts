@@ -1,6 +1,7 @@
 import { answerName, engineRef, implicitEngines, isLocalUrl, type Engine } from "../../engines/engine";
 import { listEngines } from "../../data/engines";
 import { canAnswer, openEngine, prepareEngine, type EngineSession } from "./engines";
+import { knownChoices } from "./site-models";
 import { catchUpMessage, CATCH_UP_LIMIT, continuedHistory, conversationLine, HELD, lastEngineId, newHeldConversation, siteThread, unseen, withExchange } from "../../data/held-conversations";
 import { CONSULTATIONS_FILE, serializeConsultations } from "../../sync/consultations";
 import { readerControls } from "../export/reader-runtime";
@@ -136,6 +137,8 @@ interface Talk {
   key: string | undefined;
   engineId: string;
   model?: string;
+  /** A site's power, chosen in the menu: set on the site, and checked, before the message goes. */
+  power?: string;
   session?: EngineSession;
   /** A suite not yet started: the archived conversation it goes on from, and where. */
   origin?: StoredArchive;
@@ -3039,7 +3042,10 @@ async function sendTalk(): Promise<void> {
         }
         return;
       }
-      if (engine.model || engine.power) await prepareEngine(session, engine.model, engine.power);
+      // The model and power chosen in the menu, else the moteur's own: set on the site, and checked.
+      const model = state.model ?? engine.model;
+      const power = state.power ?? engine.power;
+      if (model || power) await prepareEngine(session, model, power);
     } else if (state.model) await session.chooseModel(state.model);
     const outcome = await session.reply(sent, step => {
       if (!here()) return;
@@ -3059,7 +3065,7 @@ async function sendTalk(): Promise<void> {
         turn.finish();
         showRelayState("Enregistrement…", { busy: true });
       }
-      const model = ("model" in outcome ? outcome.model : undefined) ?? (site ? undefined : state.model) ?? engine.model;
+      const model = ("model" in outcome ? outcome.model : undefined) ?? state.model ?? engine.model;
       // The site's conversation, archived as its own (in this one's folder, the first time), and how far it has read.
       const saved = "update" in outcome && outcome.update.status === "updated" ? outcome.update.update.summary : undefined;
       const siteKey = saved?.key ?? (session instanceof RelaySession ? session.archive.key : undefined);
@@ -3147,6 +3153,7 @@ async function openTalkModels(state: Talk): Promise<void> {
       if (each !== engine) {
         state.engineId = each.id;
         delete state.model;
+        delete state.power;
         localStorage.setItem(LAST_SITE, engineParam(each));
       }
       pick();
@@ -3156,12 +3163,7 @@ async function openTalkModels(state: Talk): Promise<void> {
   );
   menu.querySelector<HTMLElement>('[aria-checked="true"], button')?.focus();
   if (!engine) return;
-  // A site: its model is the moteur's own, set on the site before sending; its menu is read only in its window.
-  if (engine.kind === "relay") {
-    menu.append(modelNote(engine.name + " répond dans sa propre conversation sur le site, et reçoit d’abord ce qu’il n’a pas vu de celle-ci." +
-      (engine.model ? "" : " Son modèle est celui du site ; une fiche de moteur peut en fixer un (Paramètres → Moteurs).")));
-    return;
-  }
+  if (engine.kind === "relay") return siteChoices(state, engine, pick);
   const loading = modelNote("Lecture des modèles de " + engine.name + "…");
   menu.append(modelNote("Modèle", "group-title"), loading);
   try {
@@ -3177,6 +3179,71 @@ async function openTalkModels(state: Talk): Promise<void> {
   } catch (error) {
     if (talk === state) loading.textContent = "Modèles illisibles : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".";
   }
+}
+
+/**
+ * A site in the menu of a conversation held here: its models and power levels as last read on it
+ * (site-models.ts), shown at once; « Relire les modèles sur le site » opens its window to read them
+ * again. The choice is set on the site, and checked, before the next message goes.
+ */
+function siteChoices(state: Talk, engine: Engine, pick: () => void): void {
+  const menu = modelMenu();
+  const site = engine.site!;
+  const draw = (reading = false): void => {
+    menu.querySelectorAll("[data-site-choice]").forEach(each => each.remove());
+    const known = knownChoices(site);
+    const model = state.model ?? engine.model;
+    const power = state.power ?? engine.power;
+    const parts: HTMLElement[] = [];
+    const siteOwn = (current: string | undefined) => ({ label: "Celui du site", ...(current ? { detail: current } : {}), selected: false });
+    if (known?.models.length) {
+      parts.push(modelNote("Modèle", "group-title"),
+        choiceButton(siteOwn(known.current), !model, () => { delete state.model; pick(); }),
+        ...known.models.map(each => choiceButton(each, each.label === model, () => {
+          if (each.label === engine.model) delete state.model;
+          else state.model = each.label;
+          pick();
+        })));
+    }
+    if (known?.power?.levels.length) {
+      parts.push(modelNote("Puissance", "group-title"),
+        choiceButton({ ...siteOwn(known.power.current), label: "Celle du site" }, !power, () => { delete state.power; pick(); }),
+        ...known.power.levels.map(each => choiceButton(each, each.label === power, () => {
+          if (each.label === engine.power) delete state.power;
+          else state.power = each.label;
+          pick();
+        }, "level")));
+    }
+    if (!known) parts.push(modelNote("Les modèles de " + engine.name + " n’ont pas encore été lus sur cet appareil."));
+    const reread = document.createElement("button");
+    reread.type = "button";
+    reread.className = "diagnose";
+    reread.dataset.kind = "reread";
+    reread.disabled = reading;
+    reread.textContent = reading ? "Lecture des modèles sur le site…" : known ? "Relire les modèles sur le site" : "Lire les modèles sur le site";
+    reread.addEventListener("click", () => void readSite());
+    parts.push(reread);
+    for (const part of parts) part.dataset.siteChoice = "";
+    menu.append(...parts);
+  };
+  const readSite = async (): Promise<void> => {
+    draw(true);
+    const session = RelaySession.fresh(site);
+    try {
+      await session.models();
+      if (talk === state && !menu.hidden && state.engineId === engine.id) draw();
+    } catch (error) {
+      if (talk === state && !menu.hidden && state.engineId === engine.id) {
+        draw();
+        const note = modelNote("Modèles illisibles : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".");
+        note.dataset.siteChoice = "";
+        menu.append(note);
+      }
+    } finally {
+      void session.end();
+    }
+  };
+  draw();
 }
 
 /** A suite not yet started: back to answering in the conversation on its site. */
@@ -3271,7 +3338,8 @@ function showModelLabel(): void {
     // Held here, the button chooses the moteur, and says so.
     const engine = talkEngines().find(each => each.id === talk!.engineId);
     const model = talk.model ?? engine?.model;
-    const name = engine ? engine.name + (model && model !== engine.name ? " · " + model : "") : "";
+    const power = engine?.kind === "relay" ? talk.power ?? engine.power : undefined;
+    const name = engine ? engine.name + (model && model !== engine.name ? " · " + model : "") + (power ? " · " + power : "") : "";
     relayForm.querySelector(".relay-model-label")!.textContent = engine ? "Moteur : " + name : "Choisir un moteur";
     return;
   }
