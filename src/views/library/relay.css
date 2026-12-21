@@ -63,6 +63,8 @@
 .who-group { display: flex; align-items: center; gap: 6px; }
 .who-note { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-muted); }
 .who-note.failed { color: var(--danger); }
+.who-failed { display: block; margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.who-failed .who-link { display: inline; font-size: 12px; }
 .who-recents { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
 .who-recents .who-label { margin-right: 4px; }
 .who-recent { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 9px; font-size: 13px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; }
@@ -83,7 +85,7 @@
 .who-option[aria-checked="true"] { background: var(--accent-wash, var(--hover)); border-color: var(--accent); }
 .who-engines .diagnose { margin-top: auto; padding: 10px; text-align: left; font-size: 13px; color: var(--text-muted); background: none; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
 /* Only the models scroll: the power and what will leave stay in sight. */
-.who-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden; padding: 18px 22px; }
+.who-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden auto; padding: 18px 22px; }
 .who-side > * { flex-shrink: 0; }
 .who-side > .who-models { flex-shrink: 1; min-height: 84px; overflow: auto; align-content: start; padding: 2px; margin: -2px; }
 .who-power { display: grid; gap: 8px; justify-items: start; }

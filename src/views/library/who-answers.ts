@@ -151,6 +151,8 @@ export interface WhoPanel {
   cancel(): void;
   /** Below the moteurs: « Répondre plutôt sur … » for a suite not started, « Diagnostiquer le site… ». */
   extra?: HTMLElement;
+  /** A site: what the extension finds on its page, into a file. */
+  diagnose?(engine: Engine): void;
   /** A site whose menu is read at once, in its open conversation. */
   readNow?: string;
   /**
@@ -239,6 +241,16 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     return [section];
   };
 
+  /** « Diagnostiquer… »: the panel closes, the status line says how it goes. */
+  const diagnoseButton = (engine: Engine, text: string, className: string) => {
+    const button = make("button", className, text);
+    button.type = "button";
+    button.dataset.kind = "diagnose";
+    button.title = "Note ce que l’extension trouve sur la page du site, dans un fichier de vos téléchargements, sans les mots de la conversation";
+    button.addEventListener("click", () => panel.diagnose!(engine));
+    return button;
+  };
+
   /** The site's menu read again; said under « Modèle » if it could not be. */
   const readSite = (engine: Engine): void => {
     reading = true;
@@ -304,6 +316,7 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
       }
     }
     if (panel.extra) list.append(panel.extra);
+    if (engine.kind === "relay" && panel.diagnose) list.append(diagnoseButton(engine, "Diagnostiquer " + engine.name + "…", "diagnose"));
 
     // The chosen one: its model, its power, what will leave.
     const side = make("div", "who-side");
@@ -343,7 +356,11 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
       note.append(reread);
       modelHead.append(note);
       const failed = loaded.get("reread:" + engine.id);
-      if (failed instanceof Error) side.insertBefore(make("p", "who-note failed", "Modèles illisibles : " + failed.message.replace(/\.$/, "") + "."), models);
+      if (failed instanceof Error) {
+        const line = make("p", "who-note failed who-failed", "Modèles illisibles : " + failed.message.replace(/\.$/, "") + ". ");
+        if (panel.diagnose) line.append(diagnoseButton(engine, "Diagnostiquer le site", "who-link"));
+        side.insertBefore(line, models);
+      }
       if (!menu) models.append(make("p", "who-note", reading ? "Lecture des modèles sur le site…" : "Les modèles de " + engine.name + " n’ont pas encore été lus sur cet appareil."));
       else {
         // On the site's own conversation, the model in use is checked, not « Celui du site ».

@@ -2122,7 +2122,10 @@ function tagEditor(box: HTMLElement, archive: { key: string; tags?: string[] }, 
       return false;
     }
   };
+  // In a row without tags, « + Tag » sits by the title, shown as the row is pointed at: no empty line.
+  const heading = row?.querySelector(":scope > .archive-main h2");
   const draw = (typing = false) => {
+    heading?.querySelector(":scope > .tag-add")?.remove();
     box.replaceChildren(...tags.map(tag => {
       const pill = document.createElement("span");
       pill.className = "tag";
@@ -2149,7 +2152,8 @@ function tagEditor(box: HTMLElement, archive: { key: string; tags?: string[] }, 
     add.textContent = "+ Tag";
     add.title = "Ajouter un tag à cette archive";
     add.addEventListener("click", () => type());
-    box.append(add);
+    if (heading && !tags.length) heading.append(add);
+    else box.append(add);
   };
   const type = () => {
     box.querySelector(".tag-add")?.remove();
@@ -3305,6 +3309,7 @@ function openWho(state: Talk): void {
       }
     },
     preview: (engine, choice) => talkPreview(state, engine, choice),
+    diagnose: engine => void diagnoseSite(RelaySession.fresh(engine.site!)),
     use: (choice, once) => {
       if (talk !== state) return closeModels();
       const before = { engineId: state.engineId, ...(state.model ? { model: state.model } : {}), ...(state.power ? { power: state.power } : {}) };
@@ -3343,8 +3348,9 @@ function knownMenu(engine: Engine): SiteMenu | undefined {
 function placeWho(box: HTMLElement): void {
   const composer = box.parentElement!.getBoundingClientRect();
   const above = composer.top - 12;
-  const inside = above < 340;
   const buttons = relayForm.querySelector<HTMLElement>("#relay-model")!.getBoundingClientRect();
+  // Too little room above for the whole panel, and more over the text: it goes there.
+  const inside = above < 540 && buttons.top - 20 > above;
   box.classList.toggle("inside", inside);
   box.style.bottom = inside ? Math.max(8, composer.bottom - buttons.top + 8) + "px" : "";
   box.style.setProperty("--who-room", Math.max(240, inside ? buttons.top - 20 : above) + "px");
@@ -3433,7 +3439,7 @@ function openSiteWho(session: RelaySession): void {
       closeModels();
       relayForm.querySelector<HTMLElement>("#relay-model")!.focus();
     },
-    extra: diagnoseEntry()
+    diagnose: () => void diagnoseSite()
   });
 }
 
@@ -3637,23 +3643,11 @@ function openModels(): void {
   if (relay) openSiteWho(relay);
 }
 
-/** The model menu's last entry: what to do when the site no longer shows what it used to. */
-function diagnoseEntry(): HTMLElement {
-  const entry = document.createElement("button");
-  entry.type = "button";
-  entry.dataset.kind = "diagnose";
-  entry.className = "diagnose";
-  entry.textContent = "Diagnostiquer le site…";
-  entry.title = relayForm.querySelector<HTMLElement>("#relay-diagnose")!.title;
-  entry.addEventListener("click", () => void diagnoseSite());
-  return entry;
-}
-
 /** Notes what the extension finds on the site's page, into a file in the downloads (and the clipboard). */
-async function diagnoseSite(): Promise<void> {
-  const session = relay ?? talkWindow;
+async function diagnoseSite(fresh?: RelaySession): Promise<void> {
+  const session = fresh ?? relay ?? talkWindow;
   if (!session) return;
-  const still = () => (relay ?? talkWindow) === session;
+  const still = () => !!fresh || (relay ?? talkWindow) === session;
   closeModels();
   showRelayState("Diagnostic du site…", { busy: true });
   try {
@@ -3668,6 +3662,9 @@ async function diagnoseSite(): Promise<void> {
     if (still()) {
       showRelayState("Diagnostic impossible : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
     }
+  } finally {
+    // A window opened only for it: closed once done.
+    if (fresh) void fresh.end();
   }
 }
 

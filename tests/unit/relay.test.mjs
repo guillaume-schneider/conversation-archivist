@@ -626,6 +626,8 @@ for (const site of Object.keys(sites)) test("« Répondre » sends a message int
   assert.match(report, /ouverte par l’extension/);
   assert.match(report, /== Boutons autour du champ\n  (button|div)/, "the buttons by the composer, where send and stop are");
   for (const name of models) assert.ok(report.includes(name), "the menu's models: " + name);
+  assert.match(report, new RegExp("Niveaux lus : .*" + levels.at(-1)), "the power levels as read");
+  if (site === "chatgpt") assert.match(report, /cran 1 : atteint, valeur 0, texte «\s*», annonce « Light, 1 of 5\. » → Light/, "what the slider said at each notch");
   assert.match(report, new RegExp("Lu par l’extension : modèles \\[[^\\]]*" + models[1].replace(/[.]/g, "\\.")));
   for (const words of ["Bonjour", "Salut, que puis-je faire ?"]) assert.ok(!report.includes(words), "no words of the conversation: " + words);
   assert.equal(siteWindow.document.querySelector("[role='menu']"), null, "the site's menus closed again");
@@ -970,6 +972,7 @@ test("an archived conversation goes on with a local moteur in a suite held here:
   byId(doc, "relay-model").click();
   await until(() => [...who.querySelectorAll('[data-kind="engine"]')].some(item => /^Claude/.test(item.textContent)), "the sites offered");
   [...who.querySelectorAll('[data-kind="engine"]')].find(item => /^Claude/.test(item.textContent)).click();
+  assert.equal(who.querySelector('.who-engines [data-kind="diagnose"]')?.textContent, "Diagnostiquer Claude…", "a site can be diagnosed from here too");
   // Its models and power as last read on the site (when the suite began), chosen without opening it.
   const pick = (kind, name) => [...who.querySelectorAll(`[data-kind="${kind}"]`)].find(item => item.textContent.startsWith(name)).click();
   await until(() => who.querySelector('[data-kind="level"]'), "the site's models and levels as last read");

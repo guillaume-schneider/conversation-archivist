@@ -217,10 +217,29 @@ export class RefreshSession {
   }
 
   protected async send<T>(tabId: number, message: unknown): Promise<T> {
-    const reply = await chrome.tabs.sendMessage(tabId, message);
+    let reply;
+    try {
+      reply = await chrome.tabs.sendMessage(tabId, message);
+    } catch (error) {
+      // Chrome's words when the page went away while asked: said as what happened.
+      if (pageReloaded(error)) throw new PageReloaded();
+      throw error;
+    }
     if (reply?.error) throw new Error(reply.error);
     return reply as T;
   }
+}
+
+/** The site's page reloaded or went to another address while it was asked something. */
+export class PageReloaded extends Error {
+  constructor() {
+    super("la page du site s’est rechargée pendant la lecture");
+  }
+}
+
+export function pageReloaded(error: unknown): boolean {
+  return error instanceof PageReloaded ||
+    /message channel closed|Receiving end does not exist|message port closed|Could not establish connection/i.test(error instanceof Error ? error.message : String(error));
 }
 
 export function pause(ms: number): Promise<void> {

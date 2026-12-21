@@ -1,6 +1,6 @@
 import type { RelayChoices, RelaySent, RelayState } from "../../capture/relay";
 import type { ArchiveSummary } from "../../data/schema";
-import { pause, RefreshSession, type RefreshOutcome } from "./refresh";
+import { pageReloaded, pause, RefreshSession, type RefreshOutcome } from "./refresh";
 import { rememberChoices } from "./site-models";
 
 /**
@@ -132,7 +132,13 @@ export class RelaySession extends RefreshSession {
     return this.exclusive(async () => {
       const tabId = await this.connect(progress);
       if (tabId === undefined) throw new Error(this.stopped ? "arrêté" : "conversation introuvable ou connexion requise");
-      const choices = await this.send<RelayChoices>(tabId, { type: "ARCHIVIST_RELAY_MODELS" });
+      // A page that reloads as it opens (ChatGPT's new conversation) is read once more: a read changes nothing.
+      const read = () => this.send<RelayChoices>(tabId, { type: "ARCHIVIST_RELAY_MODELS" });
+      const choices = await read().catch(async error => {
+        if (!pageReloaded(error)) throw error;
+        await pause(2000);
+        return read();
+      });
       rememberChoices(this.archive.provider, choices);
       return choices;
     });

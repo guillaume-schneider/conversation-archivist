@@ -401,18 +401,19 @@ function groupName(item: Element): string {
   return clean(heading?.textContent ?? group.getAttribute("aria-label") ?? "");
 }
 
-async function powerLevels(menu: Element, power: PowerControl | undefined): Promise<RelayModel[]> {
+/** The levels by name; `trace`, for a diagnosis, gets what a slider said at each notch. */
+export async function powerLevels(menu: Element, power: PowerControl | undefined, trace?: string[]): Promise<RelayModel[]> {
   if (!power) return [];
   if (power.kind === "radios") return power.items.map(model).filter(each => each.label);
   if (power.kind === "submenu") return (await openSubmenu(menu, power.trigger)).items.map(model).filter(each => each.label);
-  return sliderLevels(menu, power.slider);
+  return sliderLevels(menu, power.slider, trace);
 }
 
 /**
  * A slider's levels by name: the site only names the one it is on (« High, 3 of 5. »), so each is
  * visited in turn and the slider put back where it was.
  */
-async function sliderLevels(menu: Element, slider: HTMLElement): Promise<RelayModel[]> {
+async function sliderLevels(menu: Element, slider: HTMLElement, trace?: string[]): Promise<RelayModel[]> {
   const min = Number(slider.getAttribute("aria-valuemin") ?? 0);
   const max = Number(slider.getAttribute("aria-valuemax"));
   const start = sliderValue(slider);
@@ -423,6 +424,8 @@ async function sliderLevels(menu: Element, slider: HTMLElement): Promise<RelayMo
     // The announcement follows the slider late: only one that says this position names it (« High, 3 of 5. »).
     const name = reached ? await waitFor(() => sliderNameAt(menu, slider, value - min + 1), 900) : undefined;
     names.push(name ?? "Niveau " + (value - min + 1));
+    trace?.push("cran " + (value - min + 1) + " : " + (reached ? "atteint" : "non atteint") + ", valeur " + slider.getAttribute("aria-valuenow") +
+      ", texte « " + (slider.getAttribute("aria-valuetext") ?? "") + " », annonce « " + clean(menu.querySelector("[role='status']")?.textContent ?? "") + " » → " + names.at(-1));
   }
   await setSlider(slider, start);
   return names.map((label, at) => ({ label, selected: at + min === start }));

@@ -164,7 +164,15 @@ main { max-width: 1180px; margin: 0 auto; padding: 8px 20px 40px; }
   padding: 18px 0;
   border-bottom: 1px solid var(--border);
 }
-.archive h2 { margin: 2px 0 4px; font: 500 20px/1.25 Georgia, serif; }
+/* The pencil and « + Tag » beside the title, however many lines it takes; shown as the row is pointed at. */
+.archive h2 { display: flex; align-items: flex-start; gap: 2px 4px; margin: 2px 0 4px; font: 500 20px/1.25 Georgia, serif; }
+.archive h2 > .title { flex: 0 1 auto; min-width: 0; }
+.archive h2 > .title-field { flex: 1 1 auto; }
+.archive h2 > .rename { flex: none; margin: 1px 0 0 2px; }
+.archive h2 > .tag-add { flex: none; margin-top: 4px; font-family: system-ui, sans-serif; }
+.archive-main :is(.rename, .tag-add) { opacity: 0; transition: opacity .12s ease; }
+.archive:is(:hover, :focus-within) > .archive-main :is(.rename, .tag-add), .archive-main :is(.rename, .tag-add):focus-visible { opacity: 1; }
+@media (hover: none) { .archive-main :is(.rename, .tag-add) { opacity: 1; } }
 .title {
   padding: 0;
   border: 0;
@@ -175,7 +183,7 @@ main { max-width: 1180px; margin: 0 auto; padding: 8px 20px 40px; }
 }
 .rename { margin-left: 6px; padding: 3px; border: 0; border-radius: 6px; background: none; color: var(--text-muted); vertical-align: 2px; opacity: .55; }
 .rename svg { display: block; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
-.archive:hover .rename, .rename:hover, .rename:focus-visible { opacity: 1; }
+.rename:hover, .rename:focus-visible { opacity: 1; }
 .rename:hover { background: var(--hover); color: var(--text-strong); }
 .title-field { width: min(100%, 640px); padding: 2px 8px; font: inherit; color: inherit; border: 1px solid var(--accent-line); border-radius: 6px; background: var(--surface); }
 .title-field:focus { outline: 2px solid var(--accent-line); outline-offset: 1px; }
@@ -565,7 +573,7 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 .tag-remove { padding: 0 8px 0 4px; color: var(--text-faint); font: inherit; background: none; border: 0; border-radius: 0 12px 12px 0; }
 .tag-remove:hover { color: var(--danger); }
 .tag-add { padding: 0 9px; color: var(--text-muted); font-size: 12px; line-height: 1.6; background: none; border: 1px dashed var(--border-strong); border-radius: 12px; opacity: .75; }
-.archive:hover .tag-add, .tag-add:focus-visible, .reader-bar .tag-add { opacity: 1; }
+.tag-add:focus-visible, .reader-bar .tag-add { opacity: 1; }
 .tag-add:hover { color: var(--accent); border-color: var(--accent-line); }
 .tag-input { width: 14ch; padding: 0 9px; font: inherit; font-size: 12px; line-height: 1.6; color: inherit; background: var(--surface); border: 1px solid var(--accent-line); border-radius: 12px; }
 .tag-input:focus { outline: 2px solid var(--accent-line); outline-offset: 1px; }

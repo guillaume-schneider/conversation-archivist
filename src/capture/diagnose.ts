@@ -11,7 +11,7 @@
  */
 import type { ArchivedMessage, Provider } from "../data/schema";
 import {
-  MENU, MENU_ITEM, closeMenus, isChecked, isSubmenu, itemLabel, openModelMenu, openSubmenu, pickers, readMenu, relayControls,
+  MENU, MENU_ITEM, closeMenus, isChecked, isSubmenu, itemLabel, openModelMenu, openSubmenu, pickers, powerLevels, readMenu, relayControls,
   visibleText
 } from "./relay";
 
@@ -113,6 +113,12 @@ export async function relayDiagnose(provider: Provider, messages?: () => Promise
       const read = readMenu(menu);
       out.push("   Lu par l’extension : modèles [" + read.models.map(item => (isChecked(item) ? "✓ " : "") + (itemLabel(item) || "?")).join(" | ") +
         "], puissance : " + (read.power ? read.power.kind : "aucune"));
+      if (read.power) {
+        const trace: string[] = [];
+        const levels = await powerLevels(menu, read.power, trace);
+        out.push("   Niveaux lus : " + (levels.map(level => (level.selected ? "✓ " : "") + level.label).join(" | ") || "aucun"));
+        for (const line of trace) out.push("     " + line);
+      }
       const submenus = Array.from(menu.querySelectorAll<HTMLElement>(MENU_ITEM)).filter(isSubmenu).slice(0, 3);
       for (const trigger of submenus) {
         const { items } = await openSubmenu(menu, trigger);
