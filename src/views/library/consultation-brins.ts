@@ -68,7 +68,7 @@ export function answerActions(answer: Answer, body: HTMLElement) {
     add.hidden = false;
     try {
       const passage = messagePassage(article);
-      if (!passage) throw new Error("Passage indisponible. Ouvrez le fil source pour le retenir.");
+      if (!passage) throw new Error("Passage indisponible. Ouvrez la conversation source pour le retenir.");
       item = await keepAnswer(answer, passage.input);
       await reloadMessageBrins(article);
       feedback.textContent = passage.excerpt ? "Extrait retenu" : "Réponse retenue";

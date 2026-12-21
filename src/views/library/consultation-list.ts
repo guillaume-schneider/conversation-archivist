@@ -77,7 +77,7 @@ export function consultationRow(group: Group, open: () => void, sourceRow: (a: A
   toggle.hidden = !group.sources.length;
   const reveal = (show: boolean) => {
     toggle.setAttribute("aria-expanded", String(show));
-    toggle.textContent = show ? "Masquer les fils" : "Fils sources (" + group.sources.length + ") ▾";
+    toggle.textContent = show ? "Masquer les conversations" : "Conversations sources (" + group.sources.length + ") ▾";
     list.hidden = !show;
     if (show && !list.childElementCount) list.append(...group.sources.map(sourceRow));
   };

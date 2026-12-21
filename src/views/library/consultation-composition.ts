@@ -51,7 +51,7 @@ export function composition(drawer: HTMLElement, current: () => Consultation, bu
   function show(edit: boolean) {
     composing = edit;
     drawer.hidden = false;
-    drawer.setAttribute("aria-label", edit ? "Ma composition" : "Brins des fils");
+    drawer.setAttribute("aria-label", edit ? "Ma composition" : "Brins des conversations");
     drawer.innerHTML = '<div class="compare-bar"></div><div class="passages"></div><div class="compare-bar"></div>';
     adjustable(drawer, "Largeur de la composition");
     const top = drawer.querySelector(".compare-bar")!;
@@ -100,7 +100,7 @@ export function composition(drawer: HTMLElement, current: () => Consultation, bu
         text.textContent = passage.brin.quote.exact;
         card.append(source, text);
       } else if ("key" in item) {
-        card.textContent = "Brin indisponible · restaurez le fil ou retirez ce bloc.";
+        card.textContent = "Brin indisponible · restaurez la conversation ou retirez ce bloc.";
       } else {
         const note = document.createElement("textarea");
         note.placeholder = item.section ? "Titre de section" : "Votre note";

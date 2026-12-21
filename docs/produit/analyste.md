@@ -22,7 +22,7 @@ Désactiver l’Analyste masque aussi les accès à un bilan antérieur et annul
 
 ## Discuter d’une conversation individuelle
 
-Une personne a travaillé pendant 300 messages avec Gemini. Elle sélectionne une proposition, ouvre l’Analyste et demande à Claude « Quelle hypothèse de cette solution n’avons-nous jamais vérifiée ? ». Elle peut aussi choisir Gemini dans un fil séparé. Ce parcours doit rester utile avec un seul fournisseur.
+Une personne a travaillé pendant 300 messages avec Gemini. Elle sélectionne une proposition, ouvre l’Analyste et demande à Claude « Quelle hypothèse de cette solution n’avons-nous jamais vérifiée ? ». Elle peut aussi choisir Gemini dans une conversation séparée. Ce parcours doit rester utile avec un seul fournisseur.
 
 1. **Définir la portée.** Partir de la sélection ou du message ciblé. Sans sélection, inviter à choisir les derniers échanges, une plage de messages, des brins, une distillation antérieure ou toute la conversation. Le défilement ne modifie pas la portée.
 2. **Choisir le destinataire.** Afficher le fournisseur, le modèle si disponible et le volume estimé. Montrer les passages, les omissions et le texte effectivement préparé. Exclure par défaut les autres archives, les pièces jointes, les notes privées et les décisions étrangères au périmètre.

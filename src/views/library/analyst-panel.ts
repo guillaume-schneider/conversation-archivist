@@ -220,7 +220,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     const box = document.createElement("div");
     box.className = "analyst-intro";
     const text = document.createElement("p");
-    text.textContent = "L’Analyste discute de ce que vous lisez avec l’IA de votre choix, dans un fil séparé. " +
+    text.textContent = "L’Analyste discute de ce que vous lisez avec l’IA de votre choix, dans une conversation séparée. " +
       "Rien ne part avant « Envoyer » : vous relisez le texte transmis et choisissez le site. Ses échanges restent liés à ce que vous lisez.";
     const ok = document.createElement("button");
     ok.type = "button";

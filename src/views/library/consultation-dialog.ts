@@ -48,7 +48,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
           <label class="export-analyst" title="Cochez pour joindre les dialogues avec l’Analyste et les décisions"><input type="checkbox" data-export-analyst> avec l’Analyste</label>
           <button data-adviser>✧ Analyste</button>
           <button data-compose>Composer</button>
-          <button type="button" data-delete title="Dissocier les fils">Dissocier</button>
+          <button type="button" data-delete title="Dissocier les conversations">Dissocier</button>
           ${widthPicker(["Compacte", "Confort", "Pleine largeur"])}
         </span>
       </nav>
@@ -344,7 +344,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
         const card = document.createElement("article");
         card.innerHTML = `<div class="compare-bar"><strong></strong><button>Épingler</button></div>
           <small role="status"></small><section><div class="compare-body" tabindex="0"></div></section>
-          <a target="_blank" rel="noopener" hidden>Ouvrir le fil</a>`;
+          <a target="_blank" rel="noopener" hidden>Ouvrir la conversation</a>`;
         const status = card.querySelector("small")!;
         const body = card.querySelector<HTMLElement>(".compare-body")!;
         body.setAttribute("aria-label", "Réponse de " + answerName(answer));
@@ -470,7 +470,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       finally { loading = false; update(); }
     };
     remove.onclick = async () => {
-      if (!confirm("Dissocier les fils et supprimer la consultation, ses décisions et son brouillon, y compris sur les appareils synchronisés ? Les archives sources réapparaîtront séparément. Les conversations sur les sites seront conservées.")) return;
+      if (!confirm("Dissocier les conversations et supprimer la consultation, ses décisions et son brouillon, y compris sur les appareils synchronisés ? Les archives sources réapparaîtront séparément. Les conversations sur les sites seront conservées.")) return;
       loading = true;
       update();
       try {

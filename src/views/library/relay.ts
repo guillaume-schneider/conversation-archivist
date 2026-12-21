@@ -97,7 +97,7 @@ export class RelaySession extends RefreshSession {
         const answered = (state.messageCount >= before + 2 || replyOnly) && state.last?.role === "assistant";
         if (!answered) {
           if (Date.now() - started > FIRST_WORDS_TIMEOUT) return { status: "failed", reason:
-            state.last?.role === "user" ? "Question visible, réponse non détectée. Vérifiez le fil sur le site." :
+            state.last?.role === "user" ? "Question visible, réponse non détectée. Vérifiez la conversation sur le site." :
             "Envoi non confirmé. Vérifiez le site avant de réessayer." };
           continue;
         }

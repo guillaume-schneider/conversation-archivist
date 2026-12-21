@@ -2288,7 +2288,7 @@ async function exportFolder(folder: ArchiveFolder, button: HTMLButtonElement): P
 async function exportConsultation(row: Consultation, button: HTMLButtonElement) {
   const keys = sourceKeys(row);
   const archives = (await listArchives()).filter(a => keys.has(a.key));
-  if (archives.length < keys.size && !confirm("Certains fils sont indisponibles. Exporter les réponses conservées et les fils disponibles ?")) return;
+  if (archives.length < keys.size && !confirm("Certaines conversations sont indisponibles. Exporter les réponses conservées et les conversations disponibles ?")) return;
   const folders = (await listFolders()).filter(folder => archives.some(a => folderOf(a, [folder])));
   await exportArchives(archives, folders, "consultation-" + new Date().toISOString().slice(0, 10), button, "Consultation exportée", row);
 }
@@ -3636,7 +3636,7 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     analystButton.type = "button";
     analystButton.className = "reader-analyst-open";
     analystButton.textContent = "✧ Analyste";
-    analystButton.title = "Discuter de cette conversation avec une IA, dans un fil séparé. Rien ne part sans « Envoyer ».";
+    analystButton.title = "Discuter de cette conversation avec une IA, dans une conversation séparée. Rien ne part sans « Envoyer ».";
     analystButton.hidden = !withAnalyst;
     analystButton.addEventListener("click", () => askAnalyst());
     actions.replaceChildren(analystButton, propose, resume, move, exporter);
