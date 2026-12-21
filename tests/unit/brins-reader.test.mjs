@@ -303,6 +303,18 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   assert.equal(panel.querySelector(".analysis-preview h3").textContent, "Hébergement");
   assert.equal(panel.querySelector("textarea").value, "", "no draft sent or written for the person");
   await until(() => panel.querySelector(".analyst-intro"), "said once what it does");
+  // A request speaks of the conversation: at the start it joins it, in view, before the request itself.
+  const field = panel.querySelector("textarea");
+  const ask = label => [...panel.querySelectorAll("form .analyst-tools button")].find(b => b.textContent === label).click();
+  ask("Retrouver");
+  assert.match(field.value, /^---\ntitre: "Hébergement"[\s\S]*100 Go[\s\S]*\n\nTraite la conversation ci-dessus[\s\S]*Retrouve /);
+  // Joined once: a second request adds only its words.
+  const length = field.value.length;
+  ask("Critiquer");
+  assert.equal(field.value.match(/100 Go/g).length, 1);
+  assert.ok(field.value.length > length);
+  field.value = "";
+  field.dispatchEvent(new page.Event("input"));
   // The whole conversation, only when asked for.
   const context = panel.querySelector(".analyst-tools select");
   context.value = "conversation";

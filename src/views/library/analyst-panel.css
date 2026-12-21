@@ -18,3 +18,14 @@
 .export-analyst { display: inline-flex; align-items: center; gap: 4px; margin-left: -4px; font-size: 13px; color: var(--text-muted); cursor: pointer; white-space: nowrap; }
 .export-analyst[hidden] { display: none; }
 .export-analyst:has(input:disabled) { opacity: .55; cursor: default; }
+/* The Analyste's replies keep a margin for their thread: the needle, awaited, sits on that axis beside the status line. */
+.analyst .compare-history > article { padding-left: 14px; }
+.analyst .compare-history .message.live > section { --thread-x: -10px; }
+.analyst .compare-history .message.awaiting > small { position: relative; }
+.analyst .compare-history .message.awaiting > small::before { content: ""; position: absolute; left: -13px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px color-mix(in oklch, var(--accent) 22%, transparent); animation: live-needle 1.4s ease-in-out infinite; }
+.analyst .compare-history .message.awaiting > section { min-height: 0; }
+.analyst .compare-history .message.awaiting > section::after { content: none; }
+.analyst .compare-history .message.awaiting .compare-body { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .analyst .compare-history .message.awaiting > small::before { animation: none; } }
+.analyst .compare-history .compare-actions:empty { display: none; }
+.analyst .compare-history .compare-actions { margin-top: 4px; }

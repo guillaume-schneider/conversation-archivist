@@ -6,6 +6,7 @@ import { estimateTokens } from "../export/ai-exporter";
 import { answerActions } from "./consultation-brins";
 import { action, adjustable } from "./consultation-reader";
 import { getSetting, setSetting } from "../../data/store";
+import components from "../export/components.css?raw";
 import "./analyst-panel.css";
 
 /** « Afficher l’Analyste »: one setting for both readers, on unless unticked. */
@@ -33,8 +34,11 @@ export interface AnalystSource {
    * A text left empty adds nothing.
    */
   contexts: { id: string; label: string; text(): string; available?(): boolean }[];
-  /** Ready-made requests: each fills the draft, nothing is sent. */
-  requests: { label: string; text: string }[];
+  /**
+   * Ready-made requests: each fills the draft, nothing is sent. `context` names what the request is about:
+   * at the start of a dialogue, if nothing has been joined yet, it is joined with it, in view in the draft.
+   */
+  requests: { label: string; text: string; context?: string }[];
   /** Decisions the person confirmed, local to this source. */
   decisions: { list(): string[]; save(next: string[]): Promise<void> };
   /** The first draft, and what to show with it before anything is sent. */
@@ -69,6 +73,9 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
         <button type="submit">Envoyer</button>
       </div>
     </form>`;
+  const kit = document.createElement("style");
+  kit.textContent = "@scope (.analyst) {" + components + "}";
+  dialog.prepend(kit);
   const close = dialog.querySelector("button")!;
   const form = dialog.querySelector("form")!;
   const field = form.querySelector("textarea")!;
@@ -86,14 +93,17 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   let dismiss!: () => void;
   const closed = new Promise<void>(resolve => { dismiss = resolve; });
   const leave = () => { if (!run && !saving) dismiss(); };
-  function insert(text: string) {
-    field.value = [field.value, text].filter(Boolean).join("\n\n");
+  // Whether the draft already carries what it is about: a context, a passage, or a first draft.
+  let joined = !!source.draft;
+  function insert(...texts: string[]) {
+    field.value = [field.value, ...texts].filter(Boolean).join("\n\n");
     field.focus();
     update();
   }
   context.onchange = () => {
     const choice = source.contexts.find(each => each.id === context.value);
-    if (choice) insert(choice.text());
+    const text = choice?.text();
+    if (text) { joined = true; insert(text); }
     context.value = "";
   };
   async function change(index: number, remove = false) {
@@ -132,7 +142,14 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   memory.onclick = () => { decisions.hidden = !decisions.hidden; };
   const ideas = document.createElement("div");
   ideas.className = "compare-bar analyst-tools";
-  ideas.append(...source.requests.map(request => action(request.label, () => insert(request.text))));
+  // A request speaks of « the joined conversation »: at a dialogue's start, it joins it if nothing is.
+  // Later questions go on the same thread, where the site already has it.
+  ideas.append(...source.requests.map(request => action(request.label, () => {
+    const fresh = !source.history()?.at(-1)?.answers[0]?.source;
+    const about = fresh && !joined && request.context ? source.contexts.find(each => each.id === request.context)?.text() : "";
+    if (about) joined = true;
+    insert(...(about ? [about] : []), request.text);
+  })));
   form.querySelector("label")!.before(ideas);
   // What the draft weighs, said before it is sent: nothing is ever cut without the person.
   const volume = document.createElement("small");
@@ -231,8 +248,12 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     const article = document.createElement("article");
     const section = document.createElement("section");
     section.append(body);
-    article.append(status, section);
+    // Its footer, as in a consultation: the message's tools (moved there once shown) and « + Folio ».
+    const footer = document.createElement("div");
+    footer.className = "compare-bar compare-actions";
+    article.append(status, section, footer);
     history.append(question, article);
+    let kept = false;
     const render = streamAnswer(body, reply);
     const draw = (step?: RelayProgress) => {
       render(step);
@@ -240,7 +261,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
         saved: "Archivée", pending: run ? "En cours…" : "Suivi interrompu",
         unsaved: "Non archivée", stopped: "Suivi arrêté", failed: "Échec"
       })[reply.state]);
-      if (reply.state === "saved") history.append(answerActions(reply, body));
+      if (reply.state === "saved" && !step && !kept) { kept = true; footer.append(answerActions(reply, body)); }
     };
     draw();
     return draw;
@@ -249,16 +270,18 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   if (!source.history()?.at(-1)?.answers[0]?.source) {
     const notice = document.createElement("div");
     notice.className = "analysis-preview";
-    notice.textContent = "Le site choisi recevra ce brouillon dans un nouveau fil avec son modèle par défaut. Retirez les passages que vous ne souhaitez pas partager.";
+    notice.textContent = "Le site choisi recevra ce brouillon dans un nouveau fil, avec le modèle choisi. Retirez les passages que vous ne souhaitez pas partager.";
     history.append(notice);
     const topic = document.createElement("h3");
     topic.textContent = source.topic;
     notice.prepend(topic);
     if (!source.draft) source.start(field, notice, update);
+    joined ||= !!field.value.trim();
   }
   if (source.draft) field.value = source.draft;
   field.placeholder = source.placeholder ?? "Discuter du bilan…";
-  field.oninput = select.onchange = update;
+  field.oninput = () => { if (!field.value.trim()) joined = false; update(); };
+  select.onchange = update;
   const warn = (event: BeforeUnloadEvent) => { if (run) event.preventDefault(); };
   adjustable(dialog, "Largeur de l’analyste");
   stop.onclick = () => run?.stop();
@@ -273,6 +296,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
         history.querySelector(".analysis-preview")?.remove();
         draw = append(entry);
         field.value = "";
+        joined = false;
         history.scrollTop = history.scrollHeight;
       }, (_, step) => draw?.(step), model.value || undefined);
     } catch (error) { alert(String(error)); }

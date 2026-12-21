@@ -19,8 +19,8 @@ export function discuss(row: Consultation, turn: Turn, dialog: HTMLElement, pass
     history: () => turn.analysis,
     send: (run, question, site, started, progress, model) => run.send(row, question, [site], started, progress, model ? { [site]: model } : {}, turn),
     requests: [
-      { label: "Me conseiller", text: "Quels passages méritent d’être retenus et pourquoi ?" },
-      { label: "Présélectionner", text: "Propose des brins à partir de citations exactes, avec leur source et les points restant à vérifier." }
+      { label: "Me conseiller", text: "Quels passages méritent d’être retenus et pourquoi ?", context: "turn" },
+      { label: "Présélectionner", text: "Propose des brins à partir de citations exactes, avec leur source et les points restant à vérifier.", context: "turn" }
     ],
     contexts: [
       { id: "turn", label: "Question et réponses", text: () => [turn.question, ...replies.map(a => sites[a.site] + "\n" + a.markdown)].join("\n\n") },

@@ -38,6 +38,12 @@ const REPLY_TIMEOUT = 15 * 60_000;
 /** A look at the page while the reply is awaited, and while it is written (the page shows it at a steady pace between). */
 const POLL = 700;
 const POLL_WRITING = 350;
+/**
+ * How long a reply must hold still, the site showing no stop button, before it is taken as done. Agents
+ * such as ChatGPT write a line (« Je vais chercher… »), then work, briefly showing no stop button between
+ * steps: two looks in a row are not enough to tell that pause from the end.
+ */
+const SETTLED = 3_000;
 
 export class RelaySession extends RefreshSession {
   private ready = false;
@@ -76,6 +82,7 @@ export class RelaySession extends RefreshSession {
       progress({ phase: "waiting" });
       const started = Date.now();
       let previous: string | undefined;
+      let quiet: number | undefined;
       for (;;) {
         await pause(markdown === undefined ? POLL : POLL_WRITING);
         if (this.stopped) return { status: "stopped", ...(markdown ? { markdown } : {}) };
@@ -96,8 +103,9 @@ export class RelaySession extends RefreshSession {
         }
         markdown = state.last!.markdown;
         progress({ phase: "writing", markdown, html: state.last!.html });
-        // Done once the site stops writing and the text holds still between two looks.
-        if (!state.streaming && markdown === previous && markdown.trim()) break;
+        // Done once the site stops writing and the text has held still for a while.
+        if (state.streaming || markdown !== previous || !markdown.trim()) quiet = undefined;
+        else if (Date.now() - (quiet ??= Date.now()) >= SETTLED) break;
         previous = markdown;
         if (Date.now() - started > REPLY_TIMEOUT) return { status: "failed", reason: "réponse trop longue à venir", markdown };
       }
