@@ -8,12 +8,10 @@
 body:has(> .consultation) { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
 body:has(> .consultation) > .masthead { width: 100%; max-width: none; flex: none; padding: 10px var(--gutter, 20px); }
 .consultation-row > .archive-main > .provider { display: inline-flex; gap: 6px; align-items: center; color: var(--accent); }
-.consultation-row > .source-rows { grid-column: 1 / -1; margin: 0; padding: 0 0 0 12px; list-style: none; border-left: 2px solid var(--accent-line); }
-.consultation-row > .source-rows > :last-child { border-bottom: 0; }
-#archives.selecting .consultation-row { grid-template-columns: minmax(0,1fr) auto; }
+.consultation-row > .source-rows { flex: 1 0 100%; display: grid; gap: 8px; margin: 2px 0 0; padding: 0 0 0 12px; list-style: none; border-left: 2px solid var(--accent-line); }
+.consultation-row > .source-rows > .archive { background: var(--bg); }
 @media (max-width: 780px) {
   body:has(> .consultation) > .masthead { display: none; }
-  #archives.selecting .consultation-row { grid-template-columns: minmax(0,1fr); }
 }
 .consultation :is(button,select) { font-size: 13px; font-weight: 550; }
 .consultation .compare-top { flex-wrap: wrap; }
