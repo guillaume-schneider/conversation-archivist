@@ -13,6 +13,7 @@ Les docs produit prévoient déjà « trois modes d'exécution » : le [moteur l
 | 5 | Moteurs à clé d'API | Fait |
 | 6 | Usages automatiques | Fait : le bilan de fin de tour |
 | 7 | Essais | Prêts, à faire avec de vrais modèles |
+| 8 | Passer d'un site à un moteur local et revenir, dans une même conversation | Proposé |
 
 **Choix proposés.**
 - Le mot est « moteur », déjà employé dans les docs produit.
@@ -118,7 +119,7 @@ Le premier moteur qui n'est pas un relais. Le genre `openai` parle à `/v1/chat/
 
 **Suites et réponses gardées** (4c, fait). Dans « Répondre » d'une conversation archivée, le bouton « Autre moteur » propose les moteurs sans site. En choisir un prépare une suite : le champ devient « Continuer avec … », et le brouillon est gardé. Le menu permet de revenir au site tant que rien n'est envoyé. À la première réponse, une archive `brinfolio` est créée sous le titre « Suite : … », avec `conversation.continues` (l'archive d'origine et son dernier message), dans son dossier et avec ses tags. L'original n'est pas modifié. À chaque question, le moteur reçoit l'original jusqu'à ce message, puis la suite (`continuedHistory`, relu au moment de l'envoi). Sous le titre de la suite, « Suite de « … » (Claude) » ramène à l'original, sur le message où elle s'en détache. Dans les consultations et l'Analyste, une réponse d'un moteur local est gardée dans une conversation tenue ici, une par moteur et par consultation, continuée d'une question à l'autre comme un site garde la sienne. Elle passe à l'état `saved`, avec un `source` vers cette archive (`brinfolio:…`, sans adresse), donc « Retenir » et « Voir le message » marchent comme pour un site. Si l'archive ne peut pas être enregistrée, la réponse reste dans la consultation, à l'état `answered`. La synchronisation accepte ces `source`, et seulement vers une archive `brinfolio`. Attention : une version plus ancienne de Brinfolio les refuse.
 
-**Reste ouvert.** Envoyer l'historique en Format IA quand il dépasse la taille du moteur : aujourd'hui, il part toujours message par message. Laisser répondre un relais dans une conversation tenue ici : il faudrait lui renvoyer tout l'historique en un seul message. Garder une réponse arrêtée en cours de route.
+**Reste ouvert.** Envoyer l'historique en Format IA quand il dépasse la taille du moteur : aujourd'hui, il part toujours message par message. Laisser répondre un relais dans une conversation tenue ici : c'est l'étape 8. Garder une réponse arrêtée en cours de route.
 
 **Ce que ces conversations n'ont pas**, dit au moment du choix : la recherche web, les artefacts, les fichiers et les outils des sites, la mémoire des comptes. Brinfolio n'en reproduit aucun au départ. L'écran se limite au texte, au Markdown, à l'écriture en direct, à « Arrêter », à la copie et à « Retenir ». Les images viennent ensuite, pour les moteurs qui les acceptent.
 
@@ -165,3 +166,39 @@ Les tests unitaires couvrent chaque étape (capacités, filtrage, reconstruction
 9. **Tirer les fils avec le modèle local** (Ollama, CPU seul, Qwen3 4B par exemple), puis avec un site, sur la même conversation. *Attendu :* des fils « Proposé » dans les deux cas ; comparer leur nombre, leur justesse et la durée.
 
 Ce que ces essais révèlent va dans [TODO.md](../TODO.md), ou corrige ce plan.
+
+## Étape 8 — Passer d'un site à un moteur local et revenir, dans une même conversation
+
+**Le besoin.** Aujourd'hui, on va d'un site vers un moteur local par une suite (4c), et l'on change de moteur à chaque message dans une conversation tenue ici (4b). On ne peut pas revenir vers un site. La personne veut alterner : avancer avec un modèle local, prendre l'avis d'un modèle frontière au moment utile, puis repartir en local, sans perdre le fil et sans tout recoller à la main.
+
+**Le principe : un seul endroit fait foi.** C'est la conversation tenue dans Brinfolio. Un site y devient un **moteur à mémoire** : il garde sa propre conversation sur son site, et il ne connaît que ce qu'on lui a envoyé. Un moteur local ou une API reste un **moteur sans mémoire**, qui reçoit tout l'historique à chaque message, comme aujourd'hui. À chaque changement de moteur, on redonne au moteur choisi ce qui lui manque, et seulement cela.
+
+**Le repère « vu jusqu'à ».** La conversation tenue ici garde, pour chaque site qui y a répondu, l'adresse de sa conversation sur le site et le dernier message qu'il connaît (`conversation.threads`, par moteur : `{ url, seen }`). Ce repère avance à chaque échange avec ce site. Il voyage avec l'archive : il ne contient rien de secret.
+
+**Le rattrapage.** Quand on envoie à un site, le message part en deux parties :
+1. Les messages que le site n'a pas vus, en Format IA, sous une consigne nette : « Contexte : la conversation a continué avec Qwen local. Lisez-le, n'y répondez pas. »
+2. La question.
+
+La première fois qu'un site répond dans la conversation, il n'a rien vu : une nouvelle conversation s'ouvre sur le site avec tout l'historique, comme « Reprendre ailleurs ». Ensuite, seuls les échanges écrits depuis son dernier passage partent. Un moteur sans mémoire ne reçoit jamais de rattrapage : il a déjà tout.
+
+**Depuis une conversation d'un site.** Choisir un moteur local dans le menu « Modèle » transforme la conversation en conversation tenue ici, sans geste à part : une suite (4c) dont le site est déjà le premier moteur à mémoire, avec son repère au dernier message archivé. Le bouton « Autre moteur » disparaît. Revenir au site continue sa conversation d'origine, avec le rattrapage.
+
+**Ce que garde l'archive du site.** Le fil sur le site contient désormais ces blocs de rattrapage. Le rattrapage porte une marque reconnaissable (une première ligne fixe). Dans le lecteur, un message qui la porte se replie en « Contexte redonné : 2 échanges avec Qwen local ». La conversation tenue ici reste la lecture de référence, et la réponse du site y est gardée sous son nom, comme celle d'un autre moteur.
+
+**Limites à accepter.**
+- Sur claude.ai ou ChatGPT, la conversation montre ces blocs : rouverte directement sur le site, elle paraît décousue.
+- Un long rattrapage peut dépasser ce que le champ du site accepte. Au-delà d'un seuil, à mesurer pendant les essais, Brinfolio prévient avant d'envoyer. Il peut proposer un résumé par un moteur local, montré et modifiable avant de partir.
+- Le site peut répondre au contexte au lieu de la question. La consigne et l'ordre (le contexte, puis la question) y parent ; l'essai dira si cela suffit.
+- Un site garde des choses que Brinfolio ne voit pas : sa mémoire de compte, ses fichiers, ses artefacts. Le rattrapage ne les transmet pas dans l'autre sens.
+
+**Sous-étapes.**
+
+| | Contenu |
+|---|---|
+| 8a | Le repère par moteur, et le calcul du rattrapage : ce qui manque à un moteur, sous quelle forme. Fonctions pures, testées. |
+| 8b | Les sites dans le menu « Moteur » d'une conversation tenue ici : nouvelle conversation sur le site avec tout l'historique, puis rattrapage. |
+| 8c | Depuis une conversation d'un site, choisir un moteur local la transforme en conversation tenue ici ; revenir au site reprend sa conversation. « Autre moteur » disparaît. |
+| 8d | Dans le lecteur, les messages de rattrapage repliés. Le seuil de taille et l'avertissement. |
+| 8e | Essais : un aller-retour Claude → Qwen local → Claude, puis le même avec ChatGPT ; noter les réponses au contexte et la taille limite de chaque site. |
+
+Les parcours que ce changement modifie sont décrits dans [parcours.md](parcours.md).
