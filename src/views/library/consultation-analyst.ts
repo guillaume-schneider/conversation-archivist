@@ -18,7 +18,7 @@ export function discuss(row: Consultation, turn: Turn, dialog: HTMLElement, pass
     topic: turn.question,
     disable,
     history: () => turn.analysis,
-    send: (run, question, site, started, progress, model) => run.send(row, question, [site], started, progress, model ? { [site]: model } : {}, turn),
+    send: (run, question, engine, started, progress, model) => run.send(row, question, [engine], started, progress, model ? { [engine.id]: model } : {}, turn),
     requests: [
       { label: "Me conseiller", text: "Quels passages méritent d’être retenus et pourquoi ?", context: "turn" },
       { label: "Présélectionner", text: "Propose des brins à partir de citations exactes, avec leur source et les points restant à vérifier.", context: "turn" }

@@ -14,7 +14,8 @@ import { readerSummary, widthPicker } from "../export/reader-controls";
 import "./reply-box.css";
 import "../export/reader-controls.css";
 import "./consultation-reply.css";
-import { answerName } from "../../engines/engine";
+import { answerEngine, answerName } from "../../engines/engine";
+import { listEngines } from "../../data/engines";
 import { ConsultationRun, forget, hasAnalyst, withoutAnalyst, listConsultations, previous, save, sites,
   type Answer, type Consultation, type Turn } from "./consultations";
 import { newConversationUrls, type RelayProgress } from "./relay";
@@ -112,7 +113,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
     }) : undefined;
     let loading = false;
     let row: Consultation;
-    const models = modelPicker(form, () => row, update);
+    const models = modelPicker(form, () => row, update, await listEngines());
     const { choices } = models;
     const recipients = form.querySelector<HTMLElement>(".compare-recipients")!;
     const allSites = recipients.querySelector<HTMLButtonElement>(".all-sites")!;
@@ -151,7 +152,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
     const warn = (event: BeforeUnloadEvent) => {
       if (run) event.preventDefault();
     };
-    const selected = () => choices.filter(c => c.box.checked).map(c => c.site);
+    const selected = () => choices.filter(c => c.box.checked).map(c => c.engine);
     function updateSend() {
       submit.disabled = !!run || loading || analysing || models.pending ||
         selected().length < (row.turns.length ? 1 : 2) || !input.value.trim();
@@ -179,12 +180,12 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       models.update(busy);
       insert.hidden = !row.turns.length;
       insert.disabled = busy;
-      const newSites = targets.filter(site => !previous(row, site)?.source).map(site => sites[site]);
+      const newSites = targets.filter(engine => !previous(row, engine.id)?.source).map(engine => engine.name);
       note.textContent = run ? "Gardez cet onglet ouvert." : models.pending ? "Lecture des modèles en cours…" :
         !enough ? (row.turns.length ? "Choisissez un destinataire." : "Choisissez au moins deux sites.") :
         !row.turns.length ? "Seuls les sites sélectionnés recevront votre question." :
         newSites.length ? "Nouveau fil pour " + newSites.join(", ") :
-        targets.length === 1 ? "Répondre uniquement à " + sites[targets[0]!] :
+        targets.length === 1 ? "Répondre uniquement à " + targets[0]!.name :
         "Chaque site conserve son propre historique.";
     }
 
@@ -292,7 +293,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
         target.onclick = () => {
           const retry = answer.state !== "saved";
           if (retry && input.value.trim() && input.value !== turn.question && !confirm("Remplacer le brouillon par la question précédente ?")) return;
-          for (const { site, box } of choices) box.checked = site === answer.site;
+          for (const { engine, box } of choices) box.checked = engine.id === answerEngine(answer).id;
           if (retry) input.value = turn.question;
           update();
           if (retry) note.textContent = "Vérifiez sur " + sites[answer.site] + " si la question est déjà partie avant de renvoyer.";
@@ -423,7 +424,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
           options();
           if (row.turns.length > 1) history.scrollTop += question.getBoundingClientRect().top - history.getBoundingClientRect().top;
         }, (answer, step) => views.get(answer)?.(step),
-        Object.fromEntries(choices.map(c => [c.site, c.value])));
+        Object.fromEntries(choices.map(c => [c.engine.id, c.value])));
         await activeSend;
       } catch (error) {
         alert("Consultation incomplète. Vérifiez les sites avant de renvoyer. " + String(error));

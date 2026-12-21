@@ -7,7 +7,7 @@ import { RelaySession } from "./relay";
  * its models, stop, close. Shaped on the relay, the only engine that runs yet: one that keeps no
  * dialogue of its own will be given the history when local models come (docs/moteurs.md, step 3).
  */
-export type EngineSession = Pick<RelaySession, "reply" | "stop" | "close" | "archive" | "chooseModel" | "models">;
+export type EngineSession = Pick<RelaySession, "reply" | "stop" | "close" | "archive" | "chooseModel" | "choosePower" | "models">;
 
 /** A session with this engine: in the answer's conversation when there is one, otherwise a new one. */
 export function openEngine(engine: Engine, source?: Answer["source"]): EngineSession {

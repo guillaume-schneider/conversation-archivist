@@ -1,8 +1,9 @@
 import { streamAnswer } from "./consultation-stream";
 import type { RelayProgress } from "./relay";
-import { ConsultationRun, sites, type Answer, type Site, type Turn } from "./consultations";
+import { ConsultationRun, type Answer, type Turn } from "./consultations";
 import { openEngine } from "./engines";
-import { answerName, relayEngine } from "../../engines/engine";
+import { answerEngine, answerName, type Engine } from "../../engines/engine";
+import { listEngines } from "../../data/engines";
 import { estimateTokens } from "../export/ai-exporter";
 import { answerActions } from "./consultation-brins";
 import { action, adjustable } from "./consultation-reader";
@@ -27,7 +28,7 @@ export interface AnalystSource {
   /** The dialogue so far: a single site, one thread. */
   history(): Turn[] | undefined;
   /** Sends one question on that thread, and records it. */
-  send(run: ConsultationRun, question: string, site: Site,
+  send(run: ConsultationRun, question: string, engine: Engine,
     started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void, model?: string): Promise<void>;
   /**
    * « + Contexte »: what the person may add to the draft. `available` says, without making it, whether
@@ -69,7 +70,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
         <textarea rows="7" required></textarea>
       </label>
       <div class="compare-bar">
-        <select required aria-label="Site de l’analyste"><option value="">Choisir un site</option></select>
+        <select required aria-label="Moteur de l’analyste"><option value="">Choisir un moteur</option></select>
         <button type="button" data-stop hidden>Arrêter le suivi</button>
         <button type="submit">Envoyer</button>
       </div>
@@ -80,14 +81,27 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   const close = dialog.querySelector("button")!;
   const form = dialog.querySelector("form")!;
   const field = form.querySelector("textarea")!;
-  const select = form.querySelector<HTMLSelectElement>('[aria-label="Site de l’analyste"]')!;
+  const select = form.querySelector<HTMLSelectElement>('[aria-label="Moteur de l’analyste"]')!;
   const context = form.querySelector<HTMLSelectElement>(".analyst-tools select")!;
   const memory = form.querySelector<HTMLButtonElement>("[data-decisions]")!;
   const decisions = form.querySelector<HTMLElement>(".decision-list")!;
   const send = form.querySelector<HTMLButtonElement>("[type=submit]")!;
   const stop = form.querySelector<HTMLButtonElement>("[data-stop]")!;
   const history = dialog.querySelector<HTMLElement>(".compare-history")!;
-  for (const [site, name] of Object.entries(sites)) select.add(new Option(name, site));
+  // The engines, read once: a dialogue whose engine was deleted since shows it, and cannot go on.
+  let engines: Engine[] = [];
+  const chosen = () => engines.find(engine => engine.id === select.value);
+  void listEngines().then(list => {
+    engines = list;
+    for (const engine of list) select.add(new Option(engine.name, engine.id));
+    const last = source.history()?.at(-1)?.answers[0];
+    if (last?.source && !list.some(engine => engine.id === answerEngine(last).id)) {
+      const gone = new Option(answerName(last) + " (supprimé)", answerEngine(last).id);
+      gone.disabled = true;
+      select.add(gone);
+    }
+    update();
+  });
   for (const choice of source.contexts) context.add(new Option(choice.label, choice.id));
   let run: ConsultationRun | undefined;
   let saving = false;
@@ -166,18 +180,18 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   let listed = "";
   model.onchange = async () => {
     if (model.value !== "load") return update();
-    const site = select.value as Site;
+    const engine = chosen();
     model.value = "";
-    if (!site || listed === site) return;
+    if (!engine || listed === engine.id) return;
     model.disabled = true;
     model.options[1]!.text = "Lecture des modèles…";
     const thread = source.history()?.at(-1)?.answers[0]?.source;
-    const session = openEngine(relayEngine(site), thread);
+    const session = openEngine(engine, thread);
     try {
       const { models } = await session.models();
       for (const option of [...model.options].slice(2)) option.remove();
       for (const item of models) model.add(new Option(item.label, item.label));
-      listed = site;
+      listed = engine.id;
       model.options[1]!.text = models.length ? "Choisir un modèle…" : "Aucun modèle proposé";
     } catch (error) {
       model.options[1]!.text = "Modèles illisibles — réessayer";
@@ -222,7 +236,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   function update() {
     off.disabled = !!run || saving;
     const last = source.history()?.at(-1)?.answers[0];
-    if (last?.source) select.value = last.site;
+    if (last?.source) select.value = answerEngine(last).id;
     select.disabled = !!run || !!last?.source;
     close.disabled = field.disabled = context.disabled = memory.disabled = !!run || saving;
     for (const button of ideas.querySelectorAll("button")) button.disabled = !!run || saving;
@@ -231,13 +245,14 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
       for (const option of [...model.options].slice(2)) option.remove();
       listed = "";
     }
-    model.disabled = !!run || saving || !select.value;
+    model.disabled = !!run || saving || !chosen();
+    model.options[0]!.text = chosen()?.model ? "Modèle du moteur : " + chosen()!.model : "Modèle par défaut";
     const tokens = estimateTokens(field.value);
     volume.textContent = field.value.trim() ? "≈ " + tokens.toLocaleString("fr-FR") + " tokens" +
       (tokens > 60000 ? " · long : certains sites coupent ou refusent un tel volume. Rien n’est retiré sans vous ; réduisez la portée au besoin." : "") : "";
     volume.classList.toggle("long", tokens > 60000);
-    send.disabled = !!run || saving || !select.value || !field.value.trim();
-    send.textContent = select.value ? "Envoyer à " + sites[select.value as Site] : "Envoyer";
+    send.disabled = !!run || saving || !chosen() || !field.value.trim();
+    send.textContent = chosen() ? "Envoyer à " + chosen()!.name : "Envoyer";
   }
   function append(entry: Turn) {
     const question = document.createElement("p");
@@ -293,7 +308,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     update();
     let draw: ((step?: RelayProgress) => void) | undefined;
     try {
-      await source.send(run, field.value, select.value as Site, entry => {
+      await source.send(run, field.value, chosen()!, entry => {
         history.querySelector(".analysis-preview")?.remove();
         draw = append(entry);
         field.value = "";

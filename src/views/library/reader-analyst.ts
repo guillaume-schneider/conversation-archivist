@@ -62,7 +62,7 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     label: "Analyste de la conversation",
     topic: title,
     history: () => analysis.turns,
-    send: (run, question, site, started, progress, model) => run.discuss(analysis.turns, persist, question, [site], started, progress, model),
+    send: (run, question, engine, started, progress, model) => run.discuss(analysis.turns, persist, question, [engine], started, progress, model),
     requests: requests(),
     contexts: [
       ...scopes(archive),

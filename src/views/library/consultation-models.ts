@@ -1,9 +1,10 @@
 import { providerIcon } from "../../shared/provider-icons";
 import { action } from "./consultation-reader";
-import { availableModels, previous, sites, type Consultation, type Site } from "./consultations";
+import { availableModels, previous, type Consultation } from "./consultations";
+import type { Engine } from "../../engines/engine";
 
-/** Each switch controls the recipient. Opening a model menu never adds a recipient. */
-export function modelPicker(form: HTMLFormElement, current: () => Consultation, changed: () => void) {
+/** Each switch controls the recipient: an engine. Opening a model menu never adds a recipient. */
+export function modelPicker(form: HTMLFormElement, current: () => Consultation, changed: () => void, engines: Engine[]) {
   const toolbar = form.querySelector<HTMLElement>(".compare-recipients")!;
   const menu = document.createElement("div");
   menu.className = "compare-model-menu";
@@ -12,12 +13,14 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
   menu.setAttribute("role", "group");
   form.closest(".consultation")!.append(menu);
   let generation = 0;
-  let active: Site | undefined;
+  let active: string | undefined;
   let busy = false;
-  const choices = (Object.keys(sites) as Site[]).map(site => {
+  const choices = engines.map(engine => {
+    const id = engine.id;
     const group = document.createElement("div");
     group.className = "recipient";
-    group.dataset.site = site;
+    group.dataset.engine = id;
+    if (engine.site) group.dataset.site = engine.site;
     const label = document.createElement("label");
     const box = document.createElement("input");
     box.type = "checkbox";
@@ -26,16 +29,16 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
       if (event.target === group && !box.disabled) box.click();
     };
     label.append(box);
-    label.insertAdjacentHTML("beforeend", providerIcon(site));
-    label.append(sites[site]);
+    if (engine.site) label.insertAdjacentHTML("beforeend", providerIcon(engine.site));
+    label.append(engine.name);
     const trigger = action("", () => {
-      if (active === site) return dismiss();
+      if (active === id) return dismiss();
       dismiss();
-      active = site;
+      active = id;
       trigger.setAttribute("aria-expanded", "true");
-      menu.setAttribute("aria-label", "Modèles de " + sites[site]);
+      menu.setAttribute("aria-label", "Modèles de " + engine.name);
       menu.hidden = false;
-      const choice = choices.find(c => c.site === site)!;
+      const choice = choices.find(c => c.engine.id === id)!;
       if (!choice.items.length && !choice.loading) void load(choice);
       else paint(choice);
     }, "choose-model");
@@ -43,7 +46,7 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
     trigger.setAttribute("aria-controls", menu.id);
     group.append(label, trigger);
     toolbar.append(group);
-    return { site, group, box, label, trigger, value: "", loading: false, error: "",
+    return { engine, group, box, label, trigger, value: "", loading: false, error: "",
       items: [] as Awaited<ReturnType<typeof availableModels>> };
   });
   type Choice = typeof choices[number];
@@ -54,7 +57,7 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
   toolbar.append(all);
 
   function dismiss(focus = false) {
-    const trigger = choices.find(c => c.site === active)?.trigger;
+    const trigger = choices.find(c => c.engine.id === active)?.trigger;
     trigger?.setAttribute("aria-expanded", "false");
     if (focus) trigger?.focus();
     active = undefined;
@@ -62,7 +65,7 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
     menu.replaceChildren();
   }
   function position() {
-    const trigger = choices.find(c => c.site === active)?.trigger;
+    const trigger = choices.find(c => c.engine.id === active)?.trigger;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
     const left = Math.max(10, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 10));
@@ -72,10 +75,10 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
     menu.style.top = (above ? rect.top - menu.offsetHeight - 6 : rect.bottom + 6) + "px";
   }
   function paint(c: Choice) {
-    if (active !== c.site) return;
+    if (active !== c.engine.id) return;
     const header = document.createElement("div");
-    header.innerHTML = providerIcon(c.site);
-    header.append(sites[c.site]);
+    if (c.engine.site) header.innerHTML = providerIcon(c.engine.site);
+    header.append(c.engine.name);
     const refresh = action("Actualiser", () => load(c));
     refresh.disabled = c.loading;
     header.append(refresh);
@@ -94,7 +97,7 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
       }
       menu.append(button);
     };
-    option("Par défaut", "", "Utiliser le modèle actif sur le site");
+    option("Par défaut", "", c.engine.model ? "Celui du moteur : " + c.engine.model : "Utiliser le modèle actif sur le site");
     for (const item of c.items) {
       const detail = [item.selected ? "Actif sur le site" : "", item.detail].filter(Boolean).join(" · ");
       option(item.label, item.label, detail);
@@ -114,7 +117,7 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
     paint(c);
     changed();
     try {
-      const items = await availableModels(current(), c.site);
+      const items = await availableModels(current(), c.engine);
       if (version !== generation) return;
       c.items = items;
       if (!items.length) c.error = "Aucun modèle détecté. Vérifiez votre connexion ou gardez le modèle par défaut.";
@@ -159,9 +162,9 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
       generation++;
       dismiss();
       for (const c of choices) {
-        const prior = previous(current(), c.site);
+        const prior = previous(current(), c.engine.id);
         c.box.checked = !!prior?.source;
-        c.value = prior?.requestedModel ?? "";
+        c.value = prior?.requestedModel && prior.requestedModel !== c.engine.model ? prior.requestedModel : "";
         c.items = [];
         c.loading = false;
         c.error = "";
@@ -173,13 +176,13 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
       all.disabled = busy;
       all.hidden = choices.every(c => c.box.checked);
       for (const c of choices) {
-        const name = sites[c.site];
-        const fresh = current().turns.length && !previous(current(), c.site)?.source;
+        const name = c.engine.name;
+        const fresh = current().turns.length && !previous(current(), c.engine.id)?.source;
         c.box.disabled = busy;
         c.label.title = fresh ? name + " · Nouveau fil" : name;
         c.trigger.hidden = !c.box.checked;
         c.trigger.disabled = busy;
-        const caption = c.value || "Par défaut";
+        const caption = c.value || c.engine.model || "Par défaut";
         c.trigger.textContent = c.loading ? "Chargement…" : caption;
         c.trigger.title = "Modèle " + name + " · " + caption;
         c.trigger.setAttribute("aria-label", c.trigger.title);

@@ -14,6 +14,9 @@ const bundle = await build({
 const { ConsultationRun, listConsultations, forget } = await import(
   "data:text/javascript;base64," + Buffer.from(bundle.output[0].code).toString("base64"));
 const noop = () => {};
+/** Each site's own relay engine, as the archives page lists it. */
+const relay = site => ({ id: "relay:" + site, name: site, kind: "relay", site });
+const to = (...names) => names.map(relay);
 const done = site => ({
   status: "done", markdown: site,
   update: { status: "updated", update: { summary: { key: site, url: "https://example.org/" + site } } }
@@ -35,18 +38,18 @@ test("parallel send, partial failure, independent follow-up after reload", async
   });
   const row = { id: "x", turns: [] };
   const run = new ConsultationRun(open);
-  await assert.rejects(run.send(row, "Q", ["claude", "claude"], noop, noop));
-  await assert.rejects(run.send(row, " ", ["claude", "gemini"], noop, noop));
+  await assert.rejects(run.send(row, "Q", to("claude", "claude"), noop, noop));
+  await assert.rejects(run.send(row, " ", to("claude", "gemini"), noop, noop));
   assert.equal(calls.length, 0);
-  await run.send(row, " Q ", ["gemini", "claude", "chatgpt"], noop, noop);
+  await run.send(row, " Q ", to("gemini", "claude", "chatgpt"), noop, noop);
   assert.equal(closed.length, 3);
   assert.ok(calls.every(([, text]) => text === "Q"));
   const [restored] = await listConsultations();
   assert.deepEqual(restored.turns[0].answers.map(a => a.state), ["saved", "failed", "saved"]);
   assert.equal(restored.turns[0].answers[1].markdown, "draft");
   assert.deepEqual(restored.turns[0].answers.map(a => a.engine?.id), ["relay:gemini", "relay:claude", "relay:chatgpt"]);
-  await new ConsultationRun(open).send(restored, "private", ["gemini"], noop, noop);
-  await new ConsultationRun(open).send(restored, "group", ["gemini", "chatgpt"], noop, noop);
+  await new ConsultationRun(open).send(restored, "private", to("gemini"), noop, noop);
+  await new ConsultationRun(open).send(restored, "group", to("gemini", "chatgpt"), noop, noop);
   assert.deepEqual(calls.slice(3), [
     ["gemini", "private", "gemini"], ["gemini", "group", "gemini"], ["chatgpt", "group", "chatgpt"]
   ]);
@@ -71,7 +74,7 @@ test("stop targets all sessions, save failure keeps the reply", async () => {
       stop() { stopped++; gate.resolve(); }, async close() {}
     };
   });
-  const pending = run.send(row, "Q", ["gemini", "claude"], noop, noop);
+  const pending = run.send(row, "Q", to("gemini", "claude"), noop, noop);
   await started.promise;
   assert.equal((await listConsultations())[0].turns[0].answers[0].state, "pending");
   run.stop();
@@ -93,12 +96,12 @@ test("the analyst keeps a separate conversation even when using a participant's 
     },
     async close() {}
   })).send(row, question, targets, noop, noop, {}, turn);
-  await send("Q", ["gemini", "claude"]);
+  await send("Q", to("gemini", "claude"));
   const turn = row.turns[0];
-  await send("selected passages", ["claude"], turn);
-  await send("explain", ["claude"], turn);
-  await assert.rejects(send("private", ["gemini"], turn), /autre site/);
-  await send("follow up", ["claude"]);
+  await send("selected passages", to("claude"), turn);
+  await send("explain", to("claude"), turn);
+  await assert.rejects(send("private", to("gemini"), turn), /autre moteur/);
+  await send("follow up", to("claude"));
   assert.deepEqual(calls.slice(2), [
     ["claude", undefined, "selected passages"], ["claude", "analyst", "explain"], ["claude", "claude", "follow up"]
   ]);
@@ -117,11 +120,11 @@ test("a conversation's dialogue with the Analyste: one site, one thread, kept wh
       return done("bilan");
     },
     async close() {}
-  })).discuss(turns, async () => saved.push(structuredClone(turns)), question, [site], noop, noop);
+  })).discuss(turns, async () => saved.push(structuredClone(turns)), question, to(site), noop, noop);
   await ask("Quelle hypothèse ?", "claude");
   await ask("Et les limites ?", "claude");
-  await assert.rejects(ask("Ailleurs", "gemini"), /autre site/);
-  await assert.rejects(new ConsultationRun().discuss(turns, async () => {}, "Deux", ["claude", "gemini"], noop, noop), /analyste/);
+  await assert.rejects(ask("Ailleurs", "gemini"), /autre moteur/);
+  await assert.rejects(new ConsultationRun().discuss(turns, async () => {}, "Deux", to("claude", "gemini"), noop, noop), /analyste/);
   assert.deepEqual(calls, [["claude", undefined, "Quelle hypothèse ?"], ["claude", "bilan", "Et les limites ?"]]);
   assert.equal(turns.length, 2);
   assert.equal(saved.at(-1).length, 2, "each question and its answer saved by the owner");
@@ -136,10 +139,38 @@ test("only sends after the site confirms the requested model", async () => {
     async reply() { sent.push(site); return done(site); },
     async close() {}
   }));
-  await run.send(row, "Q", ["gemini", "chatgpt"], noop, noop, { gemini: "Pro", chatgpt: "Pro" });
+  await run.send(row, "Q", to("gemini", "chatgpt"), noop, noop, { "relay:gemini": "Pro", "relay:chatgpt": "Pro" });
   assert.deepEqual(sent, ["chatgpt"]);
   assert.match(row.turns[0].answers[0].reason, /non confirmé/);
   assert.equal(row.turns[0].answers[1].requestedModel, "Pro");
+});
+
+test("an engine's own model and power are set on the site and confirmed; each engine keeps its conversation", async () => {
+  const row = { id: "engines", turns: [] };
+  const calls = [];
+  const high = { id: "own:high", name: "Opus · High", kind: "relay", site: "claude", model: "Opus", power: "High" };
+  const plain = relay("claude");
+  const open = levels => ({ id }, source) => {
+    let power = "Low";
+    return {
+      async chooseModel(label) { calls.push([id, "model", label]); },
+      async models() { return { models: [{ label: "Opus", selected: true }], power: { levels: levels.map(label => ({ label, selected: label === power })) } }; },
+      async choosePower(label, index) { calls.push([id, "power", label, index]); power = label; return label; },
+      async reply() { calls.push([id, "reply", source?.key]); return done(id); },
+      async close() {}
+    };
+  };
+  await new ConsultationRun(open(["Low", "High"])).send(row, "Q", [high, plain], noop, noop);
+  assert.deepEqual(calls.filter(c => c[0] === "own:high"), [["own:high", "model", "Opus"], ["own:high", "power", "High", 1], ["own:high", "reply", undefined]],
+    "model, then power, then the question");
+  assert.deepEqual(calls.filter(c => c[0] === "relay:claude"), [["relay:claude", "reply", undefined]], "nothing set on an engine that sets nothing");
+  assert.deepEqual(row.turns[0].answers.map(a => [a.engine.name, a.requestedModel, a.state]), [["Opus · High", "Opus", "saved"], ["claude", undefined, "saved"]]);
+  calls.length = 0;
+  await new ConsultationRun(open(["Low", "High"])).send(row, "Suite", [high, plain], noop, noop);
+  assert.deepEqual(calls.filter(c => c[1] === "reply").map(c => [c[0], c[2]]).sort(), [["own:high", "own:high"], ["relay:claude", "relay:claude"]]);
+  await new ConsultationRun(open(["Low"])).send(row, "Sans puissance", [high], noop, noop);
+  assert.match(row.turns[2].answers[0].reason, /Puissance « High » introuvable/);
+  await assert.rejects(new ConsultationRun(open([])).send(row, "Local", [{ id: "own:q", name: "Qwen local", kind: "openai", url: "http://localhost:11434/v1" }], noop, noop), /pas encore répondre/);
 });
 
 test("the Analyste's model is chosen on its own thread, and confirmed before sending", async () => {
@@ -151,11 +182,11 @@ test("the Analyste's model is chosen on its own thread, and confirmed before sen
     async reply() { return done("bilan"); },
     async close() {}
   }));
-  await run("Thinking").discuss(turns, async () => {}, "Q", ["claude"], noop, noop, "Thinking");
+  await run("Thinking").discuss(turns, async () => {}, "Q", to("claude"), noop, noop, "Thinking");
   assert.deepEqual(chosen, ["Thinking"]);
   assert.equal(turns[0].answers[0].requestedModel, "Thinking");
   assert.equal(turns[0].answers[0].state, "saved");
-  await run("Fast").discuss(turns, async () => {}, "Encore", ["claude"], noop, noop, "Thinking");
+  await run("Fast").discuss(turns, async () => {}, "Encore", to("claude"), noop, noop, "Thinking");
   assert.match(turns[1].answers[0].reason, /non confirmé/);
 });
 
@@ -386,8 +417,8 @@ test("comparison dialog sends only to checked sites and restores Markdown safely
   context.onchange();
   assert.match(analyst.querySelector("textarea").value, /Conserver les sources/);
   assert.equal(analyst.querySelector("[type=submit]").disabled, true);
-  const provider = analyst.querySelector('[aria-label="Site de l’analyste"]');
-  provider.value = "claude";
+  const provider = analyst.querySelector('[aria-label="Moteur de l’analyste"]');
+  provider.value = "relay:claude";
   provider.onchange();
   await analyst.querySelector("form").onsubmit(new w.Event("submit"));
   w.tick();
