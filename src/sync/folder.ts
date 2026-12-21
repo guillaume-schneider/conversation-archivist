@@ -388,6 +388,7 @@ export function checkArchive(archive: StoredArchive): void {
   for (const message of archive.messages) {
     if (message.engine !== undefined && !validEngineRef(message.engine)) delete message.engine;
     if (message.usage !== undefined && !validUsage(message.usage)) delete message.usage;
+    if (message.power !== undefined && (typeof message.power !== "string" || message.power.length > 80)) delete message.power;
   }
   // A site's conversation is opened in a window: only on its own site, never another address.
   const threads = archive.conversation?.threads;

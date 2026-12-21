@@ -64,7 +64,7 @@ test("a conversation held here: its exchanges, each reply signed by its moteur, 
   assert.equal(copy.messages[3].engine.name, "Sonnet API");
 
   // Exported, each reply carries its moteur's name.
-  assert.match(api.exportHtml(two), /<strong>Qwen local<\/strong>[\s\S]*<strong>Sonnet API<\/strong>/);
+  assert.match(api.exportHtml(two), /<strong>Qwen local · qwen3:4b<\/strong>[\s\S]*<strong>Sonnet API<\/strong>/, "signed with its model too");
   assert.match(api.exportMarkdown(two), /### 2\. assistant \(Qwen local\)/);
   assert.match(api.exportForAi(two), /moteur="Qwen local" modèle="qwen3:4b"/);
   assert.match(api.exportForAi(two), /plateforme: Brinfolio/);

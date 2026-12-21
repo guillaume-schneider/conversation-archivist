@@ -72,6 +72,8 @@ export interface ArchivedMessage {
   engine?: EngineRef;
   /** Its tokens, as the API counted them (an answer of a moteur with a key). */
   usage?: TokenUsage;
+  /** In a conversation held here, a site's reply: the power level it was set to. */
+  power?: string;
   text: string;
   markdown: string;
   html: string;

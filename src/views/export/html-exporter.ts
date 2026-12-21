@@ -43,7 +43,10 @@ export function exportHtml(archive: ConversationArchive): string {
   }
   const messages = archive.messages.map((message, index) => {
     // Held in Brinfolio, each reply is signed by the moteur that wrote it.
-    const role = message.role === "assistant" && message.engine ? message.engine.name : roles[message.role] || "Message";
+    // Its model and power too, when they say more than its name: « Gemini · Aide au quotidien · Moyen ».
+    const role = message.role === "assistant" && message.engine
+      ? [message.engine.name, message.model && message.model !== message.engine.name ? message.model : "", message.power ?? ""].filter(Boolean).join(" · ")
+      : roles[message.role] || "Message";
     const body = archive.provider === "gemini" && message.role === "user"
       ? geminiQuestion(renderMessage(message, archive.icons).html, message.rawHtml)
       : archive.provider === HELD ? heldHtml(message) : messageHtml(message, archive.icons);

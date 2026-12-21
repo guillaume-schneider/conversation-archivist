@@ -17,6 +17,63 @@
 #relay-model { max-width: 100%; overflow: hidden; padding: 5px 10px; font: inherit; font-size: 13px; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; background: none; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
 #relay-model:hover:not(:disabled) { color: var(--text); background: var(--hover); }
 #relay-model:disabled { opacity: .55; cursor: default; }
+
+/* Who answers, in a conversation held here (who-answers.ts): a dot says where the message goes. */
+[data-tone] { --tone: var(--text-muted); }
+[data-tone="local"] { --tone: oklch(0.55 0.12 155); }
+[data-tone="api"] { --tone: oklch(0.65 0.13 80); }
+[data-tone="claude"] { --tone: oklch(0.6 0.13 45); }
+[data-tone="chatgpt"] { --tone: oklch(0.5 0.06 240); }
+[data-tone="gemini"] { --tone: oklch(0.55 0.13 260); }
+#relay-model[data-tone]::before, .who-recent[data-tone]::before, .who-engines .who-option[data-tone] .who-option-name::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--tone); vertical-align: 1px; }
+#relay-who { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 10; display: grid; width: min(760px, 92vw); max-height: 70dvh; overflow: auto; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 16px; box-shadow: 0 18px 40px color-mix(in oklch, var(--text) 16%, transparent); font-size: 14px; color: var(--text); }
+#relay-who[hidden] { display: none; }
+#relay-who button { font: inherit; color: inherit; cursor: pointer; }
+#relay-who button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.who-label { font-size: 12px; font-weight: 650; letter-spacing: .02em; color: var(--text-muted); }
+.who-note { font-size: 12px; color: var(--text-muted); }
+.who-note.failed { color: var(--danger); }
+.who-recents { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.who-recent { padding: 5px 12px; font-size: 13px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; }
+.who-recent[aria-pressed="true"], .who-option[aria-checked="true"] { background: var(--accent-wash, var(--hover)); border-color: var(--accent); }
+.who-body { display: flex; flex-wrap: wrap; min-height: 300px; }
+.who-engines { flex: 1 1 220px; max-width: 260px; display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; background: color-mix(in oklch, var(--surface) 92%, var(--text) 2%); border-right: 1px solid var(--border); }
+.who-engines .who-label { padding: 10px 10px 4px; }
+.who-engines .who-label:first-child { padding-top: 0; }
+.who-option { display: grid; gap: 1px; padding: 8px 10px; text-align: left; background: none; border: 1px solid transparent; border-radius: 10px; }
+.who-option:hover { background: var(--hover); }
+.who-option-name { font-weight: 600; }
+.who-option-detail { font-size: 12px; color: var(--text-muted); }
+.who-engines .diagnose { margin-top: 8px; padding: 8px 10px; text-align: left; font-size: 13px; color: var(--text-muted); background: none; border: 0; border-top: 1px solid var(--border); }
+.who-side { flex: 999 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; }
+.who-head h3 { margin: 0; font: 500 20px/1.2 Georgia, serif; }
+.who-where { margin: 4px 0 0; font-size: 13px; color: var(--text-muted); }
+.who-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.who-models { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.who-models .who-option { border-color: var(--border); }
+.who-models p { margin: 0; grid-column: 1 / -1; }
+.who-link { padding: 0; font-size: 12px; color: var(--accent) !important; text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; }
+.who-link:disabled { color: var(--text-muted) !important; text-decoration: none; cursor: progress; }
+.who-levels { display: flex; flex-wrap: wrap; width: fit-content; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 10px; }
+.who-level { padding: 7px 13px; font-size: 13px; background: var(--surface); border: 0; }
+.who-level + .who-level { border-left: 1px solid var(--border); }
+.who-level[aria-checked="true"] { color: white !important; font-weight: 650; background: var(--accent-solid); }
+.who-sends { padding: 10px 12px; font-size: 13px; line-height: 1.5; border-radius: 10px; background: var(--accent-wash, var(--hover)); }
+.who-sends.warn { background: color-mix(in oklch, var(--warning-line, orange) 18%, var(--surface)); }
+.who-sends p { margin: 0; }
+.who-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--border); }
+.who-once { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
+.who-actions { display: flex; gap: 8px; }
+.who-cancel { padding: 8px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.who-use { padding: 8px 16px; font-weight: 650; color: white !important; background: var(--accent-solid); border: 0; border-radius: 10px; }
+.who-use:hover { background: var(--accent-solid-hover); }
+.who-empty { margin: 0; padding: 16px; color: var(--text-muted); }
+/* Under the field, only when there is something to know before sending. */
+#relay-note { padding: 0 6px; font-size: 13px; color: var(--text-muted); }
+#relay-note[hidden], #relay.busy #relay-note { display: none; }
+#relay-note.warn { color: var(--warning, var(--text)); }
+#relay-note button { padding: 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; cursor: pointer; }
+.relay-note-detail { max-height: 16em; margin: 6px 0 0; padding: 10px 12px; overflow: auto; font: 12px/1.5 Consolas, monospace; white-space: pre-wrap; background: var(--hover); border-radius: 8px; }
 /* A suite held here: the archived conversation it goes on from, under its title. */
 .heading .continues { margin: 4px 0 0; font-size: 14px; color: var(--text-muted); }
 .heading .continues a { color: inherit; }
@@ -72,7 +129,7 @@
 
 /* Folded: only a button at the end of the column, which says how a reply is going. */
 #relay.collapsed { width: max-content; max-width: 100%; margin-left: auto; }
-#relay.collapsed .relay-box, #relay.collapsed .relay-foot { display: none; }
+#relay.collapsed .relay-box, #relay.collapsed .relay-foot, #relay.collapsed #relay-note { display: none; }
 #relay:not(.collapsed) #relay-open { display: none; }
 #relay-open { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; font: inherit; font-size: 14px; font-weight: 650; color: white; background: var(--accent-solid); border: 0; border-radius: 20px; box-shadow: 0 6px 20px color-mix(in oklch, var(--text) 16%, transparent); cursor: pointer; }
 #relay-open:hover { background: var(--accent-solid-hover); }

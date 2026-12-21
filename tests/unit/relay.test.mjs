@@ -880,15 +880,21 @@ test("a new conversation with a local moteur: held here, the whole conversation 
   assert.match(root.querySelector("article.message.assistant").textContent, /Deux, bien sûr/);
 
   // The next message to the other moteur, its model chosen: it is given the whole conversation.
-  assert.match(byId(doc, "relay-model").textContent, /^Moteur : Maison · llama/, "the button says it chooses the moteur");
+  assert.match(byId(doc, "relay-model").textContent, /^Maison · llama/, "the chip says who answers");
+  assert.equal(byId(doc, "relay-model").dataset.tone, "local", "its dot: on this machine");
+  // « Qui répond »: the moteurs by where they answer, the chosen one's models; nothing changes before « Utiliser ».
   byId(doc, "relay-model").click();
-  await until(() => byId(doc, "relay-models").querySelector(`[data-kind="engine"]`), "the moteurs offered");
-  [...byId(doc, "relay-models").querySelectorAll(`[data-kind="engine"]`)].find(item => /Atelier/.test(item.textContent)).click();
-  assert.match(byId(doc, "relay-model").textContent, /Atelier/);
-  byId(doc, "relay-model").click();
-  await until(() => [...byId(doc, "relay-models").querySelectorAll(`[data-kind="model"]`)].length === 2, "its models read");
-  [...byId(doc, "relay-models").querySelectorAll(`[data-kind="model"]`)].find(item => /qwen/.test(item.textContent)).click();
-  assert.match(byId(doc, "relay-model").textContent, /Atelier · qwen/);
+  const who = byId(doc, "relay-who");
+  await until(() => who.querySelector(`[data-kind="engine"]`), "the moteurs offered");
+  assert.match(who.querySelector(".who-engines").textContent, /^Sur cette machine/);
+  [...who.querySelectorAll(`[data-kind="engine"]`)].find(item => /Atelier/.test(item.textContent)).click();
+  assert.match(byId(doc, "relay-model").textContent, /^Maison/, "not before « Utiliser »");
+  await until(() => [...who.querySelectorAll(`[data-kind="model"]`)].length === 2, "its models read");
+  [...who.querySelectorAll(`[data-kind="model"]`)].find(item => /qwen/.test(item.textContent)).click();
+  await until(() => /Reçoit toute la conversation/.test(who.querySelector(".who-sends")?.textContent ?? ""), "what will leave, said");
+  who.querySelector(`[data-kind="use"]`).click();
+  assert.equal(who.hidden, true);
+  assert.match(byId(doc, "relay-model").textContent, /^Atelier · qwen/);
   byId(doc, "relay-text").value = "Et 2 + 2 ?";
   press(page, byId(doc, "relay-text"));
   await until(() => /Réponse ajoutée/.test(byId(doc, "relay-status")?.textContent ?? ""), () => "added: " + byId(doc, "relay-status")?.textContent);
@@ -955,21 +961,25 @@ test("an archived conversation goes on with a local moteur in a suite held here:
   assert.equal(sent[1].messages.length, 5);
 
   // Back to Claude, in its own conversation: given first what it has not seen, then the question (docs/moteurs.md, step 8).
-  byId(doc, "relay-model").click();
-  await until(() => [...byId(doc, "relay-models").querySelectorAll('[data-kind="engine"]')].some(item => /^Claude/.test(item.textContent)), "the sites offered");
-  [...byId(doc, "relay-models").querySelectorAll('[data-kind="engine"]')].find(item => /^Claude/.test(item.textContent)).click();
-  assert.match(byId(doc, "relay-model").textContent, /^Moteur : Claude/);
-  // Its models and power as last read on the site (when the suite began), chosen without opening it.
-  const choose = async (kind, name) => {
-    byId(doc, "relay-model").click();
-    await until(() => byId(doc, "relay-models").querySelector(`[data-kind="${kind}"]`), "the site's " + kind + "s as last read");
-    [...byId(doc, "relay-models").querySelectorAll(`[data-kind="${kind}"]`)].find(item => item.textContent.startsWith(name)).click();
-  };
+  const who = byId(doc, "relay-who");
   const windowsBefore = setup.windows.length;
-  await choose("model", "Sonnet 5.5");
-  await choose("level", "Max");
+  byId(doc, "relay-model").click();
+  await until(() => [...who.querySelectorAll('[data-kind="engine"]')].some(item => /^Claude/.test(item.textContent)), "the sites offered");
+  [...who.querySelectorAll('[data-kind="engine"]')].find(item => /^Claude/.test(item.textContent)).click();
+  // Its models and power as last read on the site (when the suite began), chosen without opening it.
+  const pick = (kind, name) => [...who.querySelectorAll(`[data-kind="${kind}"]`)].find(item => item.textContent.startsWith(name)).click();
+  await until(() => who.querySelector('[data-kind="level"]'), "the site's models and levels as last read");
+  pick("model", "Sonnet 5.5");
+  pick("level", "Max");
+  await until(() => /Déjà vu jusqu’au message 2\./.test(who.querySelector(".who-sends")?.textContent ?? ""), () => "what will leave: " + who.querySelector(".who-sends")?.textContent);
+  assert.match(who.querySelector(".who-sends").textContent, /Les 4 messages suivants partiront avant votre question/);
+  who.querySelector('[data-kind="use"]').click();
   assert.equal(setup.windows.length, windowsBefore, "no window opened to choose");
-  assert.match(byId(doc, "relay-model").textContent, /^Moteur : Claude · Sonnet 5\.5 · Max/);
+  assert.match(byId(doc, "relay-model").textContent, /^Claude · Sonnet 5\.5 · Max/);
+  await until(() => !byId(doc, "relay-note").hidden, "the line under the field");
+  assert.equal(byId(doc, "relay-note").querySelector("span").textContent.trim(), "Claude n’a pas vu 4 messages : ils partiront avant votre question.");
+  byId(doc, "relay-note").querySelector("button").click();
+  assert.match(byId(doc, "relay-note").querySelector("pre").textContent, /^\[Brinfolio · contexte\]/, "« Voir »: exactly what leaves");
   byId(doc, "relay-text").value = "Ton avis, Claude ?";
   const opened = setup.windows.length;
   press(page, byId(doc, "relay-text"));

@@ -52,7 +52,7 @@ Archiver une conversation, la ranger dans un dossier, lui mettre des tags, la re
 | Continuer sur son site | « Répondre » dans le lecteur : le message part dans la vraie conversation, par une fenêtre en arrière-plan | Fait |
 | Converser avec un moteur local ou une API | Conversation tenue ici : réponse écrite en direct, moteur et modèle au choix à chaque message (bouton « Moteur : … ») | Fait |
 | Passer d'un site à un moteur local | Menu des modèles → « Continuer ici avec un autre moteur » : une suite ; l'original ne change pas | Fait |
-| Passer d'un moteur local à un site, et revenir | Les sites sont dans le menu « Moteur » ; on leur redonne seulement ce qu'ils n'ont pas vu | Fait, essais à faire : [moteurs.md, étape 8](moteurs.md#étape-8--passer-dun-site-à-un-moteur-local-et-revenir-dans-une-même-conversation) |
+| Passer d'un moteur local à un site, et revenir | Les sites sont dans le panneau « Qui répond » ; on leur redonne seulement ce qu'ils n'ont pas vu | Fait, essais à faire : [moteurs.md, étape 8](moteurs.md#étape-8--passer-dun-site-à-un-moteur-local-et-revenir-dans-une-même-conversation) |
 | Reprendre sur un autre site | « Reprendre ailleurs » : l'ancienne conversation en Format IA comme premier message | Fait |
 
 ### P3 — Comparer
@@ -123,7 +123,7 @@ Toutes ces flèches existent. La boucle de droite à gauche est le cœur du proc
 
 ## Trous et incohérences
 
-1. **Deux gestes voisins pour changer d'interlocuteur.** Le menu des modèles (« Moteur » d'une conversation tenue ici, « Continuer ici avec un autre moteur » d'une conversation d'un site) et « Reprendre ailleurs » (un autre site, en Format IA). Depuis l'étape 8, le menu fait presque tout ; « Reprendre ailleurs » reste pour partir sur un autre site d'une conversation de site, sans passer par une suite. À revoir après les essais.
+1. **Deux gestes voisins pour changer d'interlocuteur.** Le choix de qui répond (le panneau « Qui répond » d'une conversation tenue ici, « Continuer ici avec un autre moteur » d'une conversation d'un site) et « Reprendre ailleurs » (un autre site, en Format IA). Depuis l'étape 8, le menu fait presque tout ; « Reprendre ailleurs » reste pour partir sur un autre site d'une conversation de site, sans passer par une suite. À revoir après les essais.
 2. **Le bilan reste aux consultations.** Une conversation, tenue ici ou d'un site, n'a pas de bilan, alors que le même moteur sans fenêtre pourrait proposer des passages après chaque réponse.
 3. **Une réponse arrêtée est perdue.** Dans une conversation tenue ici, une réponse arrêtée en cours de route n'est pas gardée.
 4. **L'historique part toujours en entier.** Une conversation tenue ici envoie tout son historique, message par message, même quand il dépasse la taille du moteur. Le Format IA ou un résumé sont prévus, pas faits.

@@ -22,6 +22,8 @@ export interface Exchange {
     engine: EngineRef;
     /** The model the moteur says answered, when it says so. */
     model?: string;
+    /** A site's power level it was set to. */
+    power?: string;
     /** Its tokens, when the API counted them. */
     usage?: TokenUsage;
     answeredAt: string;
@@ -54,7 +56,7 @@ export function newHeldConversation(title: string, now: string, continues?: { ke
 }
 
 function message(index: number, role: "user" | "assistant", markdown: string, createdAt: string, doc: Document,
-  author?: { engine: EngineRef; model?: string; usage?: TokenUsage }): ArchivedMessage {
+  author?: { engine: EngineRef; model?: string; power?: string; usage?: TokenUsage }): ArchivedMessage {
   const box = doc.createElement("div");
   box.append(renderMarkdown(markdown, doc, WHOLE));
   return {
@@ -62,7 +64,7 @@ function message(index: number, role: "user" | "assistant", markdown: string, cr
     index,
     role,
     createdAt,
-    ...(author ? { engine: author.engine, authorName: author.engine.name, ...(author.model ? { model: author.model } : {}), ...(author.usage ? { usage: author.usage } : {}) } : {}),
+    ...(author ? { engine: author.engine, authorName: author.engine.name, ...(author.model ? { model: author.model } : {}), ...(author.power ? { power: author.power } : {}), ...(author.usage ? { usage: author.usage } : {}) } : {}),
     text: box.textContent?.trim() ?? markdown,
     markdown,
     html: box.innerHTML,
@@ -85,7 +87,8 @@ export function withExchange(archive: StoredArchive, exchange: Exchange, doc: Do
   copy.messages.push(
     message(index, "user", exchange.question, exchange.askedAt, doc),
     message(index + 1, "assistant", exchange.answer.markdown, exchange.answer.answeredAt, doc,
-      { engine: exchange.answer.engine, ...(exchange.answer.model ? { model: exchange.answer.model } : {}), ...(exchange.answer.usage ? { usage: exchange.answer.usage } : {}) })
+      { engine: exchange.answer.engine, ...(exchange.answer.model ? { model: exchange.answer.model } : {}),
+        ...(exchange.answer.power ? { power: exchange.answer.power } : {}), ...(exchange.answer.usage ? { usage: exchange.answer.usage } : {}) })
   );
   if (thread) {
     const { engineId, ...where } = thread;
