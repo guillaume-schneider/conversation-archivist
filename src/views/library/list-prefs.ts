@@ -35,7 +35,7 @@ export type ListShow = Exclude<keyof ListPrefs, "actions" | "density" | "sort">;
 
 export const LIST_DEFAULTS: ListPrefs = {
   provider: true, folder: true, tags: true, messages: true, media: true, size: true, updated: true, created: true, source: true, excerpts: true,
-  actions: "always", density: "comfortable", sort: "updated"
+  actions: "hover", density: "comfortable", sort: "updated"
 };
 
 /** The switches of « Paramètres », in the order of a row. */

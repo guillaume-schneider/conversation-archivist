@@ -316,20 +316,25 @@
         <div class="actions">
           <button class="open" type="button">Consulter</button>
           <button class="move" type="button" aria-haspopup="menu" title="Ranger dans un dossier">Ranger ▾</button>
-          <span class="export">
-            <select aria-label="Format d’export">
-              <option value="zip">ZIP complet (restaurable)</option>
-              <option value="markdown">Markdown</option>
-              <option value="ai">Format IA (.md)</option>
-              <option value="ai-copy">Format IA, copier</option>
-              <option value="html">HTML autonome</option>
-              <option value="json">JSON</option>
-            </select>
-            <button class="download" type="button">Exporter</button>
-          </span>
-          <a class="source" target="_blank" rel="noopener noreferrer">Conversation d’origine ↗</a>
           <button class="refresh" type="button" title="Ouvre la conversation, la met à jour et la referme">Mettre à jour</button>
           <button class="delete" type="button">Supprimer</button>
+          <details class="more">
+            <summary title="Exporter, conversation d’origine" aria-label="Plus d’actions">⋯</summary>
+            <div class="more-menu">
+              <span class="export">
+                <select aria-label="Format d’export">
+                  <option value="zip">ZIP complet (restaurable)</option>
+                  <option value="markdown">Markdown</option>
+                  <option value="ai">Format IA (.md)</option>
+                  <option value="ai-copy">Format IA, copier</option>
+                  <option value="html">HTML autonome</option>
+                  <option value="json">JSON</option>
+                </select>
+                <button class="download" type="button">Exporter</button>
+              </span>
+              <a class="source" target="_blank" rel="noopener noreferrer">Conversation d’origine ↗</a>
+            </div>
+          </details>
         </div>
       </li>
     </template>

@@ -8,8 +8,8 @@
 body:has(> .consultation) { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
 body:has(> .consultation) > .masthead { width: 100%; max-width: none; flex: none; padding: 10px var(--gutter, 20px); }
 .consultation-row > .archive-main > .provider { display: inline-flex; gap: 6px; align-items: center; color: var(--accent); }
-.consultation-row > .source-rows { flex: 1 0 100%; display: grid; gap: 8px; margin: 2px 0 0; padding: 0 0 0 12px; list-style: none; border-left: 2px solid var(--accent-line); }
-.consultation-row > .source-rows > .archive { background: var(--bg); }
+.consultation-row > .source-rows { flex: 1 0 100%; margin: 6px 0 0; padding: 0 0 0 12px; list-style: none; border-left: 2px solid var(--accent-line); cursor: default; }
+.consultation-row > .source-rows > .archive:last-child { border-bottom: 0; }
 @media (max-width: 780px) {
   body:has(> .consultation) > .masthead { display: none; }
 }

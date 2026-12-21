@@ -127,19 +127,9 @@ body:has(#list-view:not([hidden])) > .masthead { max-width: none; padding-inline
 #list-reset { margin-left: auto; padding: 5px 11px; color: var(--accent); background: none; border: 1px solid transparent; border-radius: 6px; }
 #list-reset:hover:enabled { background: var(--hover); }
 #list-reset:disabled { visibility: hidden; }
-/* Buttons when the row is pointed at, or holds the focus; always where nothing points. */
-#archives.actions-hover .archive .actions { opacity: 0; transition: opacity .15s; }
-#archives.actions-hover .archive:hover .actions, #archives.actions-hover .archive:focus-within .actions { opacity: 1; }
-@media (hover: none) { #archives.actions-hover .archive .actions { opacity: 1; } }
-/* Tighter rows: a smaller title, figures and dates on one line, smaller buttons. */
-#archives.compact { gap: 6px 10px; }
-#archives.compact .archive { padding-top: 8px; padding-bottom: 8px; row-gap: 6px; }
-#archives.compact .archive h2 { margin: 0; font-size: 16.5px; }
-#archives.compact .figures, #archives.compact .dates { display: inline; font-size: 13px; color: var(--text-muted); }
-#archives.compact .figures:not([hidden]) + .dates:not([hidden])::before { content: " · "; }
-#archives.compact .actions { gap: 6px; }
-#archives.compact .actions button, #archives.compact .export select { padding: 4px 9px; font-size: 13px; }
-#archives.compact .source { font-size: 12px; }
+/* Tighter rows: less room above and below, a smaller title. */
+#archives.compact .archive { padding-top: 5px; padding-bottom: 5px; row-gap: 4px; }
+#archives.compact .archive h2 { margin: 0; font-size: 15.5px; }
 .archive-mark {
   width: 24px;
   height: 20px;
@@ -161,36 +151,29 @@ main#list-view { max-width: none; padding-inline: var(--page-gutter); }
 #status { padding: 10px 14px; background: var(--hover); border-radius: 6px; }
 #archives { list-style: none; margin: 0; padding: 0; }
 
-/* The list: cards in one column, read from top to bottom in the order chosen. */
-#archives { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 10px; container: archive-list / inline-size; }
+/* The list: one line per conversation, like a mailbox, read from top to bottom in the order chosen.
+   A row opens where it is clicked; its quick actions show as it is pointed at, the rest behind « ⋯ ». */
+#archives { margin-top: 8px; border-top: 1px solid var(--border); container: archive-list / inline-size; }
 .archive {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 20px;
+  gap: 6px 16px;
   min-width: 0;
-  padding: 14px 16px 14px 18px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  transition: border-color .12s ease, box-shadow .12s ease;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background-color .1s ease;
 }
-.archive:hover { border-color: var(--border-strong); box-shadow: 0 4px 14px light-dark(oklch(0.33 0.05 165 / 0.08), oklch(0 0 0 / 0.35)); }
-.archive > .archive-main { flex: 1 1 340px; min-width: 0; }
-.archive > .archive-main { flex-basis: calc(100% - 48px); }
-/* The actions, a bar at the foot of the card: open, file, export on the left; the rest on the right. */
-.archive > .actions { flex: 1 0 100%; justify-content: flex-start; max-width: none; gap: 4px; margin: 0 -6px -4px; padding-top: 8px; border-top: 1px solid var(--border); }
-.archive > .actions .source { margin-left: auto; }
-.archive > .actions .source[hidden] + .refresh { margin-left: auto; }
-.archive .export select { max-width: 132px; text-overflow: ellipsis; }
-/* A wide card: its actions beside the title rather than under it, so that the card is no taller than its text. */
-@container archive-list (min-width: 1180px) {
-  .archive > .archive-main { flex: 1 1 360px; }
-  .archive > .actions { flex: 0 1 auto; align-self: center; margin: 0; padding: 0; border-top: 0; }
-  .archive > .actions .source { margin-left: 8px; }
-  .archive > .actions .source[hidden] + .refresh { margin-left: 0; }
-}
-/* Title first, then one muted line: site, folder, figures, dates; then the tags, the passages found. */
+#archives .archive { --row-hover: color-mix(in oklch, var(--accent-line) 9%, var(--bg)); }
+.archive:hover { background: var(--row-hover); }
+/* The row whose « ⋯ » is open, above the rows under it. */
+.archive:has(> .actions details[open]) { z-index: 4; }
+.archive > .archive-main { flex: 1 1 calc(100% - 48px); min-width: 0; }
+.archive > .actions { flex: 1 0 100%; justify-content: flex-start; max-width: none; gap: 4px; }
+.archive .actions .open { display: none; }
+/* Narrow: the title, then one muted line of site, folder, figures, dates; then the tags, the passages found. */
 .archive-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .archive-main > h2 { order: -2; flex: 1 0 100%; }
 .archive-main > :is(.tags, .excerpts, .refresh-status) { flex: 1 0 100%; }
@@ -199,8 +182,51 @@ main#list-view { max-width: none; padding-inline: var(--page-gutter); }
 .archive-main > :is(.figures, .dates) { margin: 0; font-size: 13px; color: var(--text-muted); }
 .archive-main > .figures:not([hidden]) ~ .dates:not([hidden])::before { content: "·"; margin-right: 10px; color: var(--text-faint); }
 .archive-main > .analyst-thread { margin: 0; }
+/* Wide: columns that stay in place from one row to the next — site and folder, title and tags,
+   figures, dates, then the actions. */
+@container archive-list (min-width: 900px) {
+  .archive {
+    display: grid;
+    grid-template-columns: [pick] auto [site] 138px [title] minmax(0, 1fr) [figures] minmax(150px, 210px) [dates] 172px [actions] auto;
+    gap: 0 18px;
+    align-items: baseline;
+  }
+  #archives:not(.selecting) .archive { grid-template-columns: [site] 138px [title] minmax(0, 1fr) [figures] minmax(150px, 210px) [dates] 172px [actions] auto; }
+  .archive > .archive-main { display: contents; }
+  .archive > .pick { grid-column: pick; grid-row: 1 / span 2; align-self: center; }
+  .archive-main > .provider { grid-column: site; grid-row: 1; justify-self: start; max-width: 100%; }
+  .archive-main > .folder-chip { grid-column: site; grid-row: 2; justify-self: start; max-width: 100%; margin-top: 4px; }
+  .folder-chip .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .archive-main > h2 { grid-column: title; grid-row: 1; margin: 0; }
+  .archive-main > .tags { grid-column: title; grid-row: 2; margin: 4px 0 0; }
+  .archive-main > .figures { grid-column: figures; grid-row: 1; }
+  .archive-main > .analyst-thread { grid-column: figures; grid-row: 2; justify-self: start; margin-top: 2px; font-size: 12.5px; }
+  .archive-main > .dates { grid-column: dates; grid-row: 1 / span 2; align-self: start; padding-top: 2px; font-variant-numeric: tabular-nums; }
+  .archive-main > .figures:not([hidden]) ~ .dates:not([hidden])::before { content: none; }
+  .dates :is(.date-label, .date-sep) { display: none; }
+  .dates .updated { color: var(--text); }
+  .dates .created { display: block; font-size: 12px; }
+  .archive-main > .refresh-status { grid-column: title / actions; grid-row: 3; }
+  .archive-main > .excerpts { grid-column: title / -1; grid-row: 4; }
+  .archive > .actions { grid-column: actions; grid-row: 1 / span 2; align-self: center; flex-wrap: nowrap; justify-content: flex-end; }
+  .consultation-row > .source-rows { grid-column: 1 / -1; grid-row: 5; }
+}
+/* Actions shown as a row is pointed at, in the wide list: laid over its figures and dates, on the row's own color.
+   In a narrow one, or where nothing points, they stay in sight. */
+@media (hover: hover) {
+  @container archive-list (min-width: 900px) {
+    #archives.actions-hover .archive > .actions { position: absolute; grid-area: auto; inset: 0 0 0 auto; align-self: stretch; align-items: center; padding: 0 12px 0 28px; background: linear-gradient(90deg, transparent, var(--row-hover) 28px); visibility: hidden; opacity: 0; transition: opacity .1s ease; }
+    #archives.actions-hover .archive.picked > .actions { background: linear-gradient(90deg, transparent, var(--row-picked) 28px); }
+    #archives.actions-hover .consultation-row > .actions { bottom: auto; height: 62px; }
+    #archives.actions-hover .archive:is(:hover, :focus-within) > .actions,
+    #archives.actions-hover .archive > .actions:has(details[open]) { visibility: visible; opacity: 1; }
+    #archives.actions-hover .consultation-row:has(.source-rows .archive:hover) > .actions { visibility: hidden; opacity: 0; }
+  }
+}
+/* « Mettre à jour » when the site has something new: seen without pointing. */
+.archive .actions .refresh.wanted { color: var(--warning); font-weight: 600; }
 /* The pencil and « + Tag » beside the title, however many lines it takes; shown as the row is pointed at. */
-.archive h2 { display: flex; align-items: flex-start; gap: 2px 4px; margin: 0 0 2px; font: 500 19px/1.3 Georgia, serif; }
+.archive h2 { display: flex; align-items: flex-start; gap: 2px 4px; margin: 0 0 2px; font: 500 17px/1.35 Georgia, serif; }
 .archive h2 > .title { flex: 0 1 auto; min-width: 0; }
 .archive h2 > .title-field { flex: 1 1 auto; }
 .archive h2 > .rename { flex: none; margin: 1px 0 0 2px; }
@@ -259,17 +285,23 @@ main#list-view { max-width: none; padding-inline: var(--page-gutter); }
 .export button { border-radius: 0 6px 6px 0; }
 .actions .delete { color: var(--danger); border-color: var(--danger-line); }
 .actions .delete:hover { background: var(--danger-wash); }
-/* Beside « Consulter », the other actions quiet until pointed at. */
-.archive .actions button:not(.open), .archive .export select { padding: 5px 8px; font-size: 13.5px; background: transparent; border-color: transparent; color: var(--text-muted); }
-.archive .export { border: 1px solid var(--border); border-radius: 6px; }
-.archive .export select { border-radius: 6px 0 0 6px; }
-.archive .export button { border-left: 1px solid var(--border) !important; border-radius: 0 6px 6px 0; }
-.archive .actions button:not(.open):hover:enabled, .archive .export select:hover { color: var(--text-strong); background: var(--hover); }
-.archive .actions .delete:not(:hover) { color: color-mix(in oklch, var(--danger) 75%, var(--text-muted)); }
-.archive .actions .delete:hover:enabled { color: var(--danger); background: var(--danger-wash); }
-.archive .actions .open { padding: 6px 14px; }
-.archive .source { padding: 5px 6px; font-size: 13px; text-decoration: none; }
-.archive .source:hover { text-decoration: underline; }
+/* A row's actions: quiet text buttons; « ⋯ » opens the export and the link to the site. */
+.archive .actions button:not(.open) { padding: 4px 9px; font-size: 13px; white-space: nowrap; background: transparent; border-color: transparent; color: var(--text-muted); }
+.archive .actions button:not(.open):hover:enabled { color: var(--text-strong); background: var(--surface); border-color: var(--border); }
+.archive .actions .delete:hover:enabled { color: var(--danger); background: var(--danger-wash); border-color: var(--danger-line); }
+.more { position: relative; }
+.more > summary { display: grid; place-items: center; width: 30px; height: 28px; color: var(--text-muted); font-size: 18px; line-height: 1; letter-spacing: .05em; list-style: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary:hover, .more[open] > summary { color: var(--text-strong); background: var(--surface); border-color: var(--border); }
+.more-menu { position: absolute; z-index: 15; top: calc(100% + 4px); right: 0; display: grid; gap: 8px; min-width: 260px; padding: 10px; cursor: default; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 28px light-dark(oklch(0.33 0.05 165 / 0.15), oklch(0 0 0 / 0.5)); }
+.more-menu .export { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.more-menu .export select { flex: 1; min-width: 0; padding: 5px 8px; font-size: 13px; color: var(--text-strong); background: var(--bg); border: 1px solid var(--border-strong); border-radius: 6px; }
+.archive .more-menu .export button { padding: 5px 12px; color: white; font-weight: 600; background: var(--accent-solid); border: 1px solid var(--accent-solid); border-radius: 6px; }
+.archive .more-menu .export button:hover:enabled { color: white; background: var(--accent-solid-hover); }
+.more-menu .export-analyst { flex-basis: 100%; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); }
+.more-menu .source { padding: 6px 2px 0; border-top: 1px solid var(--border); font-size: 13px; text-decoration: none; }
+.more-menu .source:hover { text-decoration: underline; }
+.more-menu:not(:has(.source:not([hidden]))) .source { display: none; }
 .source { font-size: 13px; color: var(--accent); }
 button:disabled { opacity: .6; cursor: default; }
 
@@ -309,7 +341,8 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 #select-mode { margin-left: auto; padding: 6px 12px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; white-space: nowrap; }
 #select-mode:hover { background: var(--hover); }
 #select-mode[aria-pressed="true"] { color: var(--accent); border-color: var(--accent-line); background: var(--accent-wash); }
-#archives.selecting .archive.picked { background: color-mix(in oklch, var(--accent-wash) 70%, var(--surface)); border-color: var(--accent-line); }
+#archives .archive { --row-picked: color-mix(in oklch, var(--accent-line) 16%, var(--bg)); }
+#archives.selecting .archive.picked { background: var(--row-picked); }
 #selection-bar { position: sticky; top: 8px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; padding: 8px 10px 8px 14px; background: var(--accent-wash); border: 1px solid var(--accent-line); border-radius: 10px; box-shadow: 0 6px 18px light-dark(oklch(0.33 0.05 165 / 0.12), oklch(0 0 0 / 0.4)); }
 #selection-bar[hidden] { display: none; }
 .selection-count { font-weight: 650; color: var(--text-strong); font-variant-numeric: tabular-nums; }
@@ -555,8 +588,7 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 #folder-empty { padding: 36px 0; color: var(--text-muted); text-align: center; }
 .folder-chip { display: inline-flex; align-items: center; gap: 6px; margin-left: 0; padding: 1px 9px; border-radius: 10px; font-size: 12px; font-weight: 650; color: var(--folder-ink); background: var(--folder-wash); vertical-align: 1px; }
 /* A filed archive's row carries its folder's color on its edge. */
-.archive[data-color] { box-shadow: inset 4px 0 0 var(--folder); }
-.archive[data-color]:hover { box-shadow: inset 4px 0 0 var(--folder), 0 4px 14px light-dark(oklch(0.33 0.05 165 / 0.08), oklch(0 0 0 / 0.35)); }
+.archive[data-color] { box-shadow: inset 3px 0 0 var(--folder); }
 .folder-chip .dot { width: 8px; height: 8px; }
 .archive.dragging { opacity: .45; }
 

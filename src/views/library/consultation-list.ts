@@ -61,6 +61,18 @@ export function groupMatches(group: Group, terms: string[]) {
   return terms.every(term => text.includes(term));
 }
 
+/** A row opens where it is clicked, outside its buttons, links, fields, tags and the rows inside it;
+ *  in selection, it is ticked instead. Its title stays the button a keyboard opens it with. */
+export function openOnRow(item: HTMLElement, open: () => void): void {
+  item.addEventListener("click", event => {
+    const control = (event.target as Element).closest("button, a, input, select, label, summary, details, textarea, .tags, .excerpts, .source-rows, [contenteditable]");
+    if (control && item.contains(control)) return;
+    if (getSelection()?.toString()) return;
+    if (item.closest("#archives.selecting")) { item.querySelector<HTMLInputElement>(":scope > .pick input")?.click(); return; }
+    open();
+  });
+}
+
 export function consultationRow(group: Group, open: () => void, sourceRow: (a: ArchiveSummary) => HTMLElement,
   date: string, expanded: boolean) {
   const item = document.createElement("li");
@@ -77,6 +89,7 @@ export function consultationRow(group: Group, open: () => void, sourceRow: (a: A
     <ul class="source-rows" hidden></ul>`;
   const title = item.querySelector("button")!;
   title.textContent = group.title;
+  openOnRow(item, open);
   title.onclick = item.querySelector<HTMLButtonElement>(".open")!.onclick = open;
   const provider = item.querySelector(".provider")!;
   for (const site of group.participants) provider.insertAdjacentHTML("beforeend", providerIcon(site));

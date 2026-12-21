@@ -13,7 +13,7 @@ import { renderAgentSettings } from "./agent-settings";
 import { renderEngineSettings } from "./engine-settings";
 import { renderReviewSettings } from "./review-settings";
 import { openConsultations } from "./consultation-dialog";
-import { consultationRow, groupMatches, libraryItems, type Group } from "./consultation-list";
+import { consultationRow, openOnRow, groupMatches, libraryItems, type Group } from "./consultation-list";
 import { analysisRecords, analysisThreads, listAnalyses, readAnalysis, type Analysis } from "../../data/analyses";
 import { serializeAnalyses } from "../../sync/analyses";
 import { analystEnabled, closeReaderAnalyst, openReaderAnalyst } from "./reader-analyst";
@@ -1335,6 +1335,18 @@ function openArchive(key: string, messageId?: string, { analyst = false } = {}):
   void route();
 }
 
+// A row's « ⋯ » closes as one clicks elsewhere, or with Échap.
+document.addEventListener("click", event => {
+  for (const more of document.querySelectorAll<HTMLDetailsElement>("details.more[open]")) if (!more.contains(event.target as Node)) more.open = false;
+});
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  const more = document.querySelector<HTMLDetailsElement>("details.more[open]");
+  if (!more) return;
+  more.open = false;
+  more.querySelector("summary")?.focus();
+});
+
 function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   const template = byId("row") as HTMLTemplateElement;
   const item = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
@@ -1367,12 +1379,18 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
     prefs.size ? formatBytes(summary.sizeBytes) : ""
   ].filter(Boolean);
   find(".figures").textContent = resources.join(" · ");
-  const dates = [
-    prefs.updated ? "Mise à jour le " + formatDate(summary.updatedAt) : "",
-    // The day it was first archived, when it is not that of the update shown beside it.
-    prefs.created && (summary.createdAt !== summary.updatedAt || !prefs.updated) ? "créée le " + formatDate(summary.createdAt) : ""
-  ].filter(Boolean).join(" · ");
-  find(".dates").textContent = dates.charAt(0).toLocaleUpperCase("fr") + dates.slice(1);
+  // Read as one phrase, « Mise à jour le … · créée le … »; in the list's columns, the dates alone.
+  const dates = find(".dates");
+  dates.replaceChildren();
+  const part = (className: string, text: string) => Object.assign(document.createElement("span"), { className, textContent: text });
+  if (prefs.updated) dates.append(part("date-label", "Mise à jour le "), part("updated", formatDate(summary.updatedAt)));
+  // The day it was first archived, when it is not that of the update shown beside it.
+  if (prefs.created && (summary.createdAt !== summary.updatedAt || !prefs.updated)) {
+    if (prefs.updated) dates.append(part("date-sep", " · "));
+    const created = part("created", formatDate(summary.createdAt));
+    created.prepend(prefs.updated ? "créée le " : "Créée le ");
+    dates.append(created);
+  }
   find<HTMLAnchorElement>(".source").href = summary.url;
   if (match) {
     find(".figures").textContent = [plural(match.hits, "passage"), ...resources].join(" · ");
@@ -1382,6 +1400,7 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   }
   const open = () => openArchive(summary.key, match?.excerpts[0]?.messageId);
   find(".title").addEventListener("click", open);
+  openOnRow(item, open);
   find(".rename").addEventListener("click", () => renameInPlace(find(".title"), find(".rename"), summary.key, summary.title, () => void renderList()));
   find(".open").addEventListener("click", open);
   wireExporter(find(".export"), summary.key);

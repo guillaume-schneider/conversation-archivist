@@ -385,16 +385,17 @@ test("the list shows on each row what « Paramètres » says, in this browser, a
   assert.match(item().querySelector(".dates").textContent, /^Créée le /, "the day it was created, alone");
   flip("created");
   await until(() => item().querySelector(".dates").hidden, "no dates at all: their line goes");
+  const list = doc.getElementById("archives");
+  assert.ok(list.classList.contains("actions-hover"), "the actions shown as a row is pointed at, by default");
   const actions = doc.getElementById("list-actions");
-  actions.value = "hover";
+  actions.value = "always";
   actions.dispatchEvent(new page.Event("change"));
   const density = doc.getElementById("list-density");
   density.value = "compact";
   density.dispatchEvent(new page.Event("change"));
-  const list = doc.getElementById("archives");
-  assert.ok(list.classList.contains("actions-hover") && list.classList.contains("compact"));
+  assert.ok(!list.classList.contains("actions-hover") && list.classList.contains("compact"));
   // Kept for this browser: only what differs from the defaults.
-  assert.deepEqual(JSON.parse(page.localStorage.getItem("archivist.list")), { provider: false, size: false, updated: false, created: false, actions: "hover", density: "compact" });
+  assert.deepEqual(JSON.parse(page.localStorage.getItem("archivist.list")), { provider: false, size: false, updated: false, created: false, actions: "always", density: "compact" });
 
   // Back to the defaults.
   doc.getElementById("list-reset").click();
@@ -445,4 +446,25 @@ test("the list is in the order « Paramètres » says, and a search shows its pa
   await until(() => doc.querySelectorAll(".archive .excerpts:not([hidden])").length === 0, "no passages");
   assert.match(doc.querySelector(".archive .figures").textContent, /^1 passage/, "their count stays");
   assert.deepEqual(JSON.parse(page.localStorage.getItem("archivist.list")), { excerpts: false, sort: "size" });
+});
+
+test("a row opens where it is clicked, outside its buttons; « ⋯ » holds the export and the link to the site", async t => {
+  const factory = new IDBFactory();
+  const { page, doc, toWorker, start } = library(t, factory);
+  const archive = archiveOf("gemini:click", "Cliquée");
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive, dropped: [] })).error, undefined);
+  start();
+  await until(() => doc.querySelectorAll(".archive").length === 1, "one row");
+  const item = doc.querySelector(".archive");
+  const more = item.querySelector("details.more");
+  assert.ok(more.querySelector(".export select") && more.querySelector(".source"), "the export and the link behind « ⋯ »");
+  more.querySelector("summary").click();
+  assert.equal(more.open, true);
+  more.querySelector(".export select").click();
+  assert.equal(page.location.search, "", "a click in the menu opens nothing");
+  doc.getElementById("search").click();
+  assert.equal(more.open, false, "the menu closes as one clicks elsewhere");
+  item.querySelector(".figures").click();
+  await until(() => !doc.getElementById("reader").hidden, "the conversation opened from its row");
+  assert.match(page.location.search, /key=gemini%3Aclick/);
 });
