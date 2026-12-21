@@ -12,7 +12,7 @@ Les docs produit prévoient déjà « trois modes d'exécution » : le [moteur l
 | 4 | Conversations tenues dans Brinfolio, avec n'importe quel moteur | Fait |
 | 5 | Moteurs à clé d'API | Fait |
 | 6 | Usages automatiques | Fait : le bilan de fin de tour |
-| 7 | Essais | À faire |
+| 7 | Essais | Prêts, à faire avec de vrais modèles |
 
 **Choix proposés.**
 - Le mot est « moteur », déjà employé dans les docs produit.
@@ -150,8 +150,18 @@ Le bilan d'une consultation, la présélection après chaque réponse et l'analy
 
 ## Étape 7 — Essais
 
-- Tests unitaires : capacités, filtrage par usage, reconstruction du dialogue, copie du moteur dans les réponses, synchronisation de `moteurs.json` sans les clés.
-- Relais : aucun changement visible pour une personne qui n'a créé aucun moteur.
-- Ollama sur Windows, CPU seul : Tirer les fils avec Qwen3 4B, et comparaison de la qualité avec le relais.
-- Une conversation Brinfolio avec deux moteurs, puis la suite locale d'une conversation Claude archivée.
-- Une clé d'API saisie dans un navigateur, absente du dossier de sauvegarde, de Drive et de la base centrale.
+Les tests unitaires couvrent chaque étape (capacités, filtrage, reconstruction du dialogue, moteur copié dans les réponses, `moteurs.json` sans les clés, décompte, plafond, bilan). Les essais vérifient le reste avec de vrais modèles et de vraies clés. Les faire dans l'ordre : chacun prépare le suivant. Noter pour chacun ce qui diffère de « Attendu ».
+
+**Avant de commencer.** Recharger l'extension. Pour l'essai 6 seulement, réinstaller la base centrale (version 5) : `powershell -ExecutionPolicy Bypass -File host\install.ps1 -ExtensionId <id de l'extension>`.
+
+1. **Rien n'a changé pour qui n'a créé aucun moteur.** Dans un profil sans moteur, ouvrir une conversation archivée, « Répondre », une consultation à deux sites, « Tirer les fils ». *Attendu :* comme avant, sans mention de bilan sous le titre des consultations.
+2. **Un modèle local, en conversation.** « Nouvelle conversation » → le moteur local → une question, puis une deuxième en choisissant un autre modèle dans le menu. *Attendu :* aucune fenêtre ; la conversation apparaît dans la liste, icône Brinfolio ; chaque réponse signée de son moteur et de son modèle ; la deuxième tient compte de la première.
+3. **Une suite locale.** Une conversation Claude archivée → « Autre moteur » → le modèle local → une question. *Attendu :* une archive « Suite : … », le lien « Suite de « … » (Claude) » sous son titre ; la conversation Claude inchangée ; le modèle connaît ce qui s'y disait.
+4. **Une clé d'API.** Paramètres → Moteurs → « L'API d'Anthropic, avec une clé » (ou OpenAI, Mistral…) : la clé, « Lire les modèles du moteur », un modèle, des prix, un plafond. *Attendu :* le navigateur demande l'accès au service ; « clé sur cet appareil » dans la liste. Puis une « Nouvelle conversation » avec ce moteur : la réponse s'écrit en direct ; Paramètres → Moteurs montre les tokens du mois et leur coût estimé, à comparer avec la console du service.
+5. **La clé reste ici.** Après une synchronisation : chercher la clé dans `moteurs.json` (dossier de sauvegarde, Drive, base centrale) et dans un export. *Attendu :* introuvable ; dans un autre navigateur synchronisé, le moteur est là, « clé à saisir sur cet appareil », et un envoi dit où la saisir.
+6. **Une API hors de la liste** (Together, Fireworks…), genre « API compatible OpenAI ». *Attendu :* sans la base centrale version 5, le message dit de l'installer ; avec elle, la réponse arrive.
+7. **Le plafond.** Mettre un plafond plus bas que le total du mois, puis envoyer. *Attendu :* rien ne part, le message dit le plafond et où le relever.
+8. **Le bilan avec le modèle local.** Une consultation à deux sites. *Attendu :* sous le titre, le moteur du bilan annoncé ; après les réponses, « Bilan · En préparation », puis des passages cités mot pour mot. « Retenir » en fait un brin (visible dans « Brins ») ; « Écarter » le retire ; « Couper pour cette consultation » : plus de bilan au tour suivant. Juger la qualité : passages pertinents ? combien d'« introuvables » ?
+9. **Tirer les fils avec le modèle local** (Ollama, CPU seul, Qwen3 4B par exemple), puis avec un site, sur la même conversation. *Attendu :* des fils « Proposé » dans les deux cas ; comparer leur nombre, leur justesse et la durée.
+
+Ce que ces essais révèlent va dans [TODO.md](../TODO.md), ou corrige ce plan.
