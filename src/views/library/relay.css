@@ -68,7 +68,7 @@
 .who-recent { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 9px; font-size: 13px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; }
 .who-recent:hover { background: var(--hover); }
 .who-recent[aria-pressed="true"] { background: var(--accent-wash, var(--hover)); border-color: var(--accent); }
-.who-body { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: 400px; min-height: 0; }
+.who-body { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: min(470px, 56dvh); min-height: 0; }
 .who-engines { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; padding: 14px 10px; background: color-mix(in oklch, var(--surface) 94%, var(--text) 3%); border-right: 1px solid var(--border); }
 .who-engines .who-group { padding: 12px 10px 6px; }
 .who-engines .who-group:first-child { padding-top: 0; }
@@ -83,17 +83,23 @@
 /* Only the models scroll: the power and what will leave stay in sight. */
 .who-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden; padding: 18px 22px; }
 .who-side > * { flex-shrink: 0; }
-.who-side > .who-models { flex-shrink: 1; min-height: 58px; overflow: auto; align-content: start; padding: 2px; margin: -2px; }
+.who-side > .who-models { flex-shrink: 1; min-height: 84px; overflow: auto; align-content: start; padding: 2px; margin: -2px; }
 .who-power { display: grid; gap: 8px; justify-items: start; }
 .who-head { display: flex; align-items: center; gap: 12px; }
 .who-badge { display: grid; place-items: center; flex: none; width: 42px; height: 42px; color: var(--tone); background: color-mix(in oklch, var(--tone) 12%, var(--surface)); border-radius: 12px; }
 .who-head h3 { margin: 0; font: 500 21px/1.2 Georgia, serif; }
 .who-where { margin: 3px 0 0; font-size: 13px; color: var(--text-muted); }
 .who-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: -6px; }
-.who-models { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.who-models .who-option { padding-right: 30px; border-color: var(--border); }
+/* The models: one compact line each, the name then what the site says of it, so a long list reads at a glance. */
+.who-models { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+.who-models .who-option { display: flex; align-items: baseline; gap: 6px; min-height: 36px; padding: 7px 28px 7px 11px; border-color: var(--border); border-radius: 10px; }
+.who-models .who-option[hidden] { display: none; }
+.who-models .who-option-name { flex: none; max-width: 100%; font-size: 13.5px; }
+.who-models .who-option-detail { flex: 1 1 0; min-width: 0; font-size: 12px; }
 .who-models .who-option[aria-checked="true"] { border-color: var(--accent); }
-.who-models .who-option[aria-checked="true"]::after { content: "✓"; position: absolute; top: 8px; right: 11px; font-weight: 700; color: var(--accent); }
+.who-models .who-option[aria-checked="true"]::after { content: "✓"; position: absolute; top: 50%; right: 10px; translate: 0 -50%; font-weight: 700; color: var(--accent); }
+.who-filter { width: 100%; padding: 7px 11px; font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.who-filter:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .who-models p { margin: 0; grid-column: 1 / -1; }
 .who-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; font-size: 12px; color: var(--accent) !important; background: none; border: 0; }
 .who-link span { text-decoration: underline; text-underline-offset: 2px; }
@@ -103,13 +109,14 @@
 .who-level + .who-level { border-left: 1px solid var(--border); }
 .who-level:hover { background: var(--hover); }
 .who-level[aria-checked="true"] { color: white !important; font-weight: 650; background: var(--accent-solid); }
-.who-sends { display: flex; align-items: flex-start; gap: 10px; margin-top: auto; padding: 11px 14px; font-size: 13px; line-height: 1.5; color: var(--text); border-radius: 12px; background: var(--accent-wash, var(--hover)); }
+.who-sends { display: flex; align-items: flex-start; gap: 10px; margin-top: auto; padding: 9px 12px; font-size: 12.5px; line-height: 1.5; color: var(--text); border-radius: 12px; background: var(--accent-wash, var(--hover)); }
 .who-sends .who-icon { margin-top: 2px; color: var(--accent); }
 .who-sends.warn { background: color-mix(in oklch, var(--warning-line, orange) 20%, var(--surface)); }
 .who-sends.warn .who-icon { color: var(--warning-line, orange); }
 .who-sends p { margin: 0; }
 .who-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 16px; background: color-mix(in oklch, var(--surface) 94%, var(--text) 3%); border-top: 1px solid var(--border); }
-.who-once { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
+.who-once { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; color: var(--text-muted); cursor: pointer; }
+.who-once input { flex: none; width: auto; margin: 0; accent-color: var(--accent-solid); }
 .who-actions { display: flex; min-width: 0; gap: 8px; }
 .who-cancel { padding: 8px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
 .who-cancel:hover { background: var(--hover); }
@@ -120,7 +127,6 @@
 @container (max-width: 560px) {
   .who-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .who-engines { max-height: 160px; border-right: 0; border-bottom: 1px solid var(--border); }
-  .who-models { grid-template-columns: minmax(0, 1fr); }
 }
 /* Under the field, only when there is something to know before sending. */
 #relay-note { padding: 0 6px; font-size: 13px; color: var(--text-muted); }

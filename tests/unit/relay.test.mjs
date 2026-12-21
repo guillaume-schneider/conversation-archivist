@@ -264,16 +264,17 @@ function addModelPicker(window, { picker, models, details = [], style = "radix",
         <div role="menuitem" aria-label="Power"><span role="slider" aria-valuemin="0" aria-valuemax="${levels.length - 1}" aria-orientation="horizontal" tabindex="-1"></span></div></div>
         <div aria-hidden="true"><div class="models"><div>Select model</div><span class="sr-only">Usage limit reached</span></div></div></div>`);
       const slider = menu.querySelector("[role='slider']");
-      const announce = () => {
-        slider.setAttribute("aria-valuenow", String(level));
-        menu.querySelector("[role='status']").textContent = levels[level] + ", " + (level + 1) + " of " + levels.length + ".";
-      };
+      // The slider moves at once; its announcement follows, late, as on the site.
+      const move = () => slider.setAttribute("aria-valuenow", String(level));
+      const announce = () => { menu.querySelector("[role='status']").textContent = levels[level] + ", " + (level + 1) + " of " + levels.length + "."; };
+      move();
       announce();
       menu.querySelector("[aria-label='Power']").addEventListener("keydown", event => {
         if (event.key === "ArrowRight") level = Math.min(levels.length - 1, level + 1);
         else if (event.key === "ArrowLeft") level = Math.max(0, level - 1);
         else return;
-        window.setTimeout(announce, 20);
+        window.setTimeout(move, 20);
+        window.setTimeout(announce, 400);
       });
       const list = menu.querySelector(".models");
       list.append(...modelItems("div"));

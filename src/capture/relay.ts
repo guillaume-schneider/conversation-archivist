@@ -420,7 +420,9 @@ async function sliderLevels(menu: Element, slider: HTMLElement): Promise<RelayMo
   const names: string[] = [];
   for (let value = min; value <= max; value++) {
     const reached = await setSlider(slider, value);
-    names.push((reached ? sliderName(menu, slider) : undefined) ?? "Niveau " + (value - min + 1));
+    // The announcement follows the slider late: only one that says this position names it (« High, 3 of 5. »).
+    const name = reached ? await waitFor(() => sliderNameAt(menu, slider, value - min + 1), 900) : undefined;
+    names.push(name ?? "Niveau " + (value - min + 1));
   }
   await setSlider(slider, start);
   return names.map((label, at) => ({ label, selected: at + min === start }));
@@ -439,6 +441,17 @@ async function setSlider(slider: HTMLElement, target: number): Promise<boolean> 
   }
   await sleep(60);
   return sliderValue(slider) === target;
+}
+
+/**
+ * The slider's level at this position (from 1): its value text, or an announcement that says the
+ * position (« High, 3 of 5. »); one that says no position is taken as it is.
+ */
+export function sliderNameAt(menu: Element, slider: Element, position: number): string | undefined {
+  const text = slider.getAttribute("aria-valuetext") ?? menu.querySelector("[role='status']")?.textContent ?? "";
+  const at = /,\s*(\d+)\s+(?:of|sur|de)\s+\d+/i.exec(text);
+  if (at && Number(at[1]) !== position) return undefined;
+  return sliderName(menu, slider);
 }
 
 /** The slider's level, as the site names it: its value text, or its announcement (« High, 3 of 5. »). */

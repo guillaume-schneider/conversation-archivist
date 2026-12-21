@@ -175,6 +175,8 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
   let drawn = 0;
   /** The moteur last shown: another one slides its card in. */
   let shown: string | undefined;
+  /** Words that narrow a long list of models; cleared for another moteur. */
+  let filter = "";
 
   const engineOf = () => panel.engines.find(each => each.id === draft.engineId) ?? panel.engines[0];
   const pickEngine = (engine: Engine, choice: WhoChoice = { engineId: engine.id }) => {
@@ -233,6 +235,9 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
   const draw = (): void => {
     const turn = ++drawn;
     const engine = engineOf();
+    // The list stays where it was scrolled when a model or a level is picked.
+    const scrolled = engine?.id === shown ? box.querySelector(".who-models")?.scrollTop ?? 0 : undefined;
+    if (engine?.id !== shown) filter = "";
     box.replaceChildren();
     if (!engine) {
       box.append(make("p", "who-empty", "Aucun moteur ne peut répondre ici : déclarez un modèle local ou une API dans Paramètres → Moteurs."));
@@ -373,7 +378,31 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     }, () => sends.remove());
 
     body.append(list, side);
+    // A long list (a site's, a local server's): narrowed as one types, the chosen one in sight.
+    const options = [...models.querySelectorAll<HTMLElement>('[data-kind="model"]')];
+    if (options.length > 8) {
+      const search = make("input", "who-filter");
+      search.type = "search";
+      search.placeholder = "Filtrer les " + options.length + " modèles";
+      search.setAttribute("aria-label", "Filtrer les modèles");
+      search.value = filter;
+      const narrow = () => {
+        const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+        for (const option of options) option.hidden = !words.every(word => (option.textContent ?? "").toLowerCase().includes(word));
+      };
+      search.addEventListener("input", () => {
+        filter = search.value;
+        narrow();
+      });
+      narrow();
+      side.insertBefore(search, models);
+    }
     box.append(body);
+    if (scrolled !== undefined) models.scrollTop = scrolled;
+    else {
+      const on = models.querySelector<HTMLElement>('[aria-checked="true"]');
+      if (on) models.scrollTop = Math.max(0, on.getBoundingClientRect().top - models.getBoundingClientRect().top - 8);
+    }
 
     // Once, or from now on; then « Utiliser ».
     const foot = make("div", "who-foot");
