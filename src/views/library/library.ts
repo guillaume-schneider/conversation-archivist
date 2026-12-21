@@ -2740,7 +2740,7 @@ function setUpTalk(archive: StoredArchive): void {
     talk = { key: archive.key, engineId: engine?.id ?? "" };
   }
   relayFolder = archive.folderId ?? "";
-  mountRelay(readerRoot(), "Continuer la conversation…", engines.length ? "Gardée ici, dans Brinfolio : le moteur se choisit à chaque message."
+  mountRelay(readerRoot(), "Continuer la conversation…", engines.length ? "Gardée ici, dans Brinfolio."
     : "Aucun moteur ne peut répondre ici : déclarez un modèle local ou une API dans Paramètres → Moteurs.", "Continuer la conversation");
 }
 
@@ -2822,7 +2822,6 @@ function showRelayState(text: string, { busy = false, failed = false } = {}): vo
   relayForm.querySelector<HTMLButtonElement>("#relay-send")!.disabled = busy;
   relayForm.querySelector<HTMLButtonElement>("#relay-model")!.disabled = busy;
   relayForm.querySelector<HTMLButtonElement>("#relay-suite")!.disabled = busy;
-  relayForm.classList.toggle("talk-busy", busy);
   relayForm.querySelector<HTMLElement>("#relay-stop")!.hidden = !busy;
   // Neither a window to show nor a site to diagnose for a conversation held here.
   relayForm.querySelector<HTMLElement>("#relay-show")!.hidden = !failed || !!talk;
@@ -3220,18 +3219,12 @@ function showModelLabel(): void {
   relayForm.querySelector<HTMLElement>("#relay-suite")!.hidden = !(relay?.archive.key && relayOrigin && heldEngines().length);
   const button = relayForm.querySelector<HTMLElement>("#relay-model")!;
   button.title = talk ? "Choisir le moteur, et son modèle" : "Choisir le modèle sur le site";
-  const answers = relayForm.querySelector<HTMLElement>("#relay-engine")!;
-  answers.hidden = true;
   if (talk) {
-    // Held here, the button chooses the moteur: it says so, and the line under the field names who answers next.
+    // Held here, the button chooses the moteur, and says so.
     const engine = heldEngines().find(each => each.id === talk!.engineId);
     const model = talk.model ?? engine?.model;
     const name = engine ? engine.name + (model && model !== engine.name ? " · " + model : "") : "";
     relayForm.querySelector(".relay-model-label")!.textContent = engine ? "Moteur : " + name : "Choisir un moteur";
-    if (engine) {
-      answers.replaceChildren("Répond : " + name + " — ", Object.assign(document.createElement("u"), { textContent: "changer" }));
-      answers.hidden = false;
-    }
     return;
   }
   const choices = modelCache?.session === relay ? modelCache : undefined;
@@ -3441,10 +3434,6 @@ async function choosePower(session: RelaySession, label: string, index: number, 
 }
 
 byId("relay-model").addEventListener("click", () => void openModels());
-byId("relay-engine").addEventListener("click", () => {
-  if (!talk) return;
-  void openTalkModels(talk);
-});
 byId("relay-suite").addEventListener("click", openSuiteMenu);
 byId("relay-models").addEventListener("keydown", event => {
   // The entries and the slider, in order; the slider's own arrows (left, right) move it.

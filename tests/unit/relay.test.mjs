@@ -881,12 +881,6 @@ test("a new conversation with a local moteur: held here, the whole conversation 
 
   // The next message to the other moteur, its model chosen: it is given the whole conversation.
   assert.match(byId(doc, "relay-model").textContent, /^Moteur : Maison · llama/, "the button says it chooses the moteur");
-  assert.equal(byId(doc, "relay-engine").hidden, false);
-  assert.match(byId(doc, "relay-engine").textContent, /^Répond : Maison · llama — changer$/);
-  byId(doc, "relay-engine").click();
-  await until(() => byId(doc, "relay-models").querySelector(`[data-kind="engine"]`), "the line under the field opens the same menu");
-  byId(doc, "relay-engine").click();
-  assert.equal(byId(doc, "relay-models").hidden, true);
   byId(doc, "relay-model").click();
   await until(() => byId(doc, "relay-models").querySelector(`[data-kind="engine"]`), "the moteurs offered");
   [...byId(doc, "relay-models").querySelectorAll(`[data-kind="engine"]`)].find(item => /Atelier/.test(item.textContent)).click();
@@ -895,7 +889,6 @@ test("a new conversation with a local moteur: held here, the whole conversation 
   await until(() => [...byId(doc, "relay-models").querySelectorAll(`[data-kind="model"]`)].length === 2, "its models read");
   [...byId(doc, "relay-models").querySelectorAll(`[data-kind="model"]`)].find(item => /qwen/.test(item.textContent)).click();
   assert.match(byId(doc, "relay-model").textContent, /Atelier · qwen/);
-  assert.match(byId(doc, "relay-engine").textContent, /Répond : Atelier · qwen/);
   byId(doc, "relay-text").value = "Et 2 + 2 ?";
   press(page, byId(doc, "relay-text"));
   await until(() => /Réponse ajoutée/.test(byId(doc, "relay-status")?.textContent ?? ""), () => "added: " + byId(doc, "relay-status")?.textContent);
