@@ -34,7 +34,7 @@ La synchronisation complète échange le manifeste avec la base et la sauvegarde
 ## Audit technique
 
 - Le lecteur de la bibliothèque gère un relais actif pour une conversation. Le dialogue de comparaison possède ses propres sessions et laisse ce lecteur disponible pour ouvrir chaque archive source.
-- [RelaySession](../src/views/library/relay.ts) envoie une question, suit la rédaction et demande une capture. [RefreshSession](../src/views/library/refresh.ts) gère une fenêtre par session. Les tâches de capture sont suivies dans les onglets concernés. Deux fournisseurs distincts peuvent donc travailler en parallèle au niveau de l’extension. Le comportement des sites reste à vérifier avec des comptes réels.
+- [RelaySession](../src/views/library/relay.ts) envoie une question, suit la rédaction et demande une capture. Une réponse est tenue pour finie quand le site n’affiche plus de bouton d’arrêt et que son texte reste immobile pendant 3 secondes. Un agent comme ChatGPT écrit parfois une phrase (« Je vais chercher… »), puis travaille sans bouton d’arrêt visible entre deux étapes : un délai plus court archivait cette phrase à la place de la réponse. [RefreshSession](../src/views/library/refresh.ts) gère une fenêtre par session. Les tâches de capture sont suivies dans les onglets concernés. Deux fournisseurs distincts peuvent donc travailler en parallèle au niveau de l’extension. Le comportement des sites reste à vérifier avec des comptes réels.
 - Le stockage IndexedDB associe une clé à chaque conversation. Une consultation regroupe plusieurs clés. Le prototype utilise les transactions de [store.ts](../src/data/store.ts) pour les comparaisons locales et conserve le format des archives compatible avec le lecteur existant.
 
 ## Contrat du prototype
