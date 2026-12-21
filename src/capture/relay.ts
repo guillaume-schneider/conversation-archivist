@@ -193,6 +193,9 @@ export async function relaySend(provider: Provider, text: string, count: () => P
   data.setData("text/plain", text);
   composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
   await settle();
+  // A long text takes the editor a while to lay out: typing it again then would send it twice.
+  const slow = Math.min(25_000, Math.round(text.length / 3));
+  if (!composer.textContent?.trim() && slow > 1000) await waitFor(() => composer.textContent?.trim() || sendButton(site), slow);
   if (!composer.textContent?.trim() && (provider === "gemini" || !sendButton(site))) {
     document.execCommand("insertText", false, text);
     await settle();
@@ -200,12 +203,13 @@ export async function relaySend(provider: Provider, text: string, count: () => P
   if (provider === "gemini" && !composer.textContent?.trim()) {
     throw new RelayError("Gemini n’a pas inséré la question dans la zone de saisie.");
   }
-  const button = await waitFor(() => sendButton(site), 5000);
+  const button = await waitFor(() => sendButton(site), 5000 + slow);
   if (button) button.click();
   else composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
   // Sent once the site has taken it: a reply under way, a new message, or the composer emptied.
-  const taken = await waitFor(async () => isStreaming(site) || await count() > before || !composer.textContent?.trim(), 8000);
-  if (!taken) throw new RelayError("Le message n’est pas parti : le bouton d’envoi est introuvable ou inactif.");
+  const taken = await waitFor(async () => isStreaming(site) || await count() > before || !composer.textContent?.trim(), 8000 + slow);
+  if (!taken) throw new RelayError("Le message n’est pas parti : le bouton d’envoi est introuvable ou inactif" +
+    (text.length > 20_000 ? " (" + Math.round(text.length / 1000) + " 000 caractères : le site les refuse peut-être)." : "."));
   return { before };
 }
 

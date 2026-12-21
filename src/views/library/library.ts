@@ -144,6 +144,12 @@ interface Talk {
 let talk: Talk | undefined;
 /** The captured conversation « Répondre » answers in: a suite with another engine can go on from it. */
 let relayOrigin: StoredArchive | undefined;
+/** A site's window left open after a message to it failed, in a conversation held here: to see why. */
+let talkWindow: RelaySession | undefined;
+function closeTalkWindow(): void {
+  void talkWindow?.end();
+  talkWindow = undefined;
+}
 /** Replies of held conversations under way, the reader left or not: leaving the page stops them. */
 const talking = new Set<Talk>();
 /** In the address: a site's own relay by the site (as before engines), another engine by its id. */
@@ -2816,6 +2822,7 @@ function endRelay(): void {
   modelCache = undefined;
   composerSetup = undefined;
   talk = undefined; // A reply under way goes on, and is kept: see sendTalk.
+  closeTalkWindow();
   relayOrigin = undefined;
   relayFolder = "";
   brinPicker.close();
@@ -2830,7 +2837,7 @@ function showRelayState(text: string, { busy = false, failed = false } = {}): vo
   relayForm.querySelector<HTMLButtonElement>("#relay-model")!.disabled = busy;
   relayForm.querySelector<HTMLElement>("#relay-stop")!.hidden = !busy;
   // Neither a window to show nor a site to diagnose for a conversation held here.
-  relayForm.querySelector<HTMLElement>("#relay-show")!.hidden = !failed || !!talk;
+  relayForm.querySelector<HTMLElement>("#relay-show")!.hidden = !failed || (!!talk && !talkWindow);
   relayForm.querySelector<HTMLElement>("#relay-diagnose")!.hidden = !failed || !!talk;
   showRelayLabel();
 }
@@ -3000,8 +3007,11 @@ async function sendTalk(): Promise<void> {
   turn.answer.element.scrollIntoView?.({ block: "end" });
   relayText.value = "";
   const askedAt = new Date().toISOString();
+  closeTalkWindow();
   const session = openEngine(engine);
   state.session = session;
+  // A site that did not take the message: its window stays, for « Montrer la conversation ».
+  let keepWindow = false;
   talking.add(state);
   show("Envoi à " + engine.name + "…", { busy: true });
   let written = false;
@@ -3081,6 +3091,8 @@ async function sendTalk(): Promise<void> {
       return;
     }
     const reason = outcome.status === "failed" ? outcome.reason : "";
+    keepWindow = outcome.status === "failed" && session instanceof RelaySession && here();
+    if (keepWindow) talkWindow = session as RelaySession;
     if (!here()) {
       if (reason) status.textContent = "La réponse de " + engine.name + " n’a pas pu être gardée : " + reason + ".";
       return;
@@ -3108,7 +3120,7 @@ async function sendTalk(): Promise<void> {
   } finally {
     delete state.session;
     talking.delete(state);
-    void session.close();
+    if (!keepWindow) void session.close();
   }
 }
 
@@ -3536,11 +3548,14 @@ byId("relay-open").addEventListener("click", () => expandRelay(true, { focus: tr
 byId("relay-close").addEventListener("click", () => expandRelay(false, { focus: true }));
 byId("relay-diagnose").addEventListener("click", () => void diagnoseSite());
 byId("relay-show").addEventListener("click", () => {
-  void relay?.show().then(shown => {
+  void (relay ?? talkWindow)?.show().then(shown => {
     if (!shown) showRelayState("La fenêtre est fermée : le prochain envoi la rouvrira.");
   });
 });
-addEventListener("pagehide", () => void relay?.end());
+addEventListener("pagehide", () => {
+  void relay?.end();
+  closeTalkWindow();
+});
 
 /** Under a suite's title: the archived conversation it goes on from, opened at the message where it parts. */
 async function showOrigin(heading: HTMLElement, from: { key: string; messageId?: string }): Promise<void> {
