@@ -1,4 +1,5 @@
 import { startComparisonBrins, endBrins } from "./brin-reader";
+import { drawReview, keepPassage, reviewEngine, reviewSettings, reviewed, runReview, type ReviewRun } from "./consultation-review";
 import components from "../export/components.css?raw";
 import "../export/reader-messages.css";
 import "./live-motion.css";
@@ -14,7 +15,7 @@ import { readerSummary, widthPicker } from "../export/reader-controls";
 import "./reply-box.css";
 import "../export/reader-controls.css";
 import "./consultation-reply.css";
-import { answerEngine, answerName } from "../../engines/engine";
+import { answerEngine, answerName, capabilities } from "../../engines/engine";
 import { listEngines } from "../../data/engines";
 import { ConsultationRun, continues, forget, hasAnalyst, withoutAnalyst, listConsultations, previous, save, sites,
   type Answer, type Consultation, type Turn } from "./consultations";
@@ -115,7 +116,15 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
     }) : undefined;
     let loading = false;
     let row: Consultation;
-    const models = modelPicker(form, () => row, update, await listEngines());
+    const engines = await listEngines();
+    const models = modelPicker(form, () => row, update, engines);
+    // The bilan at the end of each turn: its engine, announced in the consultation, or why there is none.
+    const reviewChoice = await reviewSettings();
+    // Said under the title when there is one, or when the engine chosen can no longer make it; otherwise quiet.
+    const reviewFound = analystEnabled ? reviewEngine(engines, reviewChoice) : undefined;
+    const reviewWith = reviewFound && ("engine" in reviewFound || (reviewChoice.engineId && !reviewChoice.off)) ? reviewFound : undefined;
+    const reviewViews = new Map<Turn, () => void>();
+    const reviews = new Map<Turn, ReviewRun>();
     const { choices } = models;
     const recipients = form.querySelector<HTMLElement>(".compare-recipients")!;
     const allSites = recipients.querySelector<HTMLButtonElement>(".all-sites")!;
@@ -225,6 +234,46 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       head.querySelector("h1")!.textContent = row.title || row.turns[0]?.question.slice(0, 110) || "Comparer les réponses des IA";
       document.title = head.querySelector("h1")!.textContent + " · Brinfolio";
       head.querySelector("h1")!.append(rename);
+      announceReview(head);
+    }
+
+    /** Under the title: who makes the bilan of each turn, and how to cut it for this consultation. */
+    function announceReview(head: HTMLElement) {
+      head.querySelector(".compare-review-note")?.remove();
+      if (!reviewWith) return;
+      const line = document.createElement("p");
+      line.className = "compare-review-note";
+      if (!("engine" in reviewWith)) line.textContent = reviewWith.reason;
+      else {
+        const { engine } = reviewWith;
+        line.textContent = row.reviewOff ? "Pas de bilan de fin de tour dans cette consultation. "
+          : "Bilan de fin de tour : les réponses de chaque tour partent sans clic à « " + engine.name + " », " +
+            (capabilities(engine).leavesDevice ? "hors de cette machine" : "sur cette machine") + ". ";
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.textContent = row.reviewOff ? "Le rétablir" : "Couper pour cette consultation";
+        toggle.onclick = async () => {
+          if (row.reviewOff) delete row.reviewOff;
+          else {
+            row.reviewOff = true;
+            for (const review of reviews.values()) review.stop();
+          }
+          announceReview(head);
+          if (row.turns.length) await save(row).catch(error => { note.textContent = String(error); });
+        };
+        line.append(toggle);
+      }
+      head.append(line);
+    }
+
+    function startReview(turn: Turn) {
+      if (!reviewWith || !("engine" in reviewWith) || row.reviewOff || reviews.has(turn) || !reviewed(turn).length) return;
+      const review = runReview(row, turn, reviewWith.engine, () => reviewViews.get(turn)?.());
+      reviews.set(turn, review);
+      void review.done.finally(() => {
+        reviews.delete(turn);
+        reviewViews.get(turn)?.();
+      });
     }
     function appendTurn(turn: Turn) {
       const question = document.createElement("div");
@@ -270,6 +319,26 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       tools.append(count, height);
       if (analystEnabled) tools.append(analyst);
       history.append(question, tools, grid);
+      const bilan = document.createElement("div");
+      bilan.className = "compare-review";
+      bilan.setAttribute("aria-live", "polite");
+      history.append(bilan);
+      const drawBilan = () => drawReview(bilan, turn, {
+        keep: async passage => {
+          await keepPassage(turn, passage, () => save(row, turn));
+          drawBilan();
+          panel.reload();
+        },
+        drop: async passage => {
+          passage.state = "dropped";
+          await save(row, turn);
+          drawBilan();
+        },
+        ...(reviewWith && "engine" in reviewWith ? { retry: () => startReview(turn) } : {}),
+        ...(reviews.has(turn) ? { stop: () => reviews.get(turn)?.stop() } : {})
+      });
+      reviewViews.set(turn, drawBilan);
+      if (analystEnabled) drawBilan();
       let reveal: (index: number) => void;
       for (const [index, answer] of turn.answers.entries()) {
         const card = document.createElement("article");
@@ -360,6 +429,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       row = rows.find(item => item.id === id) ?? { id: crypto.randomUUID(), turns: [] };
       views.clear();
       viewsAnalyst.clear();
+      reviewViews.clear();
       observer?.disconnect();
       outline.clear();
       panel.reset();
@@ -415,8 +485,10 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       models.dismiss();
       run = new ConsultationRun();
       update();
+      let sent: Turn | undefined;
       try {
         activeSend = run.send(row, input.value, selected(), turn => {
+          sent = turn;
           if (row.turns.length === 1) history.replaceChildren();
           heading();
           const question = appendTurn(turn);
@@ -436,6 +508,8 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
         outline.filter();
         panel.reload();
         update();
+        // The turn is over: its bilan, without a click, if this consultation has one.
+        if (sent && analystEnabled) startReview(sent);
       }
     };
     stop.onclick = () => run?.stop();
@@ -467,8 +541,10 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       models.destroy();
       endBrins(dialog);
       dialog.remove();
+      // A bilan under way is not finished for nobody: stopped, then saved as such.
+      for (const review of reviews.values()) review.stop();
       // Leaving via browser history must not release the write lock halfway through a turn.
-      if (activeSend || activeAnalysis) await Promise.allSettled([activeSend, activeAnalysis]);
+      if (activeSend || activeAnalysis || reviews.size) await Promise.allSettled([activeSend, activeAnalysis, ...[...reviews.values()].map(review => review.done)]);
       window.removeEventListener("beforeunload", warn);
     }
   });

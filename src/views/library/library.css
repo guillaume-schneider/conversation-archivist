@@ -87,6 +87,10 @@ button { cursor: pointer; }
 .settings-group { margin-top: 26px; }
 .settings-group-title { margin: 0 0 8px; color: var(--text-muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .settings-group .backup { margin-top: 0; }
+/* « Bilan de fin de tour », under the Analyste (review-settings.ts). */
+.review-settings { margin: 14px 0 0; }
+.review-settings label { display: block; margin: 6px 0; }
+.review-settings p { color: var(--text-muted); font-size: 14px; }
 .settings-card { margin-bottom: 8px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
 .settings-hint { margin: 6px 0 0; color: var(--text-muted); font-size: 14px; }
 .settings-hint select { padding: 2px 6px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 5px; font-size: 14px; }

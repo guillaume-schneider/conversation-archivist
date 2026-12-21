@@ -35,7 +35,8 @@ const messageIndexes = new WeakMap<StoredArchive, Map<string, StoredArchive["mes
 /** Bind only unambiguous snapshots, both for rendering and inside a brin transaction. */
 export function sourceMessage(archive: StoredArchive, answer: Answer) {
   const markdown = answer.markdown.trim();
-  if (!markdown || archive.provider !== answer.site) return;
+  // A site's answer is in that site's archive; a moteur's without a site, in a conversation held here.
+  if (!markdown || archive.provider !== (answer.site ?? "brinfolio")) return;
   if (answer.source?.messageId) {
     let index = messageIndexes.get(archive);
     if (!index) {
@@ -50,11 +51,38 @@ export function sourceMessage(archive: StoredArchive, answer: Answer) {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+/** A passage the bilan proposes to keep: quoted word for word from one of the turn's answers (by its index). */
+export interface ReviewPassage {
+  id: string;
+  answer: number;
+  quote: string;
+  why?: string;
+  /** open: in « À examiner »; kept: a brin now; dropped: set aside by the person. */
+  state: "open" | "kept" | "dropped";
+}
+
+/**
+ * The bilan of a turn (docs/moteurs.md, step 6): sent without a click once the turn's answers
+ * are in, to an engine that needs no window. Part of the Analyste: left out with it.
+ */
+export interface TurnReview {
+  engine: EngineRef;
+  model?: string;
+  state: "pending" | "done" | "failed" | "stopped";
+  reason?: string;
+  createdAt: string;
+  passages: ReviewPassage[];
+  /** Quotes the engine gave that were not found word for word in the answers: set aside. */
+  unfound?: number;
+  usage?: TokenUsage;
+}
+
 export interface Turn {
   question: string;
   createdAt: string;
   answers: Answer[];
   analysis?: Turn[];
+  review?: TurnReview;
   /** In a conversation's dialogue with the Analyste: the archive's version it was asked about. */
   archiveVersion?: string;
 }
@@ -71,6 +99,8 @@ export interface Consultation {
   turns: Turn[];
   /** Copied without the Analyste: merging it keeps the dialogue and decisions already here. */
   analystOmitted?: true;
+  /** No bilan at the end of this consultation's turns. */
+  reviewOff?: true;
 }
 
 
@@ -178,7 +208,8 @@ export async function mergeConsultations(rows: ConsultationRecord[], restore = f
           const mine = (kept.result as StoredTurn[]).map(stored => stored.turn);
           const turns = plain.turns.map((turn, i) => {
             const same = mine[i];
-            return same?.analysis && same.createdAt === turn.createdAt && same.question === turn.question ? { ...turn, analysis: same.analysis } : turn;
+            if (!same || same.createdAt !== turn.createdAt || same.question !== turn.question) return turn;
+            return { ...turn, ...(same.analysis ? { analysis: same.analysis } : {}), ...(same.review ? { review: same.review } : {}) };
           });
           put(tx, { ...plain, turns, ...(local.decisions ? { decisions: local.decisions } : {}) });
         };
@@ -196,7 +227,7 @@ export function sourceKeys(row: Consultation) {
 /** The consultation as the sites answered it: no dialogue with the Analyste, no decisions made with it. */
 export function withoutAnalyst<T extends Consultation>(row: T): T {
   const { decisions: _, ...rest } = row;
-  return { ...rest, turns: row.turns.map(({ analysis: __, ...turn }) => turn), analystOmitted: true } as T;
+  return { ...rest, turns: row.turns.map(({ analysis: __, review: ___, ...turn }) => turn), analystOmitted: true } as T;
 }
 
 /** The conversations in which the Analyste answered: archives like the others, but its own. */
@@ -214,7 +245,7 @@ export async function analystInBackups() {
 }
 
 export function hasAnalyst(row: Consultation) {
-  return !!row.decisions?.length || row.turns.some(t => t.analysis?.length);
+  return !!row.decisions?.length || row.turns.some(t => t.analysis?.length || t.review);
 }
 
 /** The archives the backups leave out: the Analyste's own, when it is not included. */

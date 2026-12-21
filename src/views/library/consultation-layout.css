@@ -173,3 +173,14 @@ body:has(> .consultation) > .masthead { width: 100%; max-width: none; flex: none
 .compare-focus > article > section { margin-top: 20px; }
 
 .compare-actions .bf-message-tools { margin: 0; }
+/* The bilan at the end of a turn (consultation-review.ts): its state, then the passages to examine. */
+.compare-review { margin: 4px 0 28px; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 10px; font-size: 14px; }
+.compare-review > .compare-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-muted); font-size: 13px; }
+.compare-review > .compare-bar b { color: var(--accent); }
+.compare-review ol { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 10px; }
+.compare-review blockquote { margin: 0 0 2px; padding-left: 10px; border-left: 3px solid var(--accent); color: var(--text); }
+.compare-review small { display: block; color: var(--text-muted); }
+.compare-review li .compare-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.compare-review .kept { color: var(--accent); }
+.compare-review-note { margin: -16px 0 20px; font-size: 13px; color: var(--text-muted); }
+.compare-review-note button { margin-left: 4px; }

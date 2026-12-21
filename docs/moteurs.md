@@ -11,7 +11,7 @@ Les docs produit prévoient déjà « trois modes d'exécution » : le [moteur l
 | 3 | Moteur local, par le programme local | Fait |
 | 4 | Conversations tenues dans Brinfolio, avec n'importe quel moteur | Fait |
 | 5 | Moteurs à clé d'API | Fait |
-| 6 | Usages automatiques | À faire |
+| 6 | Usages automatiques | Fait : le bilan de fin de tour |
 | 7 | Essais | À faire |
 
 **Choix proposés.**
@@ -140,6 +140,13 @@ Le premier moteur qui n'est pas un relais. Le genre `openai` parle à `/v1/chat/
 ## Étape 6 — Usages automatiques
 
 Le bilan d'une consultation, la présélection après chaque réponse et l'analyse en arrière-plan envoient sans clic. Ils n'acceptent que des moteurs `background`. Leur destinataire est annoncé quand on les active, comme le prévoit [analyste.md](produit/analyste.md). Par défaut, ils sont limités aux moteurs qui ne quittent pas la machine. Si le moteur choisi est indisponible, l'usage s'arrête et le dit, sans en prendre un autre.
+
+**Le bilan de fin de tour** (fait, [consultation-review.ts](../src/views/library/consultation-review.ts)), premier et seul usage automatique, dans la première version que décrit [analyste.md](produit/analyste.md#le-bilan-de-fin-de-tour) : une présélection de brins. Quand un tour de consultation est fini, la question et les réponses écrites partent sans clic au moteur du bilan, qui propose au plus 8 passages, cités mot pour mot avec le numéro de leur réponse et une raison. Seules les citations retrouvées dans leur réponse sont gardées (Markdown, guillemets et espaces mis à part) ; les autres sont comptées « introuvables ». Les passages attendent sous le tour, dans « À examiner » : « Retenir » en fait un brin de l'archive de la réponse (retrouvé dans le texte archivé malgré les différences d'espaces), « Écarter » le retire. Le bilan est gardé sur le tour (`turn.review`, synchronisé dans `consultations.json`) et fait partie de l'Analyste : il en suit le réglage de sauvegarde et disparaît avec lui.
+- **Le moteur.** Paramètres → Analyste → « Préparer un bilan à la fin de chaque tour de consultation » (actif par défaut), « Moteur du bilan » et « Autoriser un moteur hors de cette machine ». Seuls les moteurs sans fenêtre sont proposés (`background` : un modèle local, une API ; jamais un relais) ; une API n'est choisissable qu'une fois autorisée. Sans choix, c'est le premier modèle de cette machine ; sans modèle local, aucun bilan n'est fait, et rien ne le dit dans la consultation, pour ne pas encombrer chaque titre. Un moteur choisi puis supprimé, ou une API qui n'est plus autorisée, n'est jamais remplacé : la consultation dit pourquoi il n'y a pas de bilan.
+- **L'annonce.** Sous le titre de la consultation : « Bilan de fin de tour : les réponses de chaque tour partent sans clic à « Qwen local », sur cette machine », avec « Couper pour cette consultation » (`reviewOff`, gardé avec elle) ou « Le rétablir ».
+- **Arrêter et relancer.** Un bilan en cours s'arrête par son bouton, quand on le coupe ou quand on ferme la consultation, et se dit « Arrêté ». Un bilan arrêté, en échec, ou resté « en préparation » parce que sa page a été fermée, se relance d'un clic.
+- **Corrigé en passant.** Retenir un passage d'une réponse d'un moteur local échouait depuis 4c : `sourceMessage` attendait l'archive du site de la réponse, qui n'en a pas. Il attend désormais une conversation tenue ici.
+- **Reste ouvert.** Les autres rubriques du bilan (accords et désaccords, relance suggérée), la présélection après chaque réponse, l'analyse en arrière-plan, et un usage par lots avec sa trace légère.
 
 ## Étape 7 — Essais
 

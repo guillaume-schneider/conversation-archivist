@@ -8,6 +8,7 @@ import liveMotion from "./live-motion.css?raw";
 import "./library.css";
 import { renderAgentSettings } from "./agent-settings";
 import { renderEngineSettings } from "./engine-settings";
+import { renderReviewSettings } from "./review-settings";
 import { openConsultations } from "./consultation-dialog";
 import { consultationRow, groupMatches, libraryItems, type Group } from "./consultation-list";
 import { analysisRecords, analysisThreads, listAnalyses, readAnalysis, type Analysis } from "../../data/analyses";
@@ -382,6 +383,7 @@ async function openSettings(): Promise<void> {
   document.title = "Paramètres · Mes archives";
   settingsStatus.textContent = "";
   void renderEngineSettings(byId("engine-settings"));
+  void renderReviewSettings(byId("review-settings"));
   void renderAgentSettings({ view: settingsView, installCommand, changed: renderList });
   await renderBackup();
 }

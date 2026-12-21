@@ -317,6 +317,7 @@ test("comparison dialog sends only to checked sites and restores Markdown safely
   const open = api.openConsultations("", undefined, undefined, true);
   await Promise.race([ready.promise, open]);
   observer.disconnect();
+  assert.equal(find(".compare-review-note"), null, "no model on this machine, none chosen: no bilan, and nothing said about it");
   const field = find("textarea");
   field.value = "Q";
   field.dispatchEvent(new w.Event("input"));

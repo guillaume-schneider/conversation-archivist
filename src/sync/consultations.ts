@@ -1,5 +1,5 @@
 import { conversationKey } from "../data/conversation-key";
-import { analystInBackups, consultationRecords, mergeConsultations, sites, withoutAnalyst, type ConsultationRecord, type Turn } from "../data/consultations";
+import { analystInBackups, consultationRecords, mergeConsultations, sites, withoutAnalyst, type ConsultationRecord, type Turn, type TurnReview } from "../data/consultations";
 import { getSetting, setSetting } from "../data/store";
 import type { FolderHandle } from "./folder";
 import { validEngineRef, validUsage } from "../engines/engine";
@@ -36,7 +36,21 @@ export function validTurn(turn: Turn, analysis = false): boolean {
         typeof url === "string" && URL.parse(url)?.origin === origins[site] && conversationKey(site, url) === key &&
         (revision === undefined || (Number.isSafeInteger(revision) && revision >= 0 && !!messageId)) &&
         (messageId === undefined || typeof messageId === "string") && (capturedAt === undefined || validDate(capturedAt));
-    }) && (turn.analysis === undefined || (!analysis && Array.isArray(turn.analysis) && turn.analysis.every(t => validTurn(t, true))));
+    }) && (turn.analysis === undefined || (!analysis && Array.isArray(turn.analysis) && turn.analysis.every(t => validTurn(t, true)))) &&
+    (turn.review === undefined || (!analysis && validReview(turn.review, turn.answers.length)));
+}
+
+/** A turn's bilan: by an engine with no window, its passages pointing at the turn's answers. */
+function validReview(review: TurnReview, answers: number): boolean {
+  if (!review || typeof review !== "object" || !validEngineRef(review.engine) || review.engine.kind === "relay" ||
+      !["pending", "done", "failed", "stopped"].includes(review.state) || !validDate(review.createdAt) || !Array.isArray(review.passages) ||
+      ![review.model, review.reason].every(x => x === undefined || typeof x === "string") ||
+      (review.unfound !== undefined && !(Number.isSafeInteger(review.unfound) && review.unfound >= 0)) ||
+      (review.usage !== undefined && !validUsage(review.usage))) return false;
+  const ids = new Set<string>();
+  return review.passages.length <= 50 && review.passages.every(p => !!p && typeof p.id === "string" && /^[\w-]{1,64}$/.test(p.id) && !ids.has(p.id) && !!ids.add(p.id) &&
+    Number.isSafeInteger(p.answer) && p.answer >= 0 && p.answer < answers && typeof p.quote === "string" && !!p.quote && p.quote.length <= 4000 &&
+    (p.why === undefined || typeof p.why === "string") && ["open", "kept", "dropped"].includes(p.state));
 }
 
 export function validDate(value: string) {
@@ -54,6 +68,7 @@ export function parseConsultations(text: string): ConsultationRecord[] {
         (row.deleted !== undefined ? row.deleted !== true || row.turns.length : !row.turns.length || !row.turns.every(t => validTurn(t))) ||
         (row.title !== undefined && typeof row.title !== "string") ||
         (row.analystOmitted !== undefined && row.analystOmitted !== true) ||
+        (row.reviewOff !== undefined && row.reviewOff !== true) ||
         (row.decisions !== undefined && (!Array.isArray(row.decisions) || !row.decisions.every(s => typeof s === "string"))) ||
         (row.draft !== undefined && (!row.draft || typeof row.draft.title !== "string" || !Array.isArray(row.draft.blocks) ||
           !row.draft.blocks.every(b => b && typeof b === "object" && ("key" in b ?
