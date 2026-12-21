@@ -125,11 +125,10 @@ Les flèches pleines existent, les pointillées sont proposées. La boucle de dr
 
 1. **Trois gestes voisins pour changer d'interlocuteur.** « Autre moteur » (une suite locale), « Reprendre ailleurs » (un autre site, en Format IA) et le menu « Moteur » d'une conversation tenue ici font des choses proches sous trois noms. L'étape 8 permettrait de n'en garder qu'un : le menu « Moteur », dans toutes les conversations. « Reprendre ailleurs » resterait pour partir d'une archive sans rien envoyer encore.
 2. **Pas de retour vers un site.** Une conversation tenue ici ou une suite ne peut pas redonner la main à un site. C'est l'étape 8.
-3. **Des boutons qui dépendent encore d'un site.** Dans le lecteur, « ✧ Analyste », « Tirer les fils » et « Reprendre ailleurs » sont masqués tant qu'aucun site n'est autorisé, même quand un modèle local pourrait répondre. Quelqu'un qui n'utilise que des modèles locaux ne les voit pas. Il faudrait les montrer dès qu'un moteur peut répondre.
-4. **Le bilan reste aux consultations.** Une conversation, tenue ici ou d'un site, n'a pas de bilan, alors que le même moteur sans fenêtre pourrait proposer des passages après chaque réponse.
-5. **Une réponse arrêtée est perdue.** Dans une conversation tenue ici, une réponse arrêtée en cours de route n'est pas gardée.
-6. **L'historique part toujours en entier.** Une conversation tenue ici envoie tout son historique, message par message, même quand il dépasse la taille du moteur. Le Format IA ou un résumé sont prévus, pas faits.
-7. **Le réemploi s'arrête au presse-papier pour les sites.** Un folio ouvre une nouvelle conversation, mais ne peut pas encore être inséré dans une conversation en cours sur le site même : c'est la surcouche, prévue.
+3. **Le bilan reste aux consultations.** Une conversation, tenue ici ou d'un site, n'a pas de bilan, alors que le même moteur sans fenêtre pourrait proposer des passages après chaque réponse.
+4. **Une réponse arrêtée est perdue.** Dans une conversation tenue ici, une réponse arrêtée en cours de route n'est pas gardée.
+5. **L'historique part toujours en entier.** Une conversation tenue ici envoie tout son historique, message par message, même quand il dépasse la taille du moteur. Le Format IA ou un résumé sont prévus, pas faits.
+6. **Le réemploi s'arrête au presse-papier pour les sites.** Un folio ouvre une nouvelle conversation, mais ne peut pas encore être inséré dans une conversation en cours sur le site même : c'est la surcouche, prévue.
 
 ## Trois parcours de bout en bout, pour les essais
 
