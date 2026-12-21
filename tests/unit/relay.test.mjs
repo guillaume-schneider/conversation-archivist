@@ -903,7 +903,7 @@ test("a new conversation with a local moteur: held here, the whole conversation 
 
 test("an archived conversation goes on with a local moteur in a suite held here: the original unchanged, given to the moteur", async t => {
   const key = "claude:relay-1";
-  const setup = setUp(t, { site: "claude", turns: [["user", "Bonjour"], ["assistant", "Salut, que puis-je faire ?"]], reply: "", title: "Test" });
+  const setup = setUp(t, { site: "claude", turns: [["user", "Bonjour"], ["assistant", "Salut, que puis-je faire ?"]], reply: "D’accord avec Maison.", title: "Test" });
   const first = setup.openTab(sites.claude.url("relay-1"));
   assert.equal((await setup.toTab(first, { type: "ARCHIVIST_EXPORT", options: archiveOptions })).error, undefined);
   const page = setup.open();
@@ -924,17 +924,17 @@ test("an archived conversation goes on with a local moteur in a suite held here:
   page.history.pushState(null, "", "?key=" + encodeURIComponent(key));
   page.dispatchEvent(new page.PopStateEvent("popstate"));
   await until(() => !byId(doc, "relay").hidden && byId(doc, "relay-text").placeholder === "Répondre à Claude…", "relay offered");
-  const suite = byId(doc, "relay-suite");
-  assert.equal(suite.hidden, false, "another moteur offered");
+  assert.equal(doc.getElementById("relay-suite"), null, "no button of its own: the moteurs are in the model menu");
   byId(doc, "relay-text").value = "Et ensuite ?";
-  suite.click();
+  byId(doc, "relay-model").click();
+  await until(() => byId(doc, "relay-models").querySelector('[data-kind="suite"]') && /Opus/.test(byId(doc, "relay-models").textContent), "the site's models, and the other moteurs");
+  assert.match(byId(doc, "relay-models").textContent, /Continuer ici avec un autre moteur/);
   byId(doc, "relay-models").querySelector('[data-kind="suite"]').click();
   assert.equal(byId(doc, "relay-text").placeholder, "Continuer avec Maison…");
   assert.equal(byId(doc, "relay-text").value, "Et ensuite ?", "the draft kept");
-  assert.equal(suite.hidden, true);
   press(page, byId(doc, "relay-text"));
   await until(() => /Suite gardée ici/.test(byId(doc, "relay-status")?.textContent ?? ""), () => "kept: " + byId(doc, "relay-status")?.textContent);
-  assert.equal(setup.windows.length, 0, "no site opened");
+  await until(() => setup.windows.every(each => !each.open), "the window opened to read the models closed");
   assert.deepEqual(sent[0].messages.map(each => each.role + ": " + each.content),
     ["user: Bonjour", "assistant: Salut, que puis-je faire ?", "user: Et ensuite ?"]);
   const suiteKey = decodeURIComponent(new URLSearchParams(page.location.search).get("key"));
@@ -953,6 +953,31 @@ test("an archived conversation goes on with a local moteur in a suite held here:
   press(page, byId(doc, "relay-text"));
   await until(() => sent.length === 2 && /Réponse ajoutée/.test(byId(doc, "relay-status")?.textContent ?? ""), "second reply kept");
   assert.equal(sent[1].messages.length, 5);
+
+  // Back to Claude, in its own conversation: given first what it has not seen, then the question (docs/moteurs.md, step 8).
+  byId(doc, "relay-model").click();
+  await until(() => [...byId(doc, "relay-models").querySelectorAll('[data-kind="engine"]')].some(item => /^Claude/.test(item.textContent)), "the sites offered");
+  [...byId(doc, "relay-models").querySelectorAll('[data-kind="engine"]')].find(item => /^Claude/.test(item.textContent)).click();
+  assert.match(byId(doc, "relay-model").textContent, /^Moteur : Claude/);
+  byId(doc, "relay-text").value = "Ton avis, Claude ?";
+  const opened = setup.windows.length;
+  press(page, byId(doc, "relay-text"));
+  await until(() => setup.windows.length > opened && setup.tabs.get(setup.windows[setup.windows.length - 1].tab)?.pasted.length, "pasted in Claude's window");
+  // Read now: the window closes once the reply is kept.
+  const pasted = setup.tabs.get(setup.windows[setup.windows.length - 1].tab).pasted;
+  await until(() => !byId(doc, "relay").classList.contains("busy") && /Réponse ajoutée à la conversation\./.test(byId(doc, "relay-status")?.textContent ?? ""), () => "added: " + byId(doc, "relay-status")?.textContent);
+  const claudeWindow = setup.windows[setup.windows.length - 1];
+  assert.equal(claudeWindow.url.split("#")[0], sites.claude.url("relay-1"), "its own conversation, the one the suite goes on from");
+  assert.equal(pasted.length, 1);
+  assert.match(pasted[0], /^\[Brinfolio · contexte\]\nDepuis votre dernière réponse/);
+  assert.doesNotMatch(pasted[0], /Bonjour/, "not what it has seen");
+  assert.match(pasted[0], /<message auteur="Vous">\nEt ensuite \?\n<\/message>\n<message auteur="Maison">\nUne suite\.\n<\/message>/);
+  assert.match(pasted[0], /\[Brinfolio · fin du contexte\]\n\nTon avis, Claude \?$/);
+  const withClaude = await store.readArchive(suiteKey);
+  assert.deepEqual(withClaude.messages.map(each => each.engine?.name ?? "Vous"), ["Vous", "Maison", "Vous", "Maison", "Vous", "Claude"]);
+  assert.equal(withClaude.messages[4].markdown, "Ton avis, Claude ?", "the question alone, kept here");
+  assert.equal(withClaude.messages[5].markdown, "D’accord avec Maison.");
+  assert.deepEqual(withClaude.conversation.threads["relay:claude"], { key, url: sites.claude.url("relay-1"), seen: withClaude.messages[5].id });
   root.querySelector(".heading .continues a").click();
   await until(() => page.location.search.includes("claude%3Arelay-1") && byId(doc, "relay-text")?.placeholder === "Répondre à Claude…", "back to the original");
 });

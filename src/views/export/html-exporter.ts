@@ -14,7 +14,7 @@ import { providerNames } from "./ai-exporter";
 import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
 import { activateReader, activateContent } from "./reader";
 import { renderMarkdown, WHOLE } from "../../shared/markdown-render";
-import { HELD } from "../../data/held-conversations";
+import { HELD, readCatchUp } from "../../data/held-conversations";
 
 export function exportHtml(archive: ConversationArchive): string {
   const provider = providerNames[archive.provider];
@@ -47,7 +47,7 @@ export function exportHtml(archive: ConversationArchive): string {
     const body = archive.provider === "gemini" && message.role === "user"
       ? geminiQuestion(renderMessage(message, archive.icons).html, message.rawHtml)
       : archive.provider === HELD ? heldHtml(message) : messageHtml(message, archive.icons);
-    const typed = message.role === "user" ? typedQuestionHtml(message.markdown || message.text, body) : undefined;
+    const typed = message.role === "user" ? catchUpHtml(message.text) ?? typedQuestionHtml(message.markdown || message.text, body) : undefined;
     return `<article id="${escapeHtml(message.id)}" class="message ${escapeHtml(message.role)}">
       <header><strong>${escapeHtml(role)}</strong><span>№ ${index + 1}</span></header>
       <section>${typed ?? (imageReferences(body, message.rawHtml, images, archivedUrls) || `<p>${escapeHtml(message.text)}</p>`)}</section>
@@ -87,6 +87,18 @@ ${readerSummary}
  * kept is rebuilt from the page's markup the archive also holds.
  */
 /** `icons`: its archive's (ConversationArchive.icons). */
+/**
+ * A question sent to a site from a conversation held in Brinfolio (docs/moteurs.md, step 8): what
+ * was given back to the site first, folded under one line, then the question as typed.
+ */
+function catchUpHtml(text: string): string | undefined {
+  const read = readCatchUp(text);
+  if (!read) return undefined;
+  const count = read.count === 1 ? "1 message" : read.count + " messages";
+  const question = read.question.split(/\n{2,}/).map(part => "<p>" + escapeHtml(part).replace(/\n/g, "<br>") + "</p>").join("");
+  return `<details class="bf-catch-up"><summary>Contexte redonné par Brinfolio · ${count}</summary><div>${escapeHtml(read.context)}</div></details>${question}`;
+}
+
 /**
  * A message held in Brinfolio is drawn again from its Markdown, so earlier conversations
  * follow the rendering as it improves (headings, rules, nested lists). Built element by

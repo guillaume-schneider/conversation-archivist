@@ -89,3 +89,62 @@ test("a conversation held here is never brought up to date from a site", async (
   assert.match((await session.check(summary, () => {})).reason, /tenue dans Brinfolio/);
   assert.match((await session.refresh(summary, () => {})).reason, /tenue dans Brinfolio/);
 });
+
+test("a site answering in a conversation held here is given back only what it has not seen", () => {
+  const claude = { id: "relay:claude", name: "Claude", kind: "relay" };
+  const at = (n) => `2026-12-21T10:0${n}:00.000Z`;
+  // A suite of a Claude conversation: Claude has read its own conversation up to where it parts.
+  const origin = { key: "claude:abc", provider: "claude", conversation: { url: "https://claude.ai/chat/abc" }, messages: [
+    { id: "o1", role: "user", text: "Un plan ?", markdown: "Un plan ?" },
+    { id: "o2", role: "assistant", text: "Voici un plan.", markdown: "Voici un plan." },
+    { id: "o3", role: "user", text: "Après la suite", markdown: "Après la suite" }
+  ] };
+  let held = api.newHeldConversation("Suite : Un plan", at(0), { key: "claude:abc", messageId: "o2" });
+  held = api.withExchange(held, { question: "Plus court ?", askedAt: at(1), answer: { markdown: "Oui.", engine: qwen, answeredAt: at(2) } });
+  const line = api.conversationLine(held, origin);
+  assert.deepEqual(line.map(each => each.author + ":" + each.content), ["Vous:Un plan ?", "Claude:Voici un plan.", "Vous:Plus court ?", "Qwen local:Oui."], "up to where the suite parts, then its own");
+  const thread = api.siteThread(held, claude.id, "claude", origin);
+  assert.deepEqual(thread, { key: "claude:abc", url: "https://claude.ai/chat/abc", seen: "o2" }, "the conversation it goes on from");
+  assert.equal(api.siteThread(held, "relay:chatgpt", "chatgpt", origin), undefined, "another site has none yet");
+  const missing = api.unseen(line, thread);
+  assert.deepEqual(missing.map(each => each.content), ["Plus court ?", "Oui."]);
+  const sent = api.catchUpMessage(missing, "Et toi, Claude ?", false);
+  assert.match(sent, /^\[Brinfolio · contexte\]\nDepuis votre dernière réponse/);
+  assert.match(sent, /<message auteur="Vous">\nPlus court \?\n<\/message>\n<message auteur="Qwen local">\nOui\.\n<\/message>\n\[Brinfolio · fin du contexte\]\n\nEt toi, Claude \?$/);
+  assert.match(api.catchUpMessage(line, "?", true), /tenue dans Brinfolio avec d’autres modèles/, "a site new to it is given all of it");
+  assert.equal(api.catchUpMessage([], "Seule", false), "Seule", "nothing missed: the question alone");
+  const read = api.readCatchUp(sent);
+  assert.deepEqual([read.count, read.question], [2, "Et toi, Claude ?"]);
+  assert.equal(api.readCatchUp("Une question qui cite [Brinfolio · contexte] plus loin"), undefined);
+
+  // Claude answers: its conversation and how far it has read are kept with the conversation.
+  held = api.withExchange(held, { question: "Et toi, Claude ?", askedAt: at(3), answer: { markdown: "D'accord.", engine: claude, answeredAt: at(4) } },
+    document, { engineId: claude.id, key: "claude:abc", url: "https://claude.ai/chat/abc" });
+  const kept = held.conversation.threads[claude.id];
+  assert.equal(kept.seen, held.messages[3].id);
+  assert.deepEqual(api.unseen(api.conversationLine(held, origin), api.siteThread(held, claude.id, "claude", origin)), [], "nothing new for it");
+  held = api.withExchange(held, { question: "Et Qwen ?", askedAt: at(5), answer: { markdown: "Pareil.", engine: qwen, answeredAt: at(6) } });
+  assert.deepEqual(api.unseen(api.conversationLine(held, origin), api.siteThread(held, claude.id, "claude", origin)).map(each => each.content), ["Et Qwen ?", "Pareil."]);
+
+  // Read back from a copy: a thread only ever points to its own site.
+  const copy = structuredClone(held);
+  copy.conversation.threads.evil = { url: "https://evil.example/", seen: "x" };
+  copy.conversation.threads.bad = { url: "https://claude.ai/chat/x", seen: "x", key: "file:../x" };
+  api.checkArchive(copy);
+  assert.deepEqual(Object.keys(copy.conversation.threads), [claude.id]);
+});
+
+test("in a site's archive, what Brinfolio gave back before a question is folded away", () => {
+  let site = api.newHeldConversation("Plan", "2026-12-21T10:00:00.000Z");
+  site = api.withExchange(site, { question: "q", askedAt: "2026-12-21T10:00:00.000Z", answer: { markdown: "Bien.", engine: qwen, answeredAt: "2026-12-21T10:00:05.000Z" } });
+  site = { ...site, provider: "claude", key: "claude:x" };
+  const missing = [{ id: "a", role: "user", author: "Vous", content: "Plus <court> ?" }, { id: "b", role: "assistant", author: "Qwen local", content: "Oui." }];
+  site.messages[0].text = api.catchUpMessage(missing, "Ton avis ?\nEn bref.", false);
+  site.messages[0].markdown = site.messages[0].text;
+  delete site.messages[1].engine;
+  const doc = new JSDOM(api.exportHtml(site)).window.document;
+  const question = doc.querySelector("article.message.user section");
+  assert.equal(question.querySelector("details.bf-catch-up summary").textContent, "Contexte redonné par Brinfolio · 2 messages");
+  assert.match(question.querySelector("details.bf-catch-up > div").textContent, /<message auteur="Vous">\nPlus <court> \?/, "shown as text, never as markup");
+  assert.equal(question.querySelector(":scope > p").innerHTML, "Ton avis ?<br>En bref.");
+});

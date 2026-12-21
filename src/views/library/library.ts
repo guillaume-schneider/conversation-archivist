@@ -1,7 +1,7 @@
 import { answerName, engineRef, implicitEngines, isLocalUrl, type Engine } from "../../engines/engine";
 import { listEngines } from "../../data/engines";
 import { canAnswer, openEngine, prepareEngine, type EngineSession } from "./engines";
-import { continuedHistory, HELD, lastEngineId, newHeldConversation, withExchange } from "../../data/held-conversations";
+import { catchUpMessage, CATCH_UP_LIMIT, continuedHistory, conversationLine, HELD, lastEngineId, newHeldConversation, siteThread, unseen, withExchange } from "../../data/held-conversations";
 import { CONSULTATIONS_FILE, serializeConsultations } from "../../sync/consultations";
 import { readerControls } from "../export/reader-runtime";
 import liveMotion from "./live-motion.css?raw";
@@ -120,8 +120,13 @@ let engineList: Engine[] = implicitEngines();
 let composerSetup: { session: RelaySession; engineId: string; model?: string; power?: string } | undefined;
 /** A relay opens its conversation on its site; another engine (a local model) has it held here. */
 const composable = () => engineList.filter(engine => engine.kind === "relay" ? !!engine.site && relayProviders.has(engine.site) : canAnswer(engine));
-/** The engines that can answer in a conversation held here: those without a site of their own. */
+/** The engines without a site of their own: a suite of a site's conversation goes on with one of them. */
 const heldEngines = () => engineList.filter(engine => engine.kind !== "relay" && canAnswer(engine));
+/**
+ * The engines that can answer in a conversation held here: all of them. A site answers in a
+ * conversation of its own on the site, given back what it has not seen (docs/moteurs.md, step 8).
+ */
+const talkEngines = composable;
 /**
  * « Répondre » in a conversation held in Brinfolio (docs/moteurs.md, step 4): no site, no window.
  * The engine for the next message, chosen in the model menu, and the model it is asked for; the
@@ -2732,11 +2737,13 @@ function setUpRelay(archive: StoredArchive): void {
  */
 function setUpTalk(archive: StoredArchive): void {
   if (relay || (talk && talk.key !== archive.key)) endRelay();
-  const engines = heldEngines();
+  const engines = talkEngines();
   if (!talk) {
     const last = lastEngineId(archive);
     const used = engineFrom(localStorage.getItem(LAST_SITE));
-    const engine = engines.find(each => each.id === last) ?? (used && used.kind !== "relay" ? used : undefined) ?? engines[0];
+    // Unless a site answered last, one without a window: the conversation is held here for that.
+    const engine = engines.find(each => each.id === last) ?? (used && used.kind !== "relay" ? used : undefined) ??
+      engines.find(each => each.kind !== "relay") ?? engines[0];
     talk = { key: archive.key, engineId: engine?.id ?? "" };
   }
   relayFolder = archive.folderId ?? "";
@@ -2821,7 +2828,6 @@ function showRelayState(text: string, { busy = false, failed = false } = {}): vo
   relayForm.classList.toggle("busy", busy);
   relayForm.querySelector<HTMLButtonElement>("#relay-send")!.disabled = busy;
   relayForm.querySelector<HTMLButtonElement>("#relay-model")!.disabled = busy;
-  relayForm.querySelector<HTMLButtonElement>("#relay-suite")!.disabled = busy;
   relayForm.querySelector<HTMLElement>("#relay-stop")!.hidden = !busy;
   // Neither a window to show nor a site to diagnose for a conversation held here.
   relayForm.querySelector<HTMLElement>("#relay-show")!.hidden = !failed || !!talk;
@@ -2978,7 +2984,7 @@ async function sendTalk(): Promise<void> {
   const state = talk;
   const text = relayText.value.trim();
   if (!state || !text || state.session) return;
-  const engine = heldEngines().find(each => each.id === state.engineId);
+  const engine = talkEngines().find(each => each.id === state.engineId);
   if (!engine) {
     showRelayState("Choisissez d’abord un moteur, dans le menu à côté d’« Envoyer ».", { failed: true });
     return;
@@ -3006,8 +3012,26 @@ async function sendTalk(): Promise<void> {
     // A suite: the archived conversation it goes on from, as it stands now.
     const from = known.conversation.continues;
     const before = from ? await readArchive(from.key) : undefined;
-    if (state.model) await session.chooseModel(state.model);
-    const outcome = await session.reply(text, step => {
+    // A site: in its own conversation, given back first what it has not seen of this one.
+    const site = engine.kind === "relay" ? engine.site! : undefined;
+    const thread = site ? siteThread(known, engine.id, site, before) : undefined;
+    let sent = text;
+    if (site && session instanceof RelaySession) {
+      if (thread) Object.assign(session.archive, { url: thread.url, ...(thread.key ? { key: thread.key } : {}) });
+      sent = catchUpMessage(unseen(conversationLine(known, before), thread), text, !thread);
+      if (sent.length > CATCH_UP_LIMIT && !await askUser({ title: "Un long contexte pour " + engine.name,
+        text: ["Ce que " + engine.name + " n’a pas vu de cette conversation fait " + Math.round(sent.length / 1000) + " 000 caractères : le champ du site peut le refuser ou le couper.",
+          "Il part en un seul message, avant votre question."], ok: "Envoyer quand même" })) {
+        if (here()) {
+          turn.remove();
+          relayText.value ||= text;
+          showRelayState("Envoi annulé.");
+        }
+        return;
+      }
+      if (engine.model || engine.power) await prepareEngine(session, engine.model, engine.power);
+    } else if (state.model) await session.chooseModel(state.model);
+    const outcome = await session.reply(sent, step => {
       if (!here()) return;
       if (step.phase === "writing") {
         written = true;
@@ -3019,20 +3043,26 @@ async function sendTalk(): Promise<void> {
         showRelayState(engine.name + " réfléchit…", { busy: true });
       }
     }, continuedHistory(known, before));
-    if (outcome.status === "done" && !("update" in outcome)) {
+    if (outcome.status === "done") {
       if (here()) {
         turn.state("");
         turn.finish();
         showRelayState("Enregistrement…", { busy: true });
       }
-      const model = outcome.model ?? state.model ?? engine.model;
+      const model = ("model" in outcome ? outcome.model : undefined) ?? (site ? undefined : state.model) ?? engine.model;
+      // The site's conversation, archived as its own (in this one's folder, the first time), and how far it has read.
+      const saved = "update" in outcome && outcome.update.status === "updated" ? outcome.update.update.summary : undefined;
+      const siteKey = saved?.key ?? (session instanceof RelaySession ? session.archive.key : undefined);
+      const siteUrl = saved?.url ?? (session instanceof RelaySession ? session.archive.url : "");
       const exchange = { question: text, askedAt, answer: { markdown: outcome.markdown, engine: engineRef(engine), ...(model ? { model } : {}),
-        ...(outcome.usage ? { usage: outcome.usage } : {}), answeredAt: new Date().toISOString() } };
+        ...("usage" in outcome && outcome.usage ? { usage: outcome.usage } : {}), answeredAt: new Date().toISOString() } };
       // Read again: the folder, tags or brins may have changed while the engine wrote.
       const current = state.key ? await readArchive(state.key) : known;
       if (!current) throw new Error("cette conversation n’est plus dans les archives");
-      const { key, title } = await saveArchive(withExchange(current, exchange));
+      const { key, title } = await saveArchive(withExchange(current, exchange, document,
+        site && siteKey ? { engineId: engine.id, key: siteKey, url: siteUrl } : undefined));
       state.key = key;
+      if (site && saved && !thread) await placeNew(saved.key, { folder: current.folderId ?? "", tag: "" }).catch(() => undefined);
       if (place) await placeNew(key, place);
       if (place && origin?.tags?.length) await setTags(key, origin.tags, knownTags()).catch(() => undefined);
       void backgroundSync();
@@ -3044,7 +3074,8 @@ async function sendTalk(): Promise<void> {
       if (place) history.replaceState(null, "", location.pathname + "?key=" + encodeURIComponent(key));
       await openReader(key, "", "", { keepPlace: !started });
       markKept();
-      showRelayState(!started ? "Réponse ajoutée à la conversation." : (origin ? "Suite gardée ici, l’original n’a pas changé." : "Conversation gardée ici.") +
+      showRelayState(site && !saved ? "Réponse ajoutée à la conversation ; la conversation sur " + engine.name + " n’a pas été archivée." :
+        !started ? "Réponse ajoutée à la conversation." : (origin ? "Suite gardée ici, l’original n’a pas changé." : "Conversation gardée ici.") +
         " Continuez-la avec le moteur de votre choix.");
       relayText.focus();
       return;
@@ -3090,7 +3121,8 @@ async function openTalkModels(state: Talk): Promise<void> {
   if (!menu.hidden) return closeModels();
   menu.hidden = false;
   relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "true");
-  const engines = heldEngines();
+  // A suite not started yet goes back to its site by « Répondre plutôt sur … », below.
+  const engines = state.origin && !state.key ? heldEngines() : talkEngines();
   const engine = engines.find(each => each.id === state.engineId);
   const pick = (): void => {
     closeModels();
@@ -3099,7 +3131,7 @@ async function openTalkModels(state: Talk): Promise<void> {
   };
   menu.replaceChildren(
     modelNote("Moteur", "group-title"),
-    ...engines.map(each => choiceButton({ label: each.name, ...(each.model ? { detail: each.model } : {}), selected: each === engine }, each === engine, () => {
+    ...engines.map(each => choiceButton({ label: each.name, ...(each.model ? { detail: each.model } : each.kind === "relay" ? { detail: "sur le site" } : {}), selected: each === engine }, each === engine, () => {
       if (each !== engine) {
         state.engineId = each.id;
         delete state.model;
@@ -3112,6 +3144,12 @@ async function openTalkModels(state: Talk): Promise<void> {
   );
   menu.querySelector<HTMLElement>('[aria-checked="true"], button')?.focus();
   if (!engine) return;
+  // A site: its model is the moteur's own, set on the site before sending; its menu is read only in its window.
+  if (engine.kind === "relay") {
+    menu.append(modelNote(engine.name + " répond dans sa propre conversation sur le site, et reçoit d’abord ce qu’il n’a pas vu de celle-ci." +
+      (engine.model ? "" : " Son modèle est celui du site ; une fiche de moteur peut en fixer un (Paramètres → Moteurs).")));
+    return;
+  }
   const loading = modelNote("Lecture des modèles de " + engine.name + "…");
   menu.append(modelNote("Modèle", "group-title"), loading);
   try {
@@ -3146,18 +3184,17 @@ function backEntry(origin: StoredArchive): HTMLElement {
 }
 
 /**
- * « Autre moteur »: the archived conversation goes on here, with an engine that has no site, in a
- * suite of its own; the captured conversation stays as it was. Its messages are given to the
- * engine with each question of the suite.
+ * In the model menu of a site's conversation, the engines without a site: choosing one makes the
+ * conversation go on here, in a suite held in Brinfolio (docs/moteurs.md, step 8); the captured
+ * conversation stays as it was, and the site can answer in it again from the suite.
  */
-function openSuiteMenu(): void {
+function suiteEntries(): HTMLElement[] {
   const origin = relayOrigin;
-  const menu = modelMenu();
-  if (!origin || !menu.hidden || relay?.sending) return closeModels();
-  menu.hidden = false;
-  menu.replaceChildren(modelNote("Continuer ici avec", "group-title"), ...heldEngines().map(engine =>
-    choiceButton({ label: engine.name, ...(engine.model ? { detail: engine.model } : {}), selected: false }, false, () => startSuite(origin, engine), "suite")));
-  menu.querySelector<HTMLElement>("button")?.focus();
+  if (!origin || !relay?.archive.key || relay.sending) return [];
+  const engines = heldEngines();
+  if (!engines.length) return [];
+  return [modelNote("Continuer ici avec un autre moteur", "group-title"), ...engines.map(engine =>
+    choiceButton({ label: engine.name, ...(engine.model ? { detail: engine.model } : {}), selected: false }, false, () => startSuite(origin, engine), "suite"))];
 }
 
 function startSuite(origin: StoredArchive, engine: Engine): void {
@@ -3216,12 +3253,11 @@ addEventListener("beforeunload", event => {
 /* The model: the site's own list, read from its menu, and chosen there. */
 /** The chip: the model, and its power when the site has one (« Opus 5.5 · High »). */
 function showModelLabel(): void {
-  relayForm.querySelector<HTMLElement>("#relay-suite")!.hidden = !(relay?.archive.key && relayOrigin && heldEngines().length);
   const button = relayForm.querySelector<HTMLElement>("#relay-model")!;
   button.title = talk ? "Choisir le moteur, et son modèle" : "Choisir le modèle sur le site";
   if (talk) {
     // Held here, the button chooses the moteur, and says so.
-    const engine = heldEngines().find(each => each.id === talk!.engineId);
+    const engine = talkEngines().find(each => each.id === talk!.engineId);
     const model = talk.model ?? engine?.model;
     const name = engine ? engine.name + (model && model !== engine.name ? " · " + model : "") : "";
     relayForm.querySelector(".relay-model-label")!.textContent = engine ? "Moteur : " + name : "Choisir un moteur";
@@ -3268,18 +3304,21 @@ async function openModels(): Promise<void> {
   menu.hidden = false;
   relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "true");
   if (modelCache?.session !== session) {
-    menu.replaceChildren(modelNote("Lecture des modèles sur le site…"));
+    menu.replaceChildren(modelNote("Lecture des modèles sur le site…"), ...suiteEntries());
     showRelayState("Lecture des modèles…", { busy: true });
     try {
       const choices = await session.models(step => {
-        if (step.phase === "opening") showRelayState("Ouverture de la conversation…", { busy: true });
+        if (step.phase === "opening" && relay === session) showRelayState("Ouverture de la conversation…", { busy: true });
       });
+      // Gone on meanwhile (a suite with another moteur, another conversation): nothing to show here.
+      if (relay !== session) return;
       modelCache = { session, ...choices };
       showModelLabel();
       showRelayState(relayForm.dataset.hint ?? "");
     } catch (error) {
+      if (relay !== session) return;
       const reason = error instanceof Error ? error.message : String(error);
-      menu.replaceChildren(modelNote("Modèles illisibles : " + reason + "."), diagnoseEntry());
+      menu.replaceChildren(modelNote("Modèles illisibles : " + reason + "."), ...suiteEntries(), diagnoseEntry());
       showRelayState("Modèles illisibles : " + reason.replace(/\.$/, "") + ".", { failed: true });
       return;
     }
@@ -3288,13 +3327,14 @@ async function openModels(): Promise<void> {
   const { models, current, power } = modelCache!;
   const seen = modelCache!.seen?.length ? [modelNote("Aucun modèle dans les menus du site. Boutons essayés :\n" + modelCache!.seen.join("\n"), "note seen")] : [];
   if (!models.length && !power) {
-    menu.replaceChildren(modelNote("Aucun modèle trouvé dans le menu du site."), ...seen, diagnoseEntry());
+    menu.replaceChildren(modelNote("Aucun modèle trouvé dans le menu du site."), ...seen, ...suiteEntries(), diagnoseEntry());
     return;
   }
   menu.replaceChildren(
     ...(power && models.length ? [modelNote("Modèle", "group-title")] : []),
     ...models.map(model => choiceButton(model, model.label === current, () => void chooseModel(session, model.label))),
     ...seen,
+    ...suiteEntries(),
     diagnoseEntry(),
     // Last, held at the bottom by the chip while a long list of models scrolls above it.
     ...(power ? [powerSlider(session, power)] : [])
@@ -3434,7 +3474,6 @@ async function choosePower(session: RelaySession, label: string, index: number, 
 }
 
 byId("relay-model").addEventListener("click", () => void openModels());
-byId("relay-suite").addEventListener("click", openSuiteMenu);
 byId("relay-models").addEventListener("keydown", event => {
   // The entries and the slider, in order; the slider's own arrows (left, right) move it.
   const items = [...modelMenu().querySelectorAll<HTMLElement>("button:not([data-kind='power']), input")];

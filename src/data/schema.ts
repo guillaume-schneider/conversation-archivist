@@ -25,6 +25,19 @@ export interface ConversationMetadata {
   branch?: string;
   /** A conversation held here that goes on from an archived one, after this message of it (docs/moteurs.md, step 4). */
   continues?: { key: string; messageId?: string };
+  /**
+   * A conversation held here where sites answered too (docs/moteurs.md, step 8): for each such moteur,
+   * its conversation on the site, and the last message of this one it has seen.
+   */
+  threads?: Record<string, SiteThread>;
+}
+
+/** A site's own conversation, behind a conversation held here: where it is, and how far it has read. */
+export interface SiteThread {
+  key?: string;
+  url: string;
+  /** The id of the last message it knows, in this conversation or in the one it goes on from. */
+  seen: string;
 }
 
 /** How ChatGPT draws a laid out reply (a diagram, a simulator), read in its page (capture/chatgpt/dil-state.ts). */

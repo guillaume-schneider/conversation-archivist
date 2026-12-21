@@ -32,7 +32,7 @@ Le vocabulaire est celui de [connaissance.md](produit/connaissance.md#vocabulair
 | Mettre à jour | Popup « Mettre à jour l'archive (+N) », ou « Mettre à jour » dans le lecteur, ou « Tout mettre à jour » | La même archive, complétée | Fait |
 | Converser avec un site depuis Brinfolio | « + Nouvelle conversation » → un site | Conversation d'un site, archivée dès la première réponse | Fait |
 | Converser avec un moteur local ou une API | « + Nouvelle conversation » → un moteur sans site | Conversation tenue ici | Fait |
-| Prolonger ailleurs | Dans « Répondre » d'une conversation d'un site, « Autre moteur » | Suite | Fait |
+| Prolonger ailleurs | Dans « Répondre » d'une conversation d'un site, menu des modèles → « Continuer ici avec un autre moteur » | Suite | Fait |
 | Reprendre sur un autre site | « Reprendre ailleurs » dans le lecteur | Nouvelle conversation d'un site, ouverte avec l'ancienne en Format IA | Fait |
 | Comparer | « Nouvelle consultation » | Consultation, et une archive par moteur | Fait |
 | Importer | « Importer une archive » (ZIP, `.jsonl`), « Importer un dossier » | Archives restaurées, sessions d'agent | Fait |
@@ -51,8 +51,8 @@ Archiver une conversation, la ranger dans un dossier, lui mettre des tags, la re
 |---|---|---|
 | Continuer sur son site | « Répondre » dans le lecteur : le message part dans la vraie conversation, par une fenêtre en arrière-plan | Fait |
 | Converser avec un moteur local ou une API | Conversation tenue ici : réponse écrite en direct, moteur et modèle au choix à chaque message (bouton « Moteur : … ») | Fait |
-| Passer d'un site à un moteur local | « Autre moteur » crée une suite ; l'original ne change pas | Fait |
-| Passer d'un moteur local à un site, et revenir | Le site rejoint le menu « Moteur » ; on lui redonne seulement ce qu'il n'a pas vu | Proposé : [moteurs.md, étape 8](moteurs.md#étape-8--passer-dun-site-à-un-moteur-local-et-revenir-dans-une-même-conversation) |
+| Passer d'un site à un moteur local | Menu des modèles → « Continuer ici avec un autre moteur » : une suite ; l'original ne change pas | Fait |
+| Passer d'un moteur local à un site, et revenir | Les sites sont dans le menu « Moteur » ; on leur redonne seulement ce qu'ils n'ont pas vu | Fait, essais à faire : [moteurs.md, étape 8](moteurs.md#étape-8--passer-dun-site-à-un-moteur-local-et-revenir-dans-une-même-conversation) |
 | Reprendre sur un autre site | « Reprendre ailleurs » : l'ancienne conversation en Format IA comme premier message | Fait |
 
 ### P3 — Comparer
@@ -92,9 +92,9 @@ Base centrale sur le disque, dossier Drive, OneDrive ou Dropbox, Google Drive pa
 |---|---|---|---|---|
 | Lire, ranger, tags, recherche | Oui | Oui | Oui | Oui |
 | Mettre à jour depuis la source | Oui | Non : l'original est ici | Non | Oui, en réimportant |
-| Répondre | Sur son site | Avec n'importe quel moteur sans site | Avec n'importe quel moteur sans site | Non |
+| Répondre | Sur son site | Avec n'importe quel moteur | Avec n'importe quel moteur | Non |
 | Changer de moteur | Par une suite | À chaque message | À chaque message | Non |
-| Revenir à un site | Oui, c'est le sien | Proposé (étape 8) | Proposé (étape 8) | Non |
+| Revenir à un site | Oui, c'est le sien | Oui, avec le contexte manquant | Oui, dans sa conversation d'origine | Non |
 | Reprendre ailleurs | Oui | Oui | Oui | Oui |
 | Retenir, fils, folios | Oui | Oui | Oui | Oui |
 | Analyste, Tirer les fils | Oui | Oui | Oui | Oui |
@@ -104,11 +104,11 @@ Base centrale sur le disque, dossier Drive, OneDrive ou Dropbox, Google Drive pa
 
 ```mermaid
 flowchart LR
-  S[Conversation d'un site] -- "Autre moteur" --> U[Suite]
+  S[Conversation d'un site] -- "un moteur local, au menu" --> U[Suite]
   S -- "Reprendre ailleurs" --> S2[Conversation d'un autre site]
   H[Conversation tenue ici] -- "Reprendre ailleurs" --> S2
-  U -. "étape 8 : revenir au site" .-> S
-  H -. "étape 8 : un site dans le menu" .-> S2
+  U -- "revenir au site, contexte redonné" --> S
+  H -- "un site au menu, contexte redonné" --> S2
   C[Consultation] -- "réponse d'un site" --> S
   C -- "réponse d'un moteur local" --> H
   S & H & U --> B[Brins]
@@ -119,16 +119,15 @@ flowchart LR
   P & X -- "Nouvelle conversation" --> H
 ```
 
-Les flèches pleines existent, les pointillées sont proposées. La boucle de droite à gauche est le cœur du processus : un folio ou le contexte d'un dossier ouvre une nouvelle conversation, et ce qu'on y retient revient à la base.
+Toutes ces flèches existent. La boucle de droite à gauche est le cœur du processus : un folio ou le contexte d'un dossier ouvre une nouvelle conversation, et ce qu'on y retient revient à la base.
 
 ## Trous et incohérences
 
-1. **Trois gestes voisins pour changer d'interlocuteur.** « Autre moteur » (une suite locale), « Reprendre ailleurs » (un autre site, en Format IA) et le menu « Moteur » d'une conversation tenue ici font des choses proches sous trois noms. L'étape 8 permettrait de n'en garder qu'un : le menu « Moteur », dans toutes les conversations. « Reprendre ailleurs » resterait pour partir d'une archive sans rien envoyer encore.
-2. **Pas de retour vers un site.** Une conversation tenue ici ou une suite ne peut pas redonner la main à un site. C'est l'étape 8.
-3. **Le bilan reste aux consultations.** Une conversation, tenue ici ou d'un site, n'a pas de bilan, alors que le même moteur sans fenêtre pourrait proposer des passages après chaque réponse.
-4. **Une réponse arrêtée est perdue.** Dans une conversation tenue ici, une réponse arrêtée en cours de route n'est pas gardée.
-5. **L'historique part toujours en entier.** Une conversation tenue ici envoie tout son historique, message par message, même quand il dépasse la taille du moteur. Le Format IA ou un résumé sont prévus, pas faits.
-6. **Le réemploi s'arrête au presse-papier pour les sites.** Un folio ouvre une nouvelle conversation, mais ne peut pas encore être inséré dans une conversation en cours sur le site même : c'est la surcouche, prévue.
+1. **Deux gestes voisins pour changer d'interlocuteur.** Le menu des modèles (« Moteur » d'une conversation tenue ici, « Continuer ici avec un autre moteur » d'une conversation d'un site) et « Reprendre ailleurs » (un autre site, en Format IA). Depuis l'étape 8, le menu fait presque tout ; « Reprendre ailleurs » reste pour partir sur un autre site d'une conversation de site, sans passer par une suite. À revoir après les essais.
+2. **Le bilan reste aux consultations.** Une conversation, tenue ici ou d'un site, n'a pas de bilan, alors que le même moteur sans fenêtre pourrait proposer des passages après chaque réponse.
+3. **Une réponse arrêtée est perdue.** Dans une conversation tenue ici, une réponse arrêtée en cours de route n'est pas gardée.
+4. **L'historique part toujours en entier.** Une conversation tenue ici envoie tout son historique, message par message, même quand il dépasse la taille du moteur. Le Format IA ou un résumé sont prévus, pas faits.
+5. **Le réemploi s'arrête au presse-papier pour les sites.** Un folio ouvre une nouvelle conversation, mais ne peut pas encore être inséré dans une conversation en cours sur le site même : c'est la surcouche, prévue.
 
 ## Trois parcours de bout en bout, pour les essais
 

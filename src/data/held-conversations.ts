@@ -1,4 +1,4 @@
-import { SCHEMA_VERSION, type ArchivedMessage, type StoredArchive } from "./schema";
+import { SCHEMA_VERSION, type ArchivedMessage, type SiteThread, type StoredArchive } from "./schema";
 import type { EngineRef, TokenUsage } from "../engines/engine";
 import { renderMarkdown, WHOLE } from "../shared/markdown-render";
 
@@ -73,8 +73,12 @@ function message(index: number, role: "user" | "assistant", markdown: string, cr
   };
 }
 
-/** The conversation with one more exchange: a copy, its question and answer appended, its date moved on. */
-export function withExchange(archive: StoredArchive, exchange: Exchange, doc: Document = document): StoredArchive {
+/**
+ * The conversation with one more exchange: a copy, its question and answer appended, its date moved on.
+ * `thread`: the answer came from a site, in that conversation of its own, which has now seen it all.
+ */
+export function withExchange(archive: StoredArchive, exchange: Exchange, doc: Document = document,
+  thread?: { engineId: string; key?: string; url: string }): StoredArchive {
   if (archive.provider !== HELD) throw new Error("Cette conversation n’est pas tenue dans Brinfolio.");
   const copy = structuredClone(archive);
   const index = copy.messages.length;
@@ -83,6 +87,10 @@ export function withExchange(archive: StoredArchive, exchange: Exchange, doc: Do
     message(index + 1, "assistant", exchange.answer.markdown, exchange.answer.answeredAt, doc,
       { engine: exchange.answer.engine, ...(exchange.answer.model ? { model: exchange.answer.model } : {}), ...(exchange.answer.usage ? { usage: exchange.answer.usage } : {}) })
   );
+  if (thread) {
+    const { engineId, ...where } = thread;
+    copy.conversation.threads = { ...copy.conversation.threads, [engineId]: { ...where, seen: copy.messages[index + 1]!.id } };
+  }
   const at = exchange.answer.answeredAt;
   copy.conversation.updatedAt = at;
   copy.conversation.exportedAt = at;
@@ -116,4 +124,88 @@ export function continuedHistory(archive: StoredArchive, origin: StoredArchive |
   const before = (end >= 0 ? origin.messages.slice(0, end + 1) : origin.messages)
     .flatMap(each => each.role === "user" || each.role === "assistant" ? [{ role: each.role, content: each.markdown || each.text }] : []);
   return [...before, ...heldHistory(archive)];
+}
+
+
+/** A message of the whole conversation, as given to a moteur: who said it, and its text. */
+export interface LineMessage {
+  id: string;
+  role: "user" | "assistant";
+  /** « Vous », or the moteur that wrote it. */
+  author: string;
+  content: string;
+}
+
+/**
+ * The whole conversation, in order: in a suite, the archived one up to where it parts, then its
+ * own messages; each with its id, to know how far a site has read.
+ */
+export function conversationLine(archive: StoredArchive, origin?: StoredArchive): LineMessage[] {
+  const from = archive.conversation.continues;
+  const end = from && origin && from.messageId ? origin.messages.findIndex(each => each.id === from.messageId) : -1;
+  const before = !from || !origin ? [] : end >= 0 ? origin.messages.slice(0, end + 1) : origin.messages;
+  const site = origin ? origin.provider : undefined;
+  return [...before.map(each => ({ each, site })), ...archive.messages.map(each => ({ each, site: undefined }))]
+    .flatMap(({ each, site }) => each.role !== "user" && each.role !== "assistant" ? [] : [{
+      id: each.id,
+      role: each.role,
+      author: each.role === "user" ? "Vous" : each.engine?.name ?? each.authorName ?? (site ? siteNames[site] ?? site : "Assistant"),
+      content: each.markdown || each.text
+    }]);
+}
+
+const siteNames: Record<string, string> = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
+
+/**
+ * The site's conversation behind a moteur, in this conversation: the one kept for it, or, in a
+ * suite of a conversation of that site, the conversation it goes on from, read up to where it parts.
+ */
+export function siteThread(archive: StoredArchive, engineId: string, site: string, origin?: StoredArchive): SiteThread | undefined {
+  const kept = archive.conversation.threads?.[engineId];
+  if (kept) return kept;
+  const from = archive.conversation.continues;
+  if (!from || !origin || origin.provider !== site || origin.key !== from.key) return undefined;
+  // Another moteur of that site answered in it already: that is how far it has read.
+  const shared = Object.values(archive.conversation.threads ?? {}).find(each => each.key === origin.key);
+  if (shared) return shared;
+  const seen = from.messageId ?? origin.messages[origin.messages.length - 1]?.id;
+  return seen ? { key: origin.key, url: origin.conversation.url, seen } : undefined;
+}
+
+/** What a site has not seen: the messages after the last it knows; all of them for a site new to it. */
+export function unseen(line: LineMessage[], thread: SiteThread | undefined): LineMessage[] {
+  if (!thread) return line;
+  const at = line.findIndex(each => each.id === thread.seen);
+  // Its last message gone (an edit, a suite's origin changed): better too much than a gap.
+  return at < 0 ? line : line.slice(at + 1);
+}
+
+/** The marks around what is given back to a site, recognised in its archive to be folded away. */
+export const CATCH_UP_START = "[Brinfolio · contexte]";
+export const CATCH_UP_END = "[Brinfolio · fin du contexte]";
+/** Past this, a catch-up may not fit a site's field: it is said before it leaves. */
+export const CATCH_UP_LIMIT = 60_000;
+
+const attribute = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+/**
+ * The message a site is sent: the question alone when it has seen everything; otherwise what it
+ * missed first, between its marks, under an instruction not to answer it, then the question.
+ */
+export function catchUpMessage(missing: LineMessage[], question: string, first: boolean): string {
+  if (!missing.length) return question;
+  const lead = first
+    ? "Voici la conversation jusqu’ici, tenue dans Brinfolio avec d’autres modèles. Lisez-la comme contexte, sans y répondre : ma question suit."
+    : "Depuis votre dernière réponse, la conversation a continué dans Brinfolio avec d’autres modèles. Lisez la suite comme contexte, sans y répondre : ma question suit.";
+  const messages = missing.map(each => `<message auteur="${attribute(each.author)}">\n${each.content.trim()}\n</message>`);
+  return [CATCH_UP_START, lead, "", ...messages, CATCH_UP_END, "", question].join("\n");
+}
+
+/** A site's message read back: what was given back to it, folded apart from the question. */
+export function readCatchUp(text: string): { context: string; count: number; question: string } | undefined {
+  const start = text.indexOf(CATCH_UP_START);
+  const end = text.indexOf(CATCH_UP_END);
+  if (start < 0 || start > 3 || end < start) return undefined;
+  const context = text.slice(start + CATCH_UP_START.length, end).trim();
+  return { context, count: (context.match(/<message auteur=/g) ?? []).length, question: text.slice(end + CATCH_UP_END.length).trim() };
 }

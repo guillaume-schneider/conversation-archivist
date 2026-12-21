@@ -14,5 +14,9 @@
    One pixel tall, it keeps the gaps on each side apart: twice a paragraph's gap. Before a heading, nothing. */
 :where(.thread, .compare-question, .compare-body) hr { height: 1px; margin: 0; border: 0; background: none; }
 :where(.thread, .compare-question, .compare-body) hr:has(+ :is(h1, h2, h3, h4, h5, h6)) { display: none; }
+/* What a conversation held in Brinfolio gave back to a site before the question: folded, out of the way. */
+.bf-catch-up { margin: 0 0 .8em; font-size: .86em; color: var(--muted, var(--text-muted)); }
+.bf-catch-up summary { cursor: pointer; }
+.bf-catch-up > div { max-height: 24em; margin-top: .5em; overflow: auto; white-space: pre-wrap; }
 
 :where(.thread, .compare-question, .compare-body) blockquote { border-left: 3px solid var(--accent-line); margin-left: 0; padding-left: 18px; }

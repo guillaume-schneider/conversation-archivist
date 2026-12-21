@@ -14,10 +14,9 @@
 
 /* The model: a chip that opens the site's list, read from its own menu. */
 .relay-model-wrap { position: relative; min-width: 0; }
-#relay-model, #relay-suite { max-width: 100%; overflow: hidden; padding: 5px 10px; font: inherit; font-size: 13px; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; background: none; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
-#relay-suite { margin-left: 6px; }
-#relay-model:hover:not(:disabled), #relay-suite:hover:not(:disabled) { color: var(--text); background: var(--hover); }
-#relay-model:disabled, #relay-suite:disabled { opacity: .55; cursor: default; }
+#relay-model { max-width: 100%; overflow: hidden; padding: 5px 10px; font: inherit; font-size: 13px; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; background: none; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+#relay-model:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+#relay-model:disabled { opacity: .55; cursor: default; }
 /* A suite held here: the archived conversation it goes on from, under its title. */
 .heading .continues { margin: 4px 0 0; font-size: 14px; color: var(--text-muted); }
 .heading .continues a { color: inherit; }

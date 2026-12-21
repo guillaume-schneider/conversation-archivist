@@ -389,7 +389,22 @@ export function checkArchive(archive: StoredArchive): void {
     if (message.engine !== undefined && !validEngineRef(message.engine)) delete message.engine;
     if (message.usage !== undefined && !validUsage(message.usage)) delete message.usage;
   }
+  // A site's conversation is opened in a window: only on its own site, never another address.
+  const threads = archive.conversation?.threads;
+  if (threads !== undefined) {
+    if (archive.provider !== "brinfolio" || !threads || typeof threads !== "object") delete archive.conversation.threads;
+    else for (const [id, thread] of Object.entries(threads)) {
+      if (!validThread(thread)) delete threads[id];
+    }
+  }
   migrateArchive(archive);
+}
+
+function validThread(thread: unknown): boolean {
+  const each = thread as { key?: unknown; url?: unknown; seen?: unknown };
+  return !!each && typeof each === "object" && typeof each.seen === "string" && !!each.seen &&
+    typeof each.url === "string" && /^https:\/\/(claude\.ai|chatgpt\.com|gemini\.google\.com)\//.test(each.url) &&
+    (each.key === undefined || typeof each.key === "string" && /^(chatgpt|claude|gemini):[\w-]+$/.test(each.key));
 }
 
 /** Puts a folder's archive and its files into the library, in place of the local version. */
