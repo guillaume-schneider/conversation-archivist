@@ -5,7 +5,8 @@ import "./library.css";
 import { renderAgentSettings } from "./agent-settings";
 import { openConsultations } from "./consultation-dialog";
 import { consultationRow, groupMatches, libraryItems, type Group } from "./consultation-list";
-import { analysisThreads, listAnalyses, type Analysis } from "../../data/analyses";
+import { analysisRecords, analysisThreads, listAnalyses, readAnalysis, type Analysis } from "../../data/analyses";
+import { serializeAnalyses } from "../../sync/analyses";
 import { analystEnabled, closeReaderAnalyst, openReaderAnalyst } from "./reader-analyst";
 import { ANALYST_BACKUP, analystInBackups, sourceKeys, listConsultations, type Consultation } from "./consultations";
 import { archiveBaseName, safeFilename } from "../export/filename";
@@ -2438,35 +2439,72 @@ function relinked(archive: StoredArchive, files: Map<string, StoredFile>, url: (
 function wireExporter(exporter: HTMLElement, key: string): void {
   const select = exporter.querySelector("select")!;
   const button = exporter.querySelector("button")!;
-  select.addEventListener("change", () => {
+  // « avec l’Analyste », where the conversation has a dialogue with it: unticked, the export is raw.
+  const choice = document.createElement("label");
+  choice.className = "export-analyst";
+  choice.title = "Joint le dialogue avec l’Analyste : au ZIP (restaurable), en annexe du Markdown et du Format IA";
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  choice.append(box, " avec l’Analyste");
+  choice.hidden = true;
+  const known = dialogues.get(key);
+  const show = (dialogue?: Analysis) => { choice.hidden = !dialogue?.turns.length && !dialogue?.decisions?.length; };
+  if (known) show(known);
+  else void readAnalysis(key).then(show).catch(() => {});
+  exporter.append(choice);
+  const formats = () => {
     button.textContent = select.value === "ai-copy" ? "Copier" : "Exporter";
+    box.disabled = select.value === "json" || select.value === "html";
+  };
+  select.addEventListener("change", formats);
+  formats();
+  button.addEventListener("click", () => void runExport(key, select.value as Format, button, box.checked && !box.disabled && !choice.hidden));
+}
+
+/** The dialogue with the Analyste, after the conversation: its questions, its answers, the decisions. */
+function analystAppendix(dialogue: Analysis): string {
+  const turns = dialogue.turns.map(turn => {
+    const answer = turn.answers[0];
+    return "### " + turn.question.split("\n")[0]!.slice(0, 120) + "\n\n" + turn.question + "\n\n" +
+      (answer ? "**Réponse de l’Analyste (" + providers[answer.site] + ")**\n\n" + (answer.markdown.trim() || "_(sans réponse)_") : "");
   });
-  button.addEventListener("click", () => void runExport(key, select.value as Format, button));
+  const decisions = dialogue.decisions?.length ? ["### Décisions confirmées", "", ...dialogue.decisions.map(text => "- " + text)].join("\n") : "";
+  return "\n\n---\n\n## Dialogue avec l’Analyste\n\n" + [...turns, decisions].filter(Boolean).join("\n\n") + "\n";
 }
 
 const tokenCount = (text: string) => "≈ " + estimateTokens(text).toLocaleString("fr-FR") + " tokens";
 
-async function runExport(key: string, format: Format, button: HTMLButtonElement): Promise<void> {
+async function runExport(key: string, format: Format, button: HTMLButtonElement, withAnalyst = false): Promise<void> {
   button.disabled = true;
   const label = button.textContent;
   button.textContent = "Préparation…";
   try {
     const { archive, files } = await load(key);
     const base = archiveBaseName(new Date(archive.updatedAt), archive.provider, archive.conversation.title);
+    const dialogue = withAnalyst ? (await analysisRecords()).find(row => row.key === key && !row.deleted) : undefined;
+    const appendix = dialogue ? analystAppendix(dialogue) : "";
     if (format === "zip") {
       // Its folder goes with it, so that importing it elsewhere files it in the same one.
       const folder = folderOf(archive, await listFolders());
       const extra = folder ? [textEntry(base + "/folders.json", serializeFolders([folder]))] : [];
+      if (dialogue) {
+        // The dialogue, and the conversation held with the Analyste beside it: restored together.
+        extra.push(textEntry(base + "/analyses.json", serializeAnalyses([dialogue])));
+        for (const [n, thread] of [...analysisThreads([dialogue])].entries()) {
+          const held = await load(thread).catch(() => undefined);
+          if (held) extra.push(...await zipEntries(held.archive, base + "-analyste" + (n ? "-" + (n + 1) : ""), true, assets(held.archive, held.files)));
+        }
+      }
       save(base + ".zip", "application/zip", await exportZip(archive, base, true, assets(archive, files), false, extra));
     }
-    if (format === "markdown") save(base + ".md", "text/markdown", exportMarkdown(archive));
+    if (format === "markdown") save(base + ".md", "text/markdown", exportMarkdown(archive) + appendix);
     if (format === "ai") {
-      const text = exportForAi(archive);
+      const text = exportForAi(archive) + appendix;
       save(base + ".ia.md", "text/markdown", text);
       confirmation("Format IA enregistré · " + tokenCount(text) + ".");
     }
     if (format === "ai-copy") {
-      const text = exportForAi(archive);
+      const text = exportForAi(archive) + appendix;
       await navigator.clipboard.writeText(text);
       confirmation("Conversation copiée au format IA · " + tokenCount(text) + ". Collez-la dans une conversation avec une IA.");
     }

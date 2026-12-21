@@ -7,7 +7,7 @@ L’Analyste existe dans les [consultations](consultations.md). Ce plan l’amè
 | 1 | Un panneau commun aux deux lecteurs, et l’envoi séparé de l’enregistrement | Fait |
 | 2 | Le dialogue d’une conversation enregistré à côté de son archive | Fait |
 | 3 | Le panneau dans le lecteur de conversation | Fait |
-| 4 | Portée, destinataire et premières demandes | À faire |
+| 4 | Portée, destinataire et premières demandes | Fait |
 | 5 | Un seul réglage pour les deux lecteurs | À faire |
 | 6 | Essais | À faire |
 
@@ -41,11 +41,12 @@ L’Analyste existe dans les [consultations](consultations.md). Ce plan l’amè
 
 ## Étape 4 — Portée, destinataire et demandes
 
-- Portée : la sélection, un message, les derniers échanges, une plage, les brins ou toute la conversation. Le texte est préparé au format IA, avec son volume estimé. S’il est trop long, l’aperçu le dit, sans coupure silencieuse.
-- Destinataire : le site et son modèle, choisis avant le premier envoi. Le site de la conversation est possible : le dialogue part dans un fil séparé.
-- Demandes prêtes : Retrouver, Critiquer, Distiller, Extraire. Elles remplissent le brouillon, rien ne part sans « Envoyer ».
-- Suites : retenir un brin dans une réponse de l’Analyste, garder un avis à son nom, confirmer une décision.
-- Exports : ceux d’une conversation (HTML, Markdown, Format IA, ZIP) restent la conversation brute. Une case « avec l’Analyste », décochée par défaut, y ajoute son dialogue, comme dans l’[export d’une consultation](consultations.md#sauvegarde-et-restauration).
+- **Portée.** « + Contexte » propose, au format IA, toute la conversation, les 3 ou les 10 derniers échanges, une plage de messages (« 4-9 »), les brins retenus et les décisions confirmées. Un choix qui ne s’applique pas est grisé : pas de « 10 derniers échanges » dans une conversation qui en a moins. Un extrait garde la numérotation de la conversation et le dit (« Extrait : messages 4 à 9 sur 32 »), pour que les renvois de l’Analyste restent justes. La sélection ou un message entier passe par ✧ sous le message (étape 3).
+- **Volume.** Sous le brouillon, « ≈ N tokens » donne la taille de ce qui part. Au-delà de 60 000, la ligne avertit que certains sites coupent ou refusent un tel volume. Rien n’est retiré sans la personne : elle réduit la portée si elle le veut.
+- **Destinataire.** Le site, puis son modèle : « Modèle par défaut », ou « Choisir un modèle… », qui demande au site la liste de ses modèles. Les deux se choisissent avant le premier envoi, puis restent ceux du dialogue. Le modèle demandé est vérifié sur la réponse ; s’il ne correspond pas, la réponse le signale (« non confirmé »). Le site de la conversation est possible : le dialogue part dans un fil séparé.
+- **Demandes prêtes.** Retrouver, Critiquer, Distiller, Extraire. Elles remplissent le brouillon et rien ne part sans « Envoyer ». Les mêmes boutons servent dans une consultation, avec ses propres demandes (Me conseiller, Présélectionner).
+- **Suites.** Dans une réponse de l’Analyste, « + Folio » retient un brin : il cite le fil de l’Analyste, donc l’avis garde son auteur. « Décisions » confirme ce qui doit accompagner les questions suivantes.
+- **Exports.** Ceux d’une conversation (HTML, Markdown, Format IA, ZIP) restent la conversation brute. La case « avec l’Analyste », décochée par défaut et montrée seulement quand un dialogue existe, ajoute au Markdown et au Format IA une section « Dialogue avec l’Analyste » suivie des décisions. Elle ajoute au ZIP `analyses.json` et les fils de l’Analyste. Elle est grisée pour JSON et HTML, qui restent l’archive seule. C’est le même principe que l’[export d’une consultation](consultations.md#sauvegarde-et-restauration).
 
 ## Étape 5 — Un seul réglage
 

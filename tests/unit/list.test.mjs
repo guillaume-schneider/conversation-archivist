@@ -123,7 +123,7 @@ test("one consultation row covers its providers and analyst, and opens an addres
   field.value = "Mon brouillon";
   field.dispatchEvent(new page.Event("input"));
   // By default the export is raw: the sites' answers only.
-  assert.equal(find(".export-analyst").hidden, false);
+  assert.equal(find(".compare-top .export-analyst").hidden, false);
   assert.equal(find("[data-export-analyst]").checked, false);
   find("[data-export-zip]").click();
   await until(() => downloads.length === 1, "raw consultation ZIP saved");

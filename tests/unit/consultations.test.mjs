@@ -141,6 +141,23 @@ test("only sends after the site confirms the requested model", async () => {
   assert.equal(row.turns[0].answers[1].requestedModel, "Pro");
 });
 
+test("the Analyste's model is chosen on its own thread, and confirmed before sending", async () => {
+  const turns = [];
+  const chosen = [];
+  const run = current => new ConsultationRun(() => ({
+    async chooseModel(label) { chosen.push(label); },
+    async models() { return { models: [], current }; },
+    async reply() { return done("bilan"); },
+    async close() {}
+  }));
+  await run("Thinking").discuss(turns, async () => {}, "Q", ["claude"], noop, noop, "Thinking");
+  assert.deepEqual(chosen, ["Thinking"]);
+  assert.equal(turns[0].answers[0].requestedModel, "Thinking");
+  assert.equal(turns[0].answers[0].state, "saved");
+  await run("Fast").discuss(turns, async () => {}, "Encore", ["claude"], noop, noop, "Thinking");
+  assert.match(turns[1].answers[0].reason, /non confirmé/);
+});
+
 test("keeps a unique passage with its source and adds it to a folio only once", async () => {
   const built = await build({
     configFile: false, logLevel: "silent",

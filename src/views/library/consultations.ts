@@ -41,7 +41,7 @@ export class ConsultationRun {
     if (analysisOf) {
       if (!row.turns.includes(analysisOf)) throw new Error("Choisissez un analyste pour cette question.");
       const turns = analysisOf.analysis ??= [];
-      return this.discuss(turns, () => save(row, analysisOf), question, targets, started, progress);
+      return this.discuss(turns, () => save(row, analysisOf), question, targets, started, progress, targets[0] && models[targets[0]]);
     }
     if (targets.length < (row.turns.length ? 1 : 2)) throw new Error("Vérifiez la question et les destinataires.");
     return this.relay({ turns: row.turns, persist: turn => save(row, turn), source: site => previous(row, site)?.source },
@@ -50,11 +50,12 @@ export class ConsultationRun {
 
   /** One analyst dialogue: a single site, whose thread every later question continues. */
   async discuss(turns: Turn[], persist: () => Promise<void>, question: string, recipients: Site[],
-    started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void) {
+    started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void, model?: string) {
     const analyst = turns.at(-1)?.answers[0];
     if (recipients.length !== 1) throw new Error("Choisissez un analyste pour cette question.");
     if (analyst?.source && analyst.site !== recipients[0]) throw new Error("Ce dialogue appartient à un autre site.");
-    return this.relay({ turns, persist, source: () => analyst?.source }, question, recipients, started, progress);
+    return this.relay({ turns, persist, source: () => analyst?.source }, question, recipients, started, progress,
+      model ? { [recipients[0]!]: model } : {});
   }
 
   private async relay(log: { turns: Turn[]; persist: (turn: Turn) => Promise<void>; source: (site: Site) => Answer["source"] },

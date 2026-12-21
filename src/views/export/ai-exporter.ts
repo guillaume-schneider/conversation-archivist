@@ -14,18 +14,25 @@ const roleNames: Record<ArchivedMessage["role"], string> = {
   user: "utilisateur", assistant: "assistant", system: "système", tool: "outil", unknown: "inconnu"
 };
 
-export function exportForAi(archive: ConversationArchive): string {
-  return [header(archive), "", "<conversation>", messagesForAi(archive), "</conversation>", ""].join("\n");
+/**
+ * `range`: only messages `from` to `to` (counted from 1, both included), numbered as in the whole
+ * conversation, so that « message 42 » stays the 42nd; a line says which part this is.
+ */
+export function exportForAi(archive: ConversationArchive, range?: { from: number; to: number }): string {
+  const total = archive.messages.length;
+  const part = range && (range.from > 1 || range.to < total)
+    ? ["", "Extrait : messages " + range.from + " à " + range.to + " sur " + total + "."] : [];
+  return [header(archive), ...part, "", "<conversation>", messagesForAi(archive, range), "</conversation>", ""].join("\n");
 }
 
-function messagesForAi(archive: ConversationArchive): string {
+function messagesForAi(archive: ConversationArchive, range?: { from: number; to: number }): string {
   const sources = groupBy(archive.sources, source => source.messageId);
   const artifacts = groupBy(archive.artifacts, artifact => artifact.messageId ?? "");
   const files = groupBy(archive.attachments, attachment => attachment.messageId ?? "");
-  return archive.messages.map((message, index) => renderMessage(
+  return archive.messages.flatMap((message, index) => range && (index + 1 < range.from || index + 1 > range.to) ? [] : [renderMessage(
     message, index + 1, sources.get(message.id) ?? [], artifacts.get(message.id) ?? [],
     (files.get(message.id) ?? []).map(file => file.filename ?? file.mimeType ?? "fichier")
-  )).join("\n\n");
+  )]).join("\n\n");
 }
 
 /**

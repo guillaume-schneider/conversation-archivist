@@ -1,6 +1,8 @@
 import { streamAnswer } from "./consultation-stream";
 import type { RelayProgress } from "./relay";
 import { ConsultationRun, sites, type Answer, type Site, type Turn } from "./consultations";
+import { RelaySession } from "./relay";
+import { estimateTokens } from "../export/ai-exporter";
 import { answerActions } from "./consultation-brins";
 import { action, adjustable } from "./consultation-reader";
 import { getSetting, setSetting } from "../../data/store";
@@ -24,9 +26,15 @@ export interface AnalystSource {
   history(): Turn[] | undefined;
   /** Sends one question on that thread, and records it. */
   send(run: ConsultationRun, question: string, site: Site,
-    started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void): Promise<void>;
-  /** « + Contexte »: texts the person may add to the draft; a disabled one shows greyed. */
-  contexts: { id: string; label: string; text(): string }[];
+    started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void, model?: string): Promise<void>;
+  /**
+   * « + Contexte »: what the person may add to the draft. `available` says, without making it, whether
+   * there is something (a choice that asks a question first, such as a range); otherwise its text does.
+   * A text left empty adds nothing.
+   */
+  contexts: { id: string; label: string; text(): string; available?(): boolean }[];
+  /** Ready-made requests: each fills the draft, nothing is sent. */
+  requests: { label: string; text: string }[];
   /** Decisions the person confirmed, local to this source. */
   decisions: { list(): string[]; save(next: string[]): Promise<void> };
   /** The first draft, and what to show with it before anything is sent. */
@@ -106,7 +114,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     finally { saving = false; update(); if (signal?.aborted) leave(); }
   }
   function displayContexts() {
-    source.contexts.forEach((choice, i) => { context.options[i + 1]!.disabled = !choice.text(); });
+    source.contexts.forEach((choice, i) => { context.options[i + 1]!.disabled = !(choice.available ? choice.available() : choice.text()); });
   }
   function displayDecisions() {
     const list = source.decisions.list();
@@ -124,9 +132,44 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   memory.onclick = () => { decisions.hidden = !decisions.hidden; };
   const ideas = document.createElement("div");
   ideas.className = "compare-bar analyst-tools";
-  ideas.append(action("Me conseiller", () => insert("Quels passages méritent d’être retenus et pourquoi ?")),
-    action("Présélectionner", () => insert("Propose des brins à partir de citations exactes, avec leur source et les points restant à vérifier.")));
+  ideas.append(...source.requests.map(request => action(request.label, () => insert(request.text))));
   form.querySelector("label")!.before(ideas);
+  // What the draft weighs, said before it is sent: nothing is ever cut without the person.
+  const volume = document.createElement("small");
+  volume.className = "analyst-volume";
+  volume.setAttribute("aria-live", "polite");
+  form.querySelector("label")!.after(volume);
+  // The model: the site's own unless one is chosen; the list is read from the site when asked for.
+  const model = document.createElement("select");
+  model.setAttribute("aria-label", "Modèle de l’analyste");
+  model.add(new Option("Modèle par défaut", ""));
+  model.add(new Option("Choisir un modèle…", "load"));
+  select.after(model);
+  let listed = "";
+  model.onchange = async () => {
+    if (model.value !== "load") return update();
+    const site = select.value as Site;
+    model.value = "";
+    if (!site || listed === site) return;
+    model.disabled = true;
+    model.options[1]!.text = "Lecture des modèles…";
+    const thread = source.history()?.at(-1)?.answers[0]?.source;
+    const session = thread ? new RelaySession({ ...thread, provider: site }) : RelaySession.fresh(site);
+    try {
+      const { models } = await session.models();
+      for (const option of [...model.options].slice(2)) option.remove();
+      for (const item of models) model.add(new Option(item.label, item.label));
+      listed = site;
+      model.options[1]!.text = models.length ? "Choisir un modèle…" : "Aucun modèle proposé";
+    } catch (error) {
+      model.options[1]!.text = "Modèles illisibles — réessayer";
+      volume.textContent = String(error);
+    } finally {
+      await session.close().catch(() => {});
+      model.disabled = !!run || saving;
+      update();
+    }
+  };
   // Said once: what the Analyste does and sends. Switching it off stays at hand, at the panel's foot.
   const switchOff = async () => {
     if (run || saving) return;
@@ -166,6 +209,15 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     close.disabled = field.disabled = context.disabled = memory.disabled = !!run || saving;
     for (const button of ideas.querySelectorAll("button")) button.disabled = !!run || saving;
     stop.hidden = !run;
+    if (listed && listed !== select.value) {
+      for (const option of [...model.options].slice(2)) option.remove();
+      listed = "";
+    }
+    model.disabled = !!run || saving || !select.value;
+    const tokens = estimateTokens(field.value);
+    volume.textContent = field.value.trim() ? "≈ " + tokens.toLocaleString("fr-FR") + " tokens" +
+      (tokens > 60000 ? " · long : certains sites coupent ou refusent un tel volume. Rien n’est retiré sans vous ; réduisez la portée au besoin." : "") : "";
+    volume.classList.toggle("long", tokens > 60000);
     send.disabled = !!run || saving || !select.value || !field.value.trim();
     send.textContent = select.value ? "Envoyer à " + sites[select.value as Site] : "Envoyer";
   }
@@ -222,7 +274,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
         draw = append(entry);
         field.value = "";
         history.scrollTop = history.scrollHeight;
-      }, (_, step) => draw?.(step));
+      }, (_, step) => draw?.(step), model.value || undefined);
     } catch (error) { alert(String(error)); }
     finally {
       run = undefined;

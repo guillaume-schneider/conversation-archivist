@@ -9,3 +9,12 @@
 .analyst .analyst-intro { padding: 12px; margin-bottom: 12px; background: var(--accent-wash); border-radius: 10px; }
 .analyst .analyst-intro p { margin: 0 0 10px; }
 .analyst .analyst-intro button { margin-right: 8px; }
+.analyst .analyst-volume { display: block; margin: -4px 0 8px; font-size: 12px; color: var(--text-muted); }
+.analyst .analyst-volume.long { color: var(--danger); }
+/* The site and its model side by side, « Envoyer » at the end of the row. */
+.analyst form > .compare-bar:last-of-type > select { margin-right: 0; max-width: 46%; }
+.analyst form > .compare-bar:last-of-type > [type=submit] { margin-left: auto; }
+/* « avec l’Analyste » beside an export button: in a consultation and for a conversation alike. */
+.export-analyst { display: inline-flex; align-items: center; gap: 4px; margin-left: -4px; font-size: 13px; color: var(--text-muted); cursor: pointer; white-space: nowrap; }
+.export-analyst[hidden] { display: none; }
+.export-analyst:has(input:disabled) { opacity: .55; cursor: default; }

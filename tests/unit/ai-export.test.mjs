@@ -150,3 +150,73 @@ test("the archives page copies or saves a conversation in the AI format", async 
   assert.match(downloads[0].name, /\.ia\.md$/);
   assert.match(await downloads[0].blob.text(), /<conversation>/);
 });
+
+test("part of a conversation keeps its numbers, and says which part it is", () => {
+  const { exportForAi } = modules["views/export/ai-exporter"];
+  const archive = archiveOf("gemini:long", "Long", { messages: [
+    message("u1", "user", "Un"), message("a1", "assistant", "Deux"), message("u2", "user", "Trois"), message("a2", "assistant", "Quatre")
+  ] });
+  const part = exportForAi(archive, { from: 3, to: 4 });
+  assert.match(part, /Extrait : messages 3 à 4 sur 4\./);
+  assert.match(part, /n="3"[^>]*>\s*Trois/);
+  assert.match(part, /n="4"/);
+  assert.doesNotMatch(part, /Deux/);
+  assert.doesNotMatch(part, /n="1"/);
+  // The whole conversation, asked as a range, says nothing more.
+  assert.equal(exportForAi(archive, { from: 1, to: 4 }), exportForAi(archive));
+});
+
+test("a conversation's export is raw unless « avec l’Analyste » is ticked", async t => {
+  const factory = new IDBFactory();
+  const { page, doc, toWorker, downloads, start } = library(t, factory);
+  page.scrollTo = () => {};
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf("gemini:plain", "Sans dialogue"), dropped: [] });
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf("gemini:talked", "Avec dialogue"), dropped: [] });
+  const thread = archiveOf("gemini:bilan", "Dialogue de l’Analyste");
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: thread, dropped: [] });
+  const createdAt = "2026-12-21T10:00:00.000Z";
+  const db = await new Promise(resolve => { const r = factory.open("archivist-library"); r.onsuccess = () => resolve(r.result); });
+  await new Promise(resolve => {
+    const tx = db.transaction("analyses", "readwrite");
+    tx.objectStore("analyses").put({ key: "gemini:talked", updatedAt: createdAt, decisions: ["Garder le hors ligne"], turns: [{ createdAt, question: "Critique ce plan", archiveVersion: createdAt,
+      answers: [{ site: "gemini", state: "saved", markdown: "Le plan oublie la reprise.", source: { key: "gemini:bilan", url: thread.conversation.url } }] }] });
+    tx.oncomplete = resolve;
+  });
+  db.close();
+  start();
+  const rowOf = title => [...doc.querySelectorAll(".archive")].find(item => item.querySelector(".title")?.textContent === title);
+  const until = async (check, label) => { const end = Date.now() + 5000; while (!(await check())) { assert.ok(Date.now() < end, label); await new Promise(r => setTimeout(r, 10)); } };
+  await until(() => rowOf("Avec dialogue"), "list");
+  assert.equal(rowOf("Sans dialogue").querySelector(".export-analyst").hidden, true, "nothing to add");
+  const row = rowOf("Avec dialogue");
+  const choice = row.querySelector(".export-analyst");
+  assert.equal(choice.hidden, false);
+  const box = choice.querySelector("input");
+  assert.equal(box.checked, false, "raw by default");
+  const select = row.querySelector(".export select");
+  const download = row.querySelector(".export .download");
+  const text = async n => Buffer.from(await downloads[n].blob.arrayBuffer()).toString("utf8");
+  select.value = "markdown";
+  select.dispatchEvent(new page.Event("change"));
+  download.click();
+  await until(() => downloads.length === 1, "raw Markdown");
+  assert.doesNotMatch(await text(0), /Analyste/);
+  box.checked = true;
+  download.click();
+  await until(() => downloads.length === 2, "Markdown with the Analyste");
+  const markdown = await text(1);
+  assert.match(markdown, /## Dialogue avec l’Analyste/);
+  assert.match(markdown, /Critique ce plan/);
+  assert.match(markdown, /Le plan oublie la reprise\./);
+  assert.match(markdown, /- Garder le hors ligne/);
+  select.value = "zip";
+  select.dispatchEvent(new page.Event("change"));
+  download.click();
+  await until(() => downloads.length === 3, "ZIP with the Analyste");
+  const zip = await text(2);
+  assert.match(zip, /\/analyses\.json/);
+  assert.match(zip, /-analyste\/conversation\.json/);
+  select.value = "json";
+  select.dispatchEvent(new page.Event("change"));
+  assert.equal(box.disabled, true, "JSON stays raw");
+});

@@ -308,6 +308,19 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   context.value = "conversation";
   context.onchange();
   assert.match(panel.querySelector("textarea").value, /100 Go/);
+  assert.match(panel.querySelector(".analyst-volume").textContent, /^≈ \d+ tokens$/, "the draft's weight, before sending");
+  assert.deepEqual([...panel.querySelectorAll("form .analyst-tools")[1].querySelectorAll("button")].map(b => b.textContent), ["Retrouver", "Critiquer", "Distiller", "Extraire"]);
+  assert.equal(panel.querySelector('option[value="last-3"]').disabled, true, "too short for three exchanges");
+  // A range: numbered as in the whole conversation.
+  panel.querySelector("textarea").value = "";
+  page.prompt = () => "2-2";
+  context.value = "range";
+  context.onchange();
+  assert.match(panel.querySelector("textarea").value, /Extrait : messages 2 à 2 sur 2\./);
+  assert.doesNotMatch(panel.querySelector("textarea").value, /Quelle offre/);
+  panel.querySelector("textarea").value = "";
+  const model = panel.querySelector('[aria-label="Modèle de l’analyste"]');
+  assert.equal(model.disabled, true, "a model once a site is chosen");
   // ✧ under a message, panel open: its text joins the draft.
   host.shadowRoot.querySelector('#a1 .bf-message-tools button[aria-label^="Demander"]').click();
   assert.match(panel.querySelector("textarea").value, /Réponse\nL’offre gratuite/);
