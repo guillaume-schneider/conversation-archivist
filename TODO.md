@@ -7,6 +7,10 @@
 - [ ] **Prévenir quand la réponse est arrivée**, quand on est sur un autre onglet. Une notification demanderait la permission « notifications » ; changer le titre de l'onglet suffirait peut-être.
 - [ ] **Joindre une image ou un fichier à une question.** Le champ n'accepte que du texte ; le relais pourrait coller une image dans le site comme il y colle le texte.
 
+## Moteurs (relais, modèles locaux, API)
+
+- [ ] **Moteurs nommés, choisis partout où l'on choisit un site**, conversations comprises : relais, local par le programme local, API à clé. [Plan](docs/moteurs.md)
+
 ## Brins et folios
 
 Plan et avancement : [docs/brins.md](docs/brins.md). Fait : modèle, stockage, synchronisation, retenir dans le lecteur, vue « Brins », insérer un brin dans le relais, folio et Format IA de plusieurs conversations, brins dans les exports.
