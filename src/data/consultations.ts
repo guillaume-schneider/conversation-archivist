@@ -94,7 +94,12 @@ export interface Consultation {
   updatedAt?: string;
   draft?: CompositionDraft;
   id: string;
+  /** Given by the person; none: its first question. */
   title?: string;
+  /** Its folder (folders.ts), chosen by the person; none: it goes where its conversations are. */
+  folderId?: string;
+  /** Its tags, as a conversation's (tags.ts). */
+  tags?: string[];
   decisions?: string[];
   turns: Turn[];
   /** Copied without the Analyste: merging it keeps the dialogue and decisions already here. */
@@ -176,6 +181,17 @@ export async function save(row: Consultation, changed?: Turn) {
       if (turn) tx.objectStore("consultationTurns").put({ owner: row.id, position, turn });
     };
   });
+}
+
+/**
+ * Changes a consultation's name, folder or tags, as a conversation's: `change` says whether it did.
+ * Undefined when it is no longer there.
+ */
+export async function updateConsultation(id: string, change: (row: Consultation) => boolean): Promise<Consultation | undefined> {
+  const row = (await listConsultations()).find(each => each.id === id);
+  if (!row) return undefined;
+  if (change(row)) await save(row);
+  return row;
 }
 
 export async function forget(id: string) {

@@ -13,25 +13,34 @@ export interface Group {
   updatedAt: string;
 }
 
-/** A projection only. File operations, brin references and exports still use the real keys. */
-export function libraryItems(archives: ArchiveSummary[], consultations: Consultation[], includeUnfiled: boolean) {
-  const sources = new Map(archives.map(a => [a.key, a]));
+/**
+ * A projection only. File operations, brin references and exports still use the real keys.
+ * `place` says whether a consultation is shown by its own folder or tags (true, false), or as its
+ * conversations are (undefined); one shown by its own has all its conversations, from `everything`.
+ */
+export function libraryItems(archives: ArchiveSummary[], consultations: Consultation[], includeUnfiled: boolean,
+  place: (consultation: Consultation) => boolean | undefined = () => undefined, everything: ArchiveSummary[] = archives) {
+  const shown = new Map(archives.map(a => [a.key, a]));
+  const all = new Map(everything.map(a => [a.key, a]));
   const grouped = new Set<string>();
   const items: (ArchiveSummary | Group)[] = [];
   for (const consultation of consultations) {
     const first = consultation.turns[0];
     if (!first) continue;
+    const placed = place(consultation);
+    if (placed === false) continue;
+    const sources = placed ? all : shown;
     const turns = consultation.turns.flatMap(t => [t, ...(t.analysis ?? [])]);
     const keys = sourceKeys(consultation);
     const members: ArchiveSummary[] = [];
     for (const key of keys) {
       const member = sources.get(key);
       if (member) {
-        grouped.add(key);
+        if (shown.has(key)) grouped.add(key);
         members.push(member);
       }
     }
-    if (!members.length && !includeUnfiled) continue;
+    if (!members.length && !includeUnfiled && !placed) continue;
     items.push({
       consultation, title: consultation.title || first.question.slice(0, 110), provider: "Consultation",
       participants: [...new Set(consultation.turns.flatMap(t => t.answers.flatMap(a => a.site ? [a.site] : [])))],
@@ -46,7 +55,7 @@ export function libraryItems(archives: ArchiveSummary[], consultations: Consulta
 export function groupMatches(group: Group, terms: string[]) {
   if (!terms.length) return true;
   const turns = group.consultation.turns.flatMap(t => [t, ...(t.analysis ?? [])]);
-  const text = [group.title, ...(group.consultation.decisions ?? []), ...group.participants.map(site => sites[site]),
+  const text = [group.title, ...(group.consultation.tags ?? []), ...(group.consultation.decisions ?? []), ...group.participants.map(site => sites[site]),
     ...turns.flatMap(t => [t.question, ...t.answers.map(a => a.markdown)])].join(" ")
     .normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   return terms.every(term => text.includes(term));
@@ -58,9 +67,12 @@ export function consultationRow(group: Group, open: () => void, sourceRow: (a: A
   item.className = "archive consultation-row";
   item.dataset.consultation = group.consultation.id;
   item.innerHTML = `<div class="archive-main"><span class="provider">Consultation</span>
-    <h2><button class="title" type="button"></button></h2>
+    <span class="folder-chip" hidden><span class="dot" aria-hidden="true"></span><span class="name"></span></span>
+    <h2><button class="title" type="button"></button><button class="rename" type="button" aria-label="Renommer" title="Renommer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16z"/><path d="m14 6 4 4"/></svg></button></h2>
+    <div class="tags"></div>
     <p class="figures"></p><p class="dates"></p></div>
     <div class="actions"><button type="button" class="open">Comparer</button>
+    <button class="move" type="button" aria-haspopup="menu" title="Ranger dans un dossier">Ranger ▾</button>
     <button type="button" class="show-sources" aria-expanded="false"></button></div>
     <ul class="source-rows" hidden></ul>`;
   const title = item.querySelector("button")!;

@@ -17,7 +17,7 @@ import { consultationRow, groupMatches, libraryItems, type Group } from "./consu
 import { analysisRecords, analysisThreads, listAnalyses, readAnalysis, type Analysis } from "../../data/analyses";
 import { serializeAnalyses } from "../../sync/analyses";
 import { analystEnabled, closeReaderAnalyst, openReaderAnalyst } from "./reader-analyst";
-import { ANALYST_BACKUP, analystInBackups, sourceKeys, listConsultations, type Consultation } from "./consultations";
+import { ANALYST_BACKUP, analystInBackups, sourceKeys, listConsultations, updateConsultation, type Consultation } from "./consultations";
 import { archiveBaseName, safeFilename } from "../export/filename";
 import { activateReader, activateContent } from "../export/reader";
 import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
@@ -68,7 +68,7 @@ import { searchArchive, searchTerms, type ArchiveMatch } from "../../data/search
 import { getSetting, getSummary, setSetting, listArchives, readArchive, readFiles, refreshCache, renameArchive, saveArchive, type StoredFile } from "../../data/store";
 import { refreshDerived } from "../../render/derived";
 import { RENDER_VERSION } from "../../render/version";
-import { cleanTag, deleteTag, hasTag, MAX_TAGS, renameTag, sameTag, setTags, tagCounts } from "../../data/tags";
+import { cleanTag, deleteTag, hasTag, MAX_TAGS, renameTag, sameTag, setConsultationTags, setTags, tagCounts } from "../../data/tags";
 
 
 /** The list's renders: one started after another makes the earlier one stop, so that slower reads never show older data over newer. Declared first: the page renders as it loads. */
@@ -853,6 +853,7 @@ async function renderList(): Promise<void> {
   }
   if (current !== listRender) return;
   folders = read;
+  allConsultations = consultations;
   // The Analyste's own conversations are shown with the one they analyse, not on their own.
   dialogues = new Map(analyses.map(row => [row.key, row]));
   const threads = analysisThreads(analyses);
@@ -874,7 +875,10 @@ async function renderList(): Promise<void> {
   const shown = shownFolder();
   const folder = folders.find(item => item.id === shown);
   const tag = shownTag();
-  const scoped = sortSummaries(libraryItems(archives, consultations, !shown && !tag), shownPrefs.sort,
+  // The conversations of a consultation filed in a folder of its own follow it, unless filed themselves.
+  const followers = new Set(consultations.filter(row => folderOf(row, folders)).flatMap(row => [...sourceKeys(row)]));
+  const unfollowed = archives.filter(summary => !followers.has(summary.key) || folderOf(summary, folders));
+  const scoped = sortSummaries(libraryItems(unfollowed, consultations, !shown && !tag, consultationPlace, all), shownPrefs.sort,
     provider => providers[provider as keyof typeof providers] ?? provider);
   const placeholder = tag ? "Rechercher dans les archives #" + tag
     : folder ? "Rechercher dans « " + folder.name + " »" : shown === "none" ? "Rechercher dans les archives sans dossier" : "Rechercher dans toutes les archives";
@@ -911,8 +915,8 @@ async function renderList(): Promise<void> {
   if (view === "brins") return renderBrinView(archives, folder ? "« " + folder.name + " »" : shown === "none" ? "les archives sans dossier" : "");
   const terms = searchTerms(search.value);
   const display = (item: ArchiveSummary | Group, hits?: Map<string, ArchiveMatch>) =>
-    "consultation" in item ? consultationRow(item, () => navigateConsultation(item.consultation.id),
-      source => row(source, hits?.get(source.key)), shownPrefs.updated ? "Mise à jour le " + formatDate(item.updatedAt) : "", selecting)
+    "consultation" in item ? wireConsultation(consultationRow(item, () => navigateConsultation(item.consultation.id),
+      source => row(source, hits?.get(source.key)), shownPrefs.updated ? "Mise à jour le " + formatDate(item.updatedAt) : "", selecting), item)
     : row(item, hits?.get(item.key));
   if (!terms.length) {
     byId("search-count").textContent = "";
@@ -1673,13 +1677,15 @@ const pencil = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19.
  * Swaps `title` for a field holding `current`: Enter or leaving it saves, Escape cancels, and an
  * empty field gives the archive back the site's own title. `saved` receives the new title.
  */
-function renameInPlace(title: HTMLElement, button: HTMLElement, key: string, current: string, saved: (title: string) => void): void {
+function renameInPlace(title: HTMLElement, button: HTMLElement, key: string, current: string, saved: (title: string) => void,
+  rename: (value: string) => Promise<{ title: string } | undefined> = value => renameArchive(key, value),
+  { placeholder = "Laisser vide pour le titre d’origine", label = "Titre de la conversation", restored = "Titre d’origine rétabli" } = {}): void {
   const field = title.ownerDocument.createElement("input");
   field.className = "title-field";
   field.value = current;
   field.maxLength = 300;
-  field.placeholder = "Laisser vide pour le titre d’origine";
-  field.setAttribute("aria-label", "Titre de la conversation");
+  field.placeholder = placeholder;
+  field.setAttribute("aria-label", label);
   title.hidden = button.hidden = true;
   title.after(field);
   field.focus();
@@ -1694,9 +1700,9 @@ function renameInPlace(title: HTMLElement, button: HTMLElement, key: string, cur
     button.focus();
     if (!save || value.trim() === current) return;
     try {
-      const summary = await renameArchive(key, value);
+      const summary = await rename(value);
       if (!summary) throw new Error("Cette archive n’existe plus.");
-      confirmation(value.trim() ? "Archive renommée « " + summary.title + " »." : "Titre d’origine rétabli : « " + summary.title + " ».");
+      confirmation(value.trim() ? "Archive renommée « " + summary.title + " »." : restored + " : « " + summary.title + " ».");
       saved(summary.title);
       void backgroundSync();
     } catch (error) {
@@ -1762,9 +1768,20 @@ function renderFolders(archives: ArchiveSummary[], groups: Group[]): void {
   let unfiled = 0;
   const parent = new Map(groups.flatMap(g => g.sources.map(s => [s.key, g.consultation.id] as const)));
   const counted = new Set<string>();
+  // A consultation in a folder of its own counts there once, not where its conversations are.
+  const own = new Map(groups.flatMap(g => {
+    const folder = folderOf(g.consultation, folders);
+    return folder ? [[g.consultation.id, folder.id] as const] : [];
+  }));
+  for (const id of own.values()) counts.set(id, (counts.get(id) ?? 0) + 1);
   for (const summary of archives) {
     const folder = folderOf(summary, folders);
     const group = parent.get(summary.key);
+    // With a consultation filed on its own: counted there, unless filed itself.
+    if (group && own.has(group)) {
+      if (folder) counts.set(folder.id, (counts.get(folder.id) ?? 0) + 1);
+      continue;
+    }
     if (group) {
       const marker = JSON.stringify([folder?.id, group]);
       if (counted.has(marker)) continue;
@@ -1834,8 +1851,111 @@ function dropTarget(element: HTMLElement, folderId: string | undefined): void {
     const key = event.dataTransfer?.getData(DRAG_TYPE);
     if (!key) return;
     event.preventDefault();
-    void fileArchive(key, folderId).then(() => renderList());
+    const consultation = key.startsWith(CONSULTATION_DRAG) ? key.slice(CONSULTATION_DRAG.length) : undefined;
+    void (consultation ? fileConsultation(consultation, folderId) : fileArchive(key, folderId)).then(() => renderList());
   });
+}
+
+/** What a dragged consultation's row carries, before its id. */
+const CONSULTATION_DRAG = "consultation:";
+
+/**
+ * Whether the list shows a consultation by its own folder or tags (true, false), or as its
+ * conversations are (undefined): its own folder, when it has one, decides where it is.
+ */
+function consultationPlace(consultation: Consultation): boolean | undefined {
+  const shown = shownFolder();
+  const tag = shownTag();
+  const folder = folderOf(consultation, folders);
+  if (folder) {
+    // Its folder decides; it always has all its conversations, which follow it.
+    if (shown && shown !== folder.id) return false;
+    if (!tag || hasTag(consultation, tag)) return true;
+    const keys = sourceKeys(consultation);
+    return allArchives.some(summary => keys.has(summary.key) && hasTag(summary, tag));
+  }
+  return tag && hasTag(consultation, tag) && (shown === "" || shown === "none") ? true : undefined;
+}
+
+/** A consultation's row: renamed, filed, tagged and dragged as a conversation's. */
+function wireConsultation(item: HTMLElement, group: Group): HTMLElement {
+  const { consultation } = group;
+  const find = <T extends Element>(selector: string) => item.querySelector(selector) as T;
+  const folder = folderOf(consultation, folders);
+  showChip(find(".folder-chip"), shownFolder() === folder?.id || !shownPrefs.folder ? undefined : folder);
+  if (folder) item.dataset.color = folder.color;
+  const title = find<HTMLElement>(".title");
+  const rename = find<HTMLElement>(".rename");
+  rename.addEventListener("click", () => renameInPlace(title, rename, consultation.id, group.title, () => void renderList(),
+    async value => {
+      const row = await updateConsultation(consultation.id, each => {
+        const next = value.trim().slice(0, 300);
+        if ((each.title ?? "") === next) return false;
+        if (next) each.title = next;
+        else delete each.title;
+        return true;
+      });
+      void backgroundSync();
+      return row && { title: row.title || row.turns[0]?.question.slice(0, 110) || "" };
+    }, { placeholder: "Laisser vide pour la première question", label: "Nom de la consultation", restored: "Première question rétablie" }));
+  find<HTMLElement>(".tags").hidden = !shownPrefs.tags;
+  tagEditor(find(".tags"), { key: consultation.id, ...(consultation.tags ? { tags: consultation.tags } : {}) }, item, async next => {
+    const row = await setConsultationTags(consultation.id, next, knownTags());
+    if (row) allConsultations = allConsultations.map(each => each.id === row.id ? row : each);
+    void backgroundSync();
+    return row && (row.tags ?? []);
+  });
+  const move = find<HTMLButtonElement>(".move");
+  move.addEventListener("click", () => {
+    const current = folderOf(consultation, folders)?.id;
+    const choose = async (folderId: string | undefined) => {
+      closeMoveMenu?.();
+      await fileConsultation(consultation.id, folderId);
+      void renderList();
+    };
+    const create = document.createElement("button");
+    create.type = "button";
+    create.className = "create";
+    create.setAttribute("role", "menuitem");
+    create.textContent = "+ Nouveau dossier…";
+    create.addEventListener("click", () => {
+      closeMoveMenu?.();
+      openEditor(undefined, made => choose(made.id));
+    });
+    popMenu(move, CONSULTATION_DRAG + consultation.id, [
+      menuItem("Avec ses conversations", current === undefined, () => void choose(undefined)),
+      ...folders.map(each => menuItem(each.name, each.id === current, () => void choose(each.id), each.color)),
+      create
+    ]);
+  });
+  item.draggable = true;
+  item.addEventListener("dragstart", event => {
+    if (event.target !== item) return;
+    event.dataTransfer?.setData(DRAG_TYPE, CONSULTATION_DRAG + consultation.id);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+    item.classList.add("dragging");
+  });
+  item.addEventListener("dragend", () => item.classList.remove("dragging"));
+  return item;
+}
+
+/** Files a consultation in a folder of its own, or back with its conversations; says so. */
+async function fileConsultation(id: string, folderId: string | undefined): Promise<void> {
+  try {
+    const row = await updateConsultation(id, each => {
+      if ((each.folderId ?? undefined) === folderId) return false;
+      if (folderId) each.folderId = folderId;
+      else delete each.folderId;
+      return true;
+    });
+    if (!row) throw new Error("Cette consultation n’existe plus.");
+    const folder = folderOf(row, folders);
+    const name = row.title || row.turns[0]?.question.slice(0, 110) || "";
+    confirmation(folder ? "« " + name + " » rangée dans « " + folder.name + " »." : "« " + name + " » va avec ses conversations.");
+    void backgroundSync();
+  } catch (error) {
+    status.textContent = "Rangement impossible : " + (error instanceof Error ? error.message : String(error));
+  }
 }
 
 /** Files an archive, says so, and sends the change on to the backup. */
@@ -1855,6 +1975,8 @@ async function fileArchive(key: string, folderId: string | undefined): Promise<A
 
 /* Tags: on each archive (row and reader), and listed in the sidebar to filter by. See tags.ts. */
 let allArchives: ArchiveSummary[] = [];
+/** The consultations, for their tags and folders. */
+let allConsultations: Consultation[] = [];
 /** Each conversation’s dialogue with the Analyste, by the conversation’s key. */
 let dialogues = new Map<string, Analysis>();
 
@@ -1868,12 +1990,12 @@ function showTag(tag: string): void {
 }
 
 function knownTags(): string[] {
-  return tagCounts(allArchives).map(tag => tag.name);
+  return tagCounts([...allArchives, ...allConsultations]).map(tag => tag.name);
 }
 
 /** The sidebar's tags with their counts, and the names offered while typing a tag. */
 function renderTags(): void {
-  const tags = tagCounts(allArchives);
+  const tags = tagCounts([...allArchives, ...allConsultations]);
   const shown = shownTag();
   byId("tag-section").hidden = tags.length === 0;
   byId("tag-list").replaceChildren(...tags.map(({ name, count }) => {
@@ -1980,14 +2102,18 @@ async function removeTag(name: string, count: number): Promise<void> {
  * field where Enter or a comma adds what was typed. `row`, when given, stops being draggable
  * while the field is open, so text can be selected in it.
  */
-function tagEditor(box: HTMLElement, archive: { key: string; tags?: string[] }, row?: HTMLElement): void {
+function tagEditor(box: HTMLElement, archive: { key: string; tags?: string[] }, row?: HTMLElement,
+  store: (tags: string[]) => Promise<string[] | undefined> = async next => {
+    const summary = await setTags(archive.key, next, knownTags());
+    if (summary) allArchives = allArchives.map(item => item.key === summary.key ? summary : item);
+    return summary && (summary.tags ?? []);
+  }): void {
   let tags = archive.tags ?? [];
   const save = async (next: string[]): Promise<boolean> => {
     try {
-      const summary = await setTags(archive.key, next, knownTags());
-      if (!summary) throw new Error("Cette archive n’existe plus.");
-      tags = summary.tags ?? [];
-      allArchives = allArchives.map(item => item.key === summary.key ? summary : item);
+      const saved = await store(next);
+      if (!saved) throw new Error("Cette archive n’existe plus.");
+      tags = saved;
       renderTags();
       void backgroundSync();
       return true;

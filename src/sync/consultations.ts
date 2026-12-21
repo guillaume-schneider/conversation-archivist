@@ -67,6 +67,8 @@ export function parseConsultations(text: string): ConsultationRecord[] {
         !validDate(row.updatedAt) || !Array.isArray(row.turns) ||
         (row.deleted !== undefined ? row.deleted !== true || row.turns.length : !row.turns.length || !row.turns.every(t => validTurn(t))) ||
         (row.title !== undefined && typeof row.title !== "string") ||
+        (row.folderId !== undefined && (typeof row.folderId !== "string" || !/^[\w-]{1,128}$/.test(row.folderId))) ||
+        (row.tags !== undefined && (!Array.isArray(row.tags) || row.tags.length > 20 || !row.tags.every(tag => typeof tag === "string" && tag.length > 0 && tag.length <= 40))) ||
         (row.analystOmitted !== undefined && row.analystOmitted !== true) ||
         (row.reviewOff !== undefined && row.reviewOff !== true) ||
         (row.decisions !== undefined && (!Array.isArray(row.decisions) || !row.decisions.every(s => typeof s === "string"))) ||

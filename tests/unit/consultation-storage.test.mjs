@@ -120,3 +120,13 @@ test("an answer kept here by a local engine is read back; one claiming a site, o
   assert.throws(() => api.parseConsultations(row({ ...held, usage: { input: -1, output: 2 } })));
   assert.throws(() => api.parseConsultations(row({ ...turn.answers[0], usage: { input: 1, output: 1 } })));
 });
+
+test("a consultation's folder and tags travel with it, and nothing else in their place", () => {
+  const row = {id:"group", updatedAt:createdAt, title:"Écrans", folderId:"f-1", tags:["achat","maison"], turns:[turn]};
+  const [back] = api.parseConsultations(api.serializeConsultations([row]));
+  assert.equal(back.folderId, "f-1");
+  assert.deepEqual(back.tags, ["achat","maison"]);
+  for (const bad of [{folderId:"../x"}, {folderId:3}, {tags:"achat"}, {tags:[""]}, {tags:["x".repeat(41)]}, {tags:Array.from({length:21},(_,i) => "t"+i)}]) {
+    assert.throws(() => api.parseConsultations(api.serializeConsultations([{...row, ...bad}])), /invalide/, JSON.stringify(bad));
+  }
+});

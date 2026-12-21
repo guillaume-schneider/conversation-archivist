@@ -166,6 +166,83 @@ test("one consultation row covers its providers and analyst, and opens an addres
   assert.equal(find(".passages input").value, "Mon brouillon");
 });
 
+test("a consultation is renamed, tagged and filed as a conversation is: its own folder and tags place it", async t => {
+  const factory = new IDBFactory();
+  const { page, doc, toWorker, start } = library(t, factory);
+  page.navigator.locks = { request: (_, options, callback) => callback({}) };
+  const createdAt = "2026-12-19T10:00:00.000Z";
+  const answers = [];
+  for (const key of ["gemini:a", "gemini:b"]) {
+    const archive = archiveOf(key, "Source " + key);
+    await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive, dropped: [] });
+    answers.push({ site: "gemini", state: "saved", markdown: "Salut", source: { key, url: archive.conversation.url } });
+  }
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf("gemini:c", "Autre"), dropped: [] });
+  const db = await new Promise(resolve => {
+    const request = factory.open("archivist-library");
+    request.onsuccess = () => resolve(request.result);
+  });
+  db.transaction("settings", "readwrite").objectStore("settings").put([{ id: "group", turns: [{ createdAt, question: "Quel écran ?", answers }] }], "consultations-v1");
+  db.close();
+  start();
+  const group = () => doc.querySelector(".consultation-row");
+  const own = selector => group()?.querySelector(":scope > .archive-main " + selector) ?? group()?.querySelector(":scope > .actions " + selector);
+  const folderItems = () => [...doc.querySelectorAll("#folder-list .folder-link")].map(link => link.querySelector(".name").textContent + " " + link.querySelector(".count").textContent);
+  await until(() => group(), "listed");
+  assert.deepEqual(titles(doc), ["Quel écran ?", "Autre"]);
+
+  // Renamed in place; emptied, its first question again.
+  own(".rename").click();
+  const field = own(".title-field");
+  assert.equal(field.placeholder, "Laisser vide pour la première question");
+  field.value = "  Comparatif écrans ";
+  field.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await until(() => own(".title")?.textContent === "Comparatif écrans", () => "renamed: " + own(".title")?.textContent);
+
+  // Tagged: in the sidebar with the conversations' tags; the tag shows it though its conversations have none.
+  own(".tag-add").click();
+  own(".tag-input").value = "achat";
+  own(".tag-input").dispatchEvent(new page.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await until(() => [...doc.querySelectorAll("#tag-list .tag-link")].some(link => link.textContent === "#achat1"), "the tag listed");
+  own(".tag-input")?.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  own(".tag-name").click();
+  await until(() => page.location.search === "?tag=achat" && titles(doc).join() === "Comparatif écrans", () => "by its tag: " + titles(doc));
+
+  // Filed in a folder of its own: counted there once, out of « Sans dossier », with all its conversations.
+  doc.getElementById("new-folder").click();
+  doc.getElementById("folder-name").value = "Maison";
+  doc.getElementById("folder-form").dispatchEvent(new page.Event("submit", { cancelable: true }));
+  await until(() => folderItems().includes("Maison 0"), () => "folder: " + folderItems());
+  doc.querySelector('.folder-link[data-folder=""]').click();
+  doc.querySelector('#tag-list .tag-link[aria-current="true"]')?.click();
+  await until(() => titles(doc).length === 2 && group(), "all again");
+  own(".move").click();
+  const menu = doc.getElementById("move-menu");
+  assert.deepEqual([...menu.querySelectorAll("button")].map(item => item.textContent), ["Avec ses conversations", "Maison", "+ Nouveau dossier…"]);
+  assert.equal(menu.querySelector('[aria-checked="true"]').textContent, "Avec ses conversations");
+  [...menu.querySelectorAll("button")].find(item => item.textContent === "Maison").click();
+  await until(() => folderItems().join() === "Toutes les archives 2,Sans dossier 1,Maison 1", () => "counted: " + folderItems());
+  doc.querySelector(".folder-link:not([data-folder='']):not([data-folder='none'])").click();
+  await until(() => titles(doc).join() === "Comparatif écrans", () => "in its folder: " + titles(doc));
+  own(".show-sources").click();
+  assert.equal(group().querySelectorAll(".source-rows .archive").length, 2, "with its conversations, though they are in no folder");
+  doc.querySelector('.folder-link[data-folder="none"]').click();
+  await until(() => titles(doc).join() === "Autre", () => "not in « Sans dossier »: " + titles(doc));
+  doc.querySelector('.folder-link[data-folder=""]').click();
+  await until(() => titles(doc).join() === "Comparatif écrans,Autre", () => "all: " + titles(doc));
+  own(".show-sources").click();
+  assert.equal(group().querySelectorAll(".source-rows .archive").length, 2, "its conversations under it, not beside it");
+
+  // Kept: what the backup carries, and reads back.
+  const rows = await page.eval(`new Promise(resolve => {
+    const request = indexedDB.open("archivist-library");
+    request.onsuccess = () => { const all = request.result.transaction("consultations").objectStore("consultations").getAll(); all.onsuccess = () => resolve(all.result); };
+  })`);
+  assert.equal(rows[0].title, "Comparatif écrans");
+  assert.deepEqual(rows[0].tags, ["achat"]);
+  assert.match(rows[0].folderId, /^[\w-]+$/);
+});
+
 test("the Analyste's conversation is listed with the one it analyses", async t => {
   const factory = new IDBFactory();
   const { page, doc, toWorker, start } = library(t, factory);

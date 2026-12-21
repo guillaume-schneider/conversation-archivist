@@ -1,5 +1,6 @@
 import type { ArchiveSummary } from "./schema";
 import { listArchives, updateArchive } from "./store";
+import { listConsultations, updateConsultation, type Consultation } from "./consultations";
 
 /**
  * Tags of the archives page: names an archive carries (StoredArchive.tags), several per
@@ -24,8 +25,8 @@ export function hasTag(item: { tags?: string[] }, tag: string): boolean {
   return Boolean(item.tags?.some(each => sameTag(each, tag)));
 }
 
-/** Every tag in use, with how many archives carry it, by name. */
-export function tagCounts(archives: ArchiveSummary[]): { name: string; count: number }[] {
+/** Every tag in use, with how many archives (conversations, consultations) carry it, by name. */
+export function tagCounts(archives: { tags?: string[] }[]): { name: string; count: number }[] {
   const tags: { name: string; count: number }[] = [];
   for (const summary of archives) {
     for (const tag of summary.tags ?? []) {
@@ -59,6 +60,17 @@ export function setTags(key: string, tags: string[], known: string[] = []): Prom
   });
 }
 
+/** Gives the consultation these tags. */
+export function setConsultationTags(id: string, tags: string[], known: string[] = []): Promise<Consultation | undefined> {
+  const next = normalizeTags(tags, known);
+  return updateConsultation(id, row => {
+    if (JSON.stringify(row.tags ?? []) === JSON.stringify(next)) return false;
+    if (next.length) row.tags = next;
+    else delete row.tags;
+    return true;
+  });
+}
+
 /** Renames a tag on every archive carrying it (merged with `to` where both are there). Returns how many changed. */
 export async function renameTag(from: string, to: string): Promise<number> {
   const name = cleanTag(to);
@@ -71,6 +83,11 @@ export async function renameTag(from: string, to: string): Promise<number> {
     const after = await setTags(summary.key, tags);
     if (after && JSON.stringify(after.tags) !== before) changed++;
   }
+  for (const row of await listConsultations()) {
+    if (!hasTag(row, from)) continue;
+    await setConsultationTags(row.id, (row.tags ?? []).map(tag => sameTag(tag, from) ? name : tag));
+    changed++;
+  }
   return changed;
 }
 
@@ -80,6 +97,11 @@ export async function deleteTag(name: string): Promise<number> {
   for (const summary of await listArchives()) {
     if (!hasTag(summary, name)) continue;
     await setTags(summary.key, (summary.tags ?? []).filter(tag => !sameTag(tag, name)));
+    changed++;
+  }
+  for (const row of await listConsultations()) {
+    if (!hasTag(row, name)) continue;
+    await setConsultationTags(row.id, (row.tags ?? []).filter(tag => !sameTag(tag, name)));
     changed++;
   }
   return changed;
