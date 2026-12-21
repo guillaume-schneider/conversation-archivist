@@ -14,7 +14,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import { fileURLToPath } from "node:url";
 
 /** 2: places, setRoot, browse and copies. 3: agentSessions and agentRead. 4: chatModels, chatStart, chatRead and chatStop. */
-export const VERSION = 4;
+export const VERSION = 5;
 export const FOLDER_NAME = "Conversation Archivist";
 const CHUNK = 600 * 1024; // 800 KB once in base64: under the 1 MB reply limit.
 
@@ -258,8 +258,15 @@ export function engineUrl(url) {
   return parsed.href.replace(/\/$/, "");
 }
 
+/** An API's key, for one the extension's page may not call itself (version 5): sent with this request only, never kept. */
+function keyHeaders(request) {
+  if (request.key === undefined) return {};
+  if (typeof request.key !== "string" || !request.key || /\s/.test(request.key) || request.key.length > 500) throw new Error("Clé d’API illisible");
+  return { authorization: "Bearer " + request.key };
+}
+
 export async function chatModels(request, fetchImpl = fetch) {
-  const response = await fetchImpl(engineUrl(request.url) + "/models", { signal: AbortSignal.timeout(15_000) });
+  const response = await fetchImpl(engineUrl(request.url) + "/models", { signal: AbortSignal.timeout(15_000), headers: keyHeaders(request) });
   if (!response.ok) throw new Error("Le moteur répond " + response.status + " à la liste des modèles");
   const data = await response.json();
   return { models: (Array.isArray(data?.data) ? data.data : []).map(model => String(model?.id ?? "")).filter(Boolean) };
@@ -280,6 +287,7 @@ export function streamDeltas(buffer, onEvent) {
 export function chatStart(request, fetchImpl = fetch) {
   const url = engineUrl(request.url) + "/chat/completions";
   if (!Array.isArray(request.messages) || !request.messages.length) throw new Error("Aucun message à envoyer");
+  const headers = keyHeaders(request);
   for (const [id, job] of chats) if (Date.now() - job.touched > CHAT_IDLE) { job.controller.abort(); chats.delete(id); }
   const job = { text: "", done: false, controller: new AbortController(), touched: Date.now() };
   const id = String(nextChat++);
@@ -287,7 +295,7 @@ export function chatStart(request, fetchImpl = fetch) {
   void (async () => {
     try {
       const response = await fetchImpl(url, {
-        method: "POST", signal: job.controller.signal, headers: { "content-type": "application/json" },
+        method: "POST", signal: job.controller.signal, headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify({ ...(request.model ? { model: request.model } : {}), messages: request.messages, stream: true })
       });
       if (!response.ok) throw new Error("Le moteur répond " + response.status + " : " + (await response.text().catch(() => "")).slice(0, 300));

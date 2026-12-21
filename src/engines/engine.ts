@@ -1,9 +1,8 @@
 import { sites, type Site } from "../data/consultations";
 
 /**
- * A moteur: what answers when Brinfolio asks an AI something. A fiche the person names. The relay
- * (the person's own accounts on the sites) is the only kind that runs today; local models and API
- * keys come next (docs/moteurs.md).
+ * A moteur: what answers when Brinfolio asks an AI something. A fiche the person names: a site's
+ * relay (the person's own accounts), a local model, an API with a key (docs/moteurs.md).
  */
 
 export type EngineKind = "relay" | "openai" | "anthropic";
@@ -22,6 +21,8 @@ export interface Engine {
   /** The relay's power, an API's effort, Ollama's « think ». */
   power?: string;
   contextTokens?: number;
+  /** Asks for an API key: the key itself stays on each device (engines/keys.ts), never here. */
+  usesKey?: true;
 }
 
 /**
@@ -48,6 +49,22 @@ export interface Capabilities {
 }
 
 export const engineKinds: Record<EngineKind, string> = { relay: "Relais", openai: "Compatible OpenAI", anthropic: "API Anthropic" };
+
+/** Where each kind of API answers, unless the person says otherwise. */
+export const defaultUrls = { openai: "https://api.openai.com/v1", anthropic: "https://api.anthropic.com/v1", local: "http://localhost:11434/v1" } as const;
+
+/**
+ * The APIs the archives page may call itself: listed in its CSP (manifest.json), which lets it
+ * reach no other server. Another API is reached through the local program, given the key.
+ */
+export const directApis = [
+  "https://api.anthropic.com", "https://api.openai.com", "https://api.mistral.ai", "https://openrouter.ai",
+  "https://api.groq.com", "https://api.deepseek.com", "https://api.x.ai", "https://generativelanguage.googleapis.com"
+];
+
+export function isDirectApi(url: string | undefined): boolean {
+  return directApis.includes(URL.parse(url ?? "")?.origin ?? "");
+}
 
 /** An address on this machine. */
 export function isLocalUrl(url: string | undefined): boolean {

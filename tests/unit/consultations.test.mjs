@@ -170,7 +170,7 @@ test("an engine's own model and power are set on the site and confirmed; each en
   assert.deepEqual(calls.filter(c => c[1] === "reply").map(c => [c[0], c[2]]).sort(), [["own:high", "own:high"], ["relay:claude", "relay:claude"]]);
   await new ConsultationRun(open(["Low"])).send(row, "Sans puissance", [high], noop, noop);
   assert.match(row.turns[2].answers[0].reason, /Puissance « High » introuvable/);
-  await assert.rejects(new ConsultationRun(open([])).send(row, "Clé", [{ id: "own:a", name: "Sonnet API", kind: "anthropic", url: "https://api.anthropic.com" }], noop, noop), /pas encore répondre/);
+  await assert.rejects(new ConsultationRun(open([])).send(row, "Sans adresse", [{ id: "own:a", name: "Sonnet API", kind: "anthropic" }], noop, noop), /pas encore répondre/);
 });
 
 test("a local engine answers in place: kept in a conversation held here, given its own earlier exchanges, its model noted", async t => {

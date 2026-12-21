@@ -11,13 +11,23 @@ test("manifest keeps permissions minimal and CSP local", () => {
   // identity signs in to Google Drive, the base reached through www.googleapis.com;
   // Google's favicon service (and gstatic.com, where it redirects) gives the site icons of
   // ChatGPT's layouts, copied into the archive by the service worker (src/capture/favicons.ts);
-  // images.openai.com holds the pictures of ChatGPT's search results, read by the service worker too.
-  assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging", "offscreen", "alarms", "identity"]);
+  // images.openai.com holds the pictures of ChatGPT's search results, read by the service worker too;
+  // storage keeps the moteurs' API keys on this device (chrome.storage.local, read by no sync).
+  assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging", "offscreen", "alarms", "identity", "storage"]);
   const sites = ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*"];
   assert.deepEqual(manifest.host_permissions, [...sites, "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*", "https://images.openai.com/*", "https://www.googleapis.com/*", "https://www.google.com/s2/favicons*", "https://*.gstatic.com/faviconV2*"]);
   assert.deepEqual(manifest.content_scripts[0].matches, sites);
   assert.match(manifest.content_security_policy.extension_pages, /script-src 'self'/);
-  assert.doesNotMatch(manifest.content_security_policy.extension_pages, /https:\/\/(?!chatgpt\.com|claude\.ai|lh3\.googleusercontent\.com|lh3\.google\.com|images\.openai\.com[;\s]|www\.googleapis\.com[;\s]|www\.google\.com\/s2\/favicons[;\s]|\*\.gstatic\.com\/faviconV2;)/);
+  // The APIs a moteur with a key may call from the archives page (src/engines/engine.ts): named
+  // one by one, never « https: »; their access is asked for only when such a moteur is saved.
+  const apis = [...readFileSync("src/engines/engine.ts", "utf8").match(/export const directApis = \[([^\]]+)\]/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+  assert.ok(apis.length >= 2 && apis.every(api => /^https:\/\/[a-z.]+$/.test(api)));
+  assert.deepEqual(manifest.optional_host_permissions, apis.map(api => api + "/*"));
+  const policy = manifest.content_security_policy.extension_pages;
+  for (const api of apis) assert.ok(policy.includes(" " + api + " "), api);
+  const named = policy.replace(new RegExp(apis.map(api => " " + api.replaceAll(".", "\\.") + "(?= )").join("|"), "g"), "");
+  assert.doesNotMatch(policy, /\shttps:[\s;]/, "never every https address");
+  assert.doesNotMatch(named, /https:\/\/(?!chatgpt\.com|claude\.ai|lh3\.googleusercontent\.com|lh3\.google\.com|images\.openai\.com[;\s]|www\.googleapis\.com[;\s]|www\.google\.com\/s2\/favicons[;\s]|\*\.gstatic\.com\/faviconV2;)/);
 });
 
 test("required source layout exists", () => {

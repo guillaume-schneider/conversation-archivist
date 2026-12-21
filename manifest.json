@@ -9,8 +9,9 @@
   },
   "version": "0.1.0",
   "description": "Export the currently loaded ChatGPT, Claude or Gemini conversation locally as JSON, Markdown, HTML, or ZIP.",
-  "permissions": ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging", "offscreen", "alarms", "identity"],
+  "permissions": ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging", "offscreen", "alarms", "identity", "storage"],
   "host_permissions": ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*", "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*", "https://images.openai.com/*", "https://www.googleapis.com/*", "https://www.google.com/s2/favicons*", "https://*.gstatic.com/faviconV2*"],
+  "optional_host_permissions": ["https://api.anthropic.com/*", "https://api.openai.com/*", "https://api.mistral.ai/*", "https://openrouter.ai/*", "https://api.groq.com/*", "https://api.deepseek.com/*", "https://api.x.ai/*", "https://generativelanguage.googleapis.com/*"],
   "action": {
     "default_icon": {
       "16": "icons/brinfolio-16.png",
@@ -45,6 +46,6 @@
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'self'; connect-src 'self' http://localhost:* http://127.0.0.1:* https://chatgpt.com https://claude.ai https://lh3.googleusercontent.com https://lh3.google.com https://images.openai.com https://www.googleapis.com https://www.google.com/s2/favicons https://*.gstatic.com/faviconV2; img-src 'self' data: blob: https://chatgpt.com https://claude.ai; style-src 'self' 'unsafe-inline'; frame-src 'none'"
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'self'; connect-src 'self' https://api.anthropic.com https://api.openai.com https://api.mistral.ai https://openrouter.ai https://api.groq.com https://api.deepseek.com https://api.x.ai https://generativelanguage.googleapis.com http://localhost:* http://127.0.0.1:* https://chatgpt.com https://claude.ai https://lh3.googleusercontent.com https://lh3.google.com https://images.openai.com https://www.googleapis.com https://www.google.com/s2/favicons https://*.gstatic.com/faviconV2; img-src 'self' data: blob: https://chatgpt.com https://claude.ai; style-src 'self' 'unsafe-inline'; frame-src 'none'"
   }
 }

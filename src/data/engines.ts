@@ -10,7 +10,8 @@ import { syncListFile, type ListFile } from "../sync/list-file";
  * the central base and the backup folder, like the folios. A whole engine is the unit of change:
  * the later version wins, a deletion on a tie. Each site's relay engine is there without being
  * stored; stored under its id, it is the person's renaming of it, and deleting that brings the
- * site's name back. Keys are never part of an engine: they will stay on the device (step 5).
+ * site's name back. Keys are never part of an engine: they stay on the device (engines/keys.ts);
+ * an engine only says it uses one.
  */
 
 export type EngineRecord = Engine & { updatedAt: string; deleted?: true };
@@ -62,6 +63,7 @@ export function cleanEngine(engine: Partial<Engine>): Engine | undefined {
   const model = text(engine.model), power = text(engine.power);
   if (model) clean.model = model;
   if (power && clean.kind === "relay") clean.power = power;
+  if (clean.kind === "anthropic" || (clean.kind === "openai" && engine.usesKey === true)) clean.usesKey = true;
   const tokens = engine.contextTokens;
   if (typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens > 0) clean.contextTokens = tokens;
   return clean;

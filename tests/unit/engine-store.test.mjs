@@ -79,6 +79,9 @@ test("Paramètres → Moteurs: a new engine is created from the form", async () 
   w.structuredClone = structuredClone;
   w.navigator.locks = { request: (_, options, callback) => callback({}) };
   w.confirm = () => true;
+  // chrome.storage.local, where keys are kept.
+  const stored = {};
+  w.chrome = { storage: { local: { get: async name => ({ [name]: stored[name] }), set: async items => { Object.assign(stored, structuredClone(items)); } } } };
   const ui = w.eval(built.output.find(item => item.type === "chunk").code + ";api");
   const card = w.document.getElementById("card");
   await ui.renderEngineSettings(card);
@@ -103,7 +106,7 @@ test("Paramètres → Moteurs: a new engine is created from the form", async () 
   // A model installed on this computer.
   open();
   const kind = control("Genre");
-  kind.value = "openai";
+  kind.value = "local";
   kind.dispatchEvent(new w.Event("change"));
   assert.deepEqual(["Site", "Puissance", "Adresse", "Taille de contexte (tokens)"].map(shown), [false, false, true, true]);
   assert.equal(control("Adresse").value, "http://localhost:11434/v1");
@@ -112,4 +115,31 @@ test("Paramètres → Moteurs: a new engine is created from the form", async () 
   control("Taille de contexte (tokens)").value = "8192";
   await submit("Qwen3 4B local");
   assert.match(card.textContent, /Compatible OpenAI · http:\/\/localhost:11434\/v1 · qwen3:4b · 8\s192 tokens · sur cette machine/);
+
+  // Anthropic's API, its key typed here: kept on this device, never in the engine that travels.
+  open();
+  control("Genre").value = "anthropic";
+  control("Genre").dispatchEvent(new w.Event("change"));
+  assert.equal(shown("Clé d’API"), true);
+  assert.equal(control("Adresse").value, "https://api.anthropic.com/v1", "its address by default");
+  assert.equal(control("Clé d’API").type, "password");
+  control("Nom").value = "Claude API";
+  control("Modèle").value = "claude-opus-5-5";
+  control("Clé d’API").value = " sk-ant-secret ";
+  await submit("Claude API");
+  assert.deepEqual(Object.values(stored.engineKeys), ["sk-ant-secret"]);
+  const records = await api.getSetting("engines");
+  assert.doesNotMatch(JSON.stringify(records), /sk-ant-secret/);
+  assert.doesNotMatch(api.serializeEngines(records), /sk-ant-secret/, "moteurs.json: never the key");
+  assert.equal(records.find(r => r.name === "Claude API").usesKey, true);
+  assert.match(card.textContent, /API Anthropic · https:\/\/api\.anthropic\.com\/v1 · claude-opus-5-5 · clé sur cet appareil · hors de cette machine/);
+
+  // Changed with the field left empty: the key stays; forgotten: gone from this device.
+  [...card.querySelectorAll(".engine-item")].find(i => /Claude API/.test(i.textContent)).querySelector("button").click();
+  assert.match(control("Clé d’API").placeholder, /Enregistrée sur cet appareil/);
+  [...card.querySelectorAll("button")].find(b => b.textContent === "Oublier la clé de cet appareil").click();
+  card.querySelector("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  for (let i = 0; i < 50 && !/clé à saisir sur cet appareil/.test(card.textContent); i++) await new Promise(r => setTimeout(r, 10));
+  assert.match(card.textContent, /Claude API.*clé à saisir sur cet appareil/s);
+  assert.deepEqual(stored.engineKeys, {});
 });

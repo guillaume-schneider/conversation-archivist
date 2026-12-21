@@ -2739,7 +2739,7 @@ function setUpTalk(archive: StoredArchive): void {
   }
   relayFolder = archive.folderId ?? "";
   mountRelay(readerRoot(), "Continuer la conversation…", engines.length ? "Gardée ici, dans Brinfolio : le moteur se choisit à chaque message."
-    : "Aucun moteur ne peut répondre ici : déclarez un modèle local dans Paramètres → Moteurs.", "Continuer la conversation");
+    : "Aucun moteur ne peut répondre ici : déclarez un modèle local ou une API dans Paramètres → Moteurs.", "Continuer la conversation");
 }
 
 /** Puts the field at the end of the conversation's column, with its styles (the page's do not reach in). */
@@ -3104,7 +3104,7 @@ async function openTalkModels(state: Talk): Promise<void> {
       }
       pick();
     }, "engine")),
-    ...(engines.length ? [] : [modelNote("Aucun moteur ne peut répondre ici : déclarez un modèle local dans Paramètres → Moteurs.")]),
+    ...(engines.length ? [] : [modelNote("Aucun moteur ne peut répondre ici : déclarez un modèle local ou une API dans Paramètres → Moteurs.")]),
     ...(state.origin && !state.key ? [backEntry(state.origin)] : [])
   );
   menu.querySelector<HTMLElement>('[aria-checked="true"], button')?.focus();

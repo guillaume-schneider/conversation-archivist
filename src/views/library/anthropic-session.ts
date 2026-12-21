@@ -1,0 +1,143 @@
+import type { RelayChoices } from "../../capture/relay";
+import { isDirectApi, type Engine } from "../../engines/engine";
+import { engineKey, missingKey } from "../../engines/keys";
+import { refusal, saidOf, streamDeltas, type ChatMessage, type ChatOutcome } from "./openai-session";
+import type { RelayProgress } from "./relay";
+
+/**
+ * A moteur speaking Anthropic's Messages API with the person's key (docs/moteurs.md, step 5).
+ * Asked from this page, the key read from this device (engines/keys.ts); it keeps no dialogue,
+ * so each question goes with the exchanges before it, like a local model.
+ */
+
+const VERSION = "2023-06-01";
+/** The longest answer asked for: within what every current model can write. */
+const MAX_TOKENS = 8192;
+
+type StreamEvent = {
+  type?: string;
+  message?: { model?: unknown };
+  delta?: { type?: string; text?: unknown; stop_reason?: unknown };
+  error?: { message?: unknown };
+};
+
+export class AnthropicSession {
+  private model: string | undefined;
+  private stopped = false;
+  private abort: (() => void) | undefined;
+  private busy = false;
+
+  constructor(readonly engine: Engine, private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
+    private readonly key: (id: string) => Promise<string | undefined> = engineKey) {
+    this.model = engine.model;
+  }
+
+  readonly archive = undefined;
+
+  get sending(): boolean {
+    return this.busy;
+  }
+
+  private async headers(): Promise<Record<string, string>> {
+    // The page reaches no server its CSP does not name (directApis).
+    if (!isDirectApi(this.engine.url)) throw new Error("« " + this.engine.name + " » : seule l’adresse https://api.anthropic.com/v1 peut être jointe d’ici");
+    const key = await this.key(this.engine.id).catch(() => undefined);
+    if (!key) throw new Error(missingKey(this.engine.name));
+    // Called from an extension page: the API asks that this be said outright.
+    return { "x-api-key": key, "anthropic-version": VERSION, "anthropic-dangerous-direct-browser-access": "true" };
+  }
+
+  async models(): Promise<RelayChoices> {
+    const headers = await this.headers();
+    let response: Response;
+    try {
+      response = await this.fetchImpl(this.engine.url + "/models?limit=100", { headers });
+    } catch (error) {
+      throw new Error(refusal(this.engine, error));
+    }
+    if (!response.ok) throw new Error(refusal(this.engine, undefined, response.status, await saidOf(response)));
+    const data = await response.json() as { data?: { id?: unknown; display_name?: unknown }[] };
+    const models = (data.data ?? []).flatMap(item => typeof item?.id === "string" && item.id
+      ? [{ label: item.id, ...(typeof item.display_name === "string" && item.display_name !== item.id ? { detail: item.display_name } : {}), selected: item.id === this.model }]
+      : []);
+    return { ...(this.model ? { current: this.model } : {}), models };
+  }
+
+  async chooseModel(label: string): Promise<string | undefined> {
+    this.model = label;
+    return label;
+  }
+
+  async choosePower(): Promise<string | undefined> {
+    return undefined;
+  }
+
+  async reply(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[] = []): Promise<ChatOutcome> {
+    if (this.busy) return { status: "failed", reason: "un message est déjà en cours" };
+    if (!this.model) return { status: "failed", reason: "Aucun modèle choisi pour « " + this.engine.name + " » : choisissez-en un dans Paramètres → Moteurs, ou dans le menu du modèle" };
+    this.busy = true;
+    this.stopped = false;
+    let markdown = "";
+    let model: string | undefined;
+    try {
+      progress({ phase: "sending" });
+      const system = history.filter(each => each.role === "system").map(each => each.content).join("\n\n");
+      const messages = [...history.filter(each => each.role !== "system"), { role: "user" as const, content: text }];
+      const headers = await this.headers();
+      const controller = new AbortController();
+      this.abort = () => controller.abort();
+      let response: Response;
+      try {
+        response = await this.fetchImpl(this.engine.url + "/messages", {
+          method: "POST", signal: controller.signal, headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify({ model: this.model, max_tokens: MAX_TOKENS, ...(system ? { system } : {}), messages, stream: true })
+        });
+      } catch (error) {
+        if (this.stopped) return { status: "stopped" };
+        return { status: "failed", reason: refusal(this.engine, error) };
+      }
+      if (!response.ok || !response.body) return { status: "failed", reason: refusal(this.engine, undefined, response.status, response.ok ? "" : await saidOf(response)) };
+      progress({ phase: "waiting" });
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let failed = "";
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer = streamDeltas<StreamEvent>(buffer + decoder.decode(value, { stream: true }), event => {
+            if (event.type === "message_start" && typeof event.message?.model === "string") model = event.message.model;
+            if (event.type === "content_block_delta" && event.delta?.type === "text_delta" && typeof event.delta.text === "string" && event.delta.text) {
+              markdown += event.delta.text;
+              progress({ phase: "writing", markdown, html: "" });
+            }
+            if (event.type === "error") failed = typeof event.error?.message === "string" ? event.error.message : "erreur de l’API";
+          });
+          if (failed) break;
+        }
+      } catch (error) {
+        if (this.stopped) return { status: "stopped", ...(markdown ? { markdown } : {}) };
+        return { status: "failed", reason: refusal(this.engine, error), ...(markdown ? { markdown } : {}) };
+      }
+      if (failed) return { status: "failed", reason: "« " + this.engine.name + " » s’est interrompu : " + failed, ...(markdown ? { markdown } : {}) };
+      if (this.stopped) return { status: "stopped", ...(markdown ? { markdown } : {}) };
+      if (!markdown.trim()) return { status: "failed", reason: "« " + this.engine.name + " » n’a rien répondu" };
+      return { status: "done", markdown, ...(model ? { model } : {}) };
+    } catch (error) {
+      return { status: "failed", reason: error instanceof Error ? error.message : String(error), ...(markdown ? { markdown } : {}) };
+    } finally {
+      this.busy = false;
+      this.abort = undefined;
+    }
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.abort?.();
+  }
+
+  async close(): Promise<void> {
+    this.stop();
+  }
+}

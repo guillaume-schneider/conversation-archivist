@@ -1,16 +1,42 @@
 import "./engine-settings.css";
 import { deleteEngine, engineRecords, listEngines, saveEngine } from "../../data/engines";
 import { sites, type Site } from "../../data/consultations";
-import { capabilities, engineKinds, implicitEngines, relayEngine, type Engine } from "../../engines/engine";
+import { capabilities, defaultUrls, directApis, engineKinds, implicitEngines, isDirectApi, relayEngine, type Engine } from "../../engines/engine";
+import { engineKey, forgetEngineKey, keyedEngines, setEngineKey } from "../../engines/keys";
 import { providerIcon } from "../../shared/provider-icons";
-import { openEngine } from "./engines";
+import { openDraft } from "./engines";
 
 /**
  * « Moteurs » in the settings (docs/moteurs.md): what answers when Brinfolio asks an AI. Each
  * site's relay is there from the start and can be renamed; the person adds others for the same
- * site with a model and a power set once (« Opus · High sur Claude »), and local models speaking the
- * OpenAI-compatible API. API keys come at a later step.
+ * site with a model and a power set once (« Opus · High sur Claude »), local models speaking the
+ * OpenAI-compatible API, and APIs with a key (OpenAI-compatible ones, Anthropic's). A key is typed
+ * on each device and stays there (engines/keys.ts).
  */
+
+/** What the form offers to make: the kinds, a local model and an API both speaking OpenAI's. */
+type Genre = "relay" | "local" | "api" | "anthropic";
+
+function genreOf(engine: Engine | undefined): Genre {
+  if (!engine || engine.kind === "relay") return "relay";
+  if (engine.kind === "anthropic") return "anthropic";
+  return engine.usesKey ? "api" : "local";
+}
+
+const genreUrls: Record<Exclude<Genre, "relay">, string> = { local: defaultUrls.local, api: defaultUrls.openai, anthropic: defaultUrls.anthropic };
+
+/**
+ * Lets the archives page call this API: the browser asks the person, once per service. Without
+ * it, a service answers only if it accepts requests from other pages (CORS), as Anthropic's and
+ * OpenAI's do. Must be called while the click still counts as the person's.
+ */
+function allow(address: string): Promise<boolean> {
+  const origin = URL.parse(address.trim())?.origin;
+  const permissions = globalThis.chrome?.permissions;
+  // Only those the manifest may ask for (optional_host_permissions): the others go through the local program.
+  if (!origin || !directApis.includes(origin) || !permissions?.request) return Promise.resolve(true);
+  return permissions.request({ origins: [origin + "/*"] }).catch(() => false);
+}
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -27,19 +53,20 @@ function button(text: string, onclick: () => void, className = ""): HTMLButtonEl
 }
 
 /** « Relais · Claude · Opus 5.5 · puissance High » */
-export function engineDetail(engine: Engine): string {
+export function engineDetail(engine: Engine, keyed?: Set<string>): string {
   return [
     engineKinds[engine.kind],
     engine.site ? sites[engine.site] : engine.url,
     engine.model ?? "modèle par défaut",
     engine.power ? "puissance " + engine.power : "",
     engine.contextTokens ? engine.contextTokens.toLocaleString("fr-FR") + " tokens" : "",
+    engine.usesKey && keyed ? (keyed.has(engine.id) ? "clé sur cet appareil" : "clé à saisir sur cet appareil") : "",
     engine.kind === "relay" ? "" : capabilities(engine).leavesDevice ? "hors de cette machine" : "sur cette machine"
   ].filter(Boolean).join(" · ");
 }
 
 export async function renderEngineSettings(card: HTMLElement, changed: () => void = () => {}): Promise<void> {
-  const [engines, records] = await Promise.all([listEngines(), engineRecords()]);
+  const [engines, records, keyed] = await Promise.all([listEngines(), engineRecords(), keyedEngines()]);
   const implicit = new Map(implicitEngines().map(engine => [engine.id, engine]));
   const renamed = new Set(records.filter(record => !record.deleted && implicit.has(record.id)).map(record => record.id));
   const status = make("p", "settings-hint engine-status");
@@ -58,7 +85,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     if (engine.site) name.insertAdjacentHTML("beforeend", providerIcon(engine.site));
     name.append(engine.name);
     const text = make("div", "engine-text");
-    text.append(name, make("small", "engine-detail", engineDetail(engine)));
+    text.append(name, make("small", "engine-detail", engineDetail(engine, keyed)));
     const actions = make("div", "engine-actions");
     actions.append(button("Modifier", () => edit(engine)));
     if (implicit.has(engine.id)) {
@@ -67,6 +94,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
       actions.append(button("Supprimer", () => void (async () => {
         if (!confirm("Supprimer le moteur « " + engine.name + " » ? Les réponses qu’il a écrites gardent son nom.")) return;
         await deleteEngine(engine.id);
+        await forgetEngineKey(engine.id);
         await redraw("« " + engine.name + " » supprimé.");
       })()));
     }
@@ -78,7 +106,8 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
   card.replaceChildren(
     make("p", "settings-hint engine-intro",
       "Un moteur est ce qui répond quand Brinfolio pose une question. Aujourd’hui, ce sont les sites, par le relais et avec vos comptes. " +
-      "Créez-en un pour fixer un modèle et une puissance, par exemple « Opus · High sur Claude », ou pour un modèle installé sur cet ordinateur (Ollama, LM Studio…). Les clés d’API viendront ensuite."),
+      "Créez-en un pour fixer un modèle et une puissance, par exemple « Opus · High sur Claude », pour un modèle installé sur cet ordinateur (Ollama, LM Studio…), " +
+      "ou pour une API avec votre clé (Anthropic, OpenAI, Mistral, OpenRouter…). Une clé reste sur l’appareil où vous la saisissez : elle n’est ni sauvegardée ni synchronisée."),
     list, add, status);
 
   /** The form, in place of the list: a new engine, or one to change. */
@@ -101,16 +130,34 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     };
     const kind = make("select");
     kind.add(new Option("Un site, par le relais", "relay"));
-    kind.add(new Option("Un modèle local (Ollama, LM Studio… compatible OpenAI)", "openai"));
-    kind.value = engine?.kind ?? "relay";
+    kind.add(new Option("Un modèle local (Ollama, LM Studio… compatible OpenAI)", "local"));
+    kind.add(new Option("Une API compatible OpenAI, avec une clé (OpenAI, Mistral, OpenRouter…)", "api"));
+    kind.add(new Option("L’API d’Anthropic, avec une clé", "anthropic"));
+    kind.value = genreOf(engine);
     kind.disabled = !!engine;
+    const genre = () => kind.value as Genre;
+    const needsKey = () => genre() === "api" || genre() === "anthropic";
     const nameInput = input(engine?.name, "Opus · High sur Claude");
     const site = make("select");
     for (const [key, label] of Object.entries(sites)) site.add(new Option(label, key));
     site.value = engine?.site ?? "claude";
     site.disabled = !!fixedSite;
-    const url = input(engine?.url ?? "http://localhost:11434/v1", "http://localhost:11434/v1");
+    const url = input(engine?.url ?? defaultUrls.local, defaultUrls.local);
     url.maxLength = 300;
+    const key = make("input");
+    key.type = "password";
+    key.autocomplete = "off";
+    key.spellcheck = false;
+    key.maxLength = 500;
+    const stored = !!engine && keyed.has(engine.id);
+    key.placeholder = stored ? "Enregistrée sur cet appareil : laissez vide pour la garder" : "Collée ici, gardée sur cet appareil seulement";
+    let forget = false;
+    const forgetButton = button("Oublier la clé de cet appareil", () => {
+      forget = true;
+      forgetButton.hidden = true;
+      key.placeholder = "Oubliée à l’enregistrement";
+    }, "engine-forget");
+    forgetButton.hidden = !stored;
     const models = make("datalist");
     models.id = "engine-models";
     const powers = make("datalist");
@@ -127,34 +174,50 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     note.setAttribute("role", "status");
     const relayFields = [field("Site", site), field("Puissance", power)];
     const localFields = [field("Adresse", url), field("Taille de contexte (tokens)", tokens)];
+    const keyFields = [field("Clé d’API", key), forgetButton];
     /** The engine as the form now says it, for reading its models. */
-    const draft = (): Engine => kind.value === "openai"
-      ? { id: "draft", name: nameInput.value || "Ce moteur", kind: "openai", url: url.value.trim().replace(/\/$/, "") }
-      : relayEngine(site.value as Site);
+    const draft = (): Engine => genre() === "relay" ? relayEngine(site.value as Site) : {
+      id: engine?.id ?? "draft", name: nameInput.value || "Ce moteur", kind: genre() === "anthropic" ? "anthropic" : "openai",
+      url: url.value.trim().replace(/\/$/, ""), ...(needsKey() ? { usesKey: true as const } : {})
+    };
+    /** The key typed, or else the one kept here. */
+    const typedKey = async () => key.value.trim() || (engine && !forget ? await engineKey(engine.id) : undefined);
+    const placeholders: Record<Genre, [string, string]> = {
+      relay: ["Opus · High sur Claude", "Par défaut : celui du site"],
+      local: ["Qwen3 4B local", "Le nom du modèle, par exemple qwen3:4b"],
+      api: ["Mistral Large perso", "Le nom du modèle, par exemple mistral-large-latest"],
+      anthropic: ["Claude par l’API", "Le nom du modèle : « Lire les modèles du moteur » les propose"]
+    };
     const shape = () => {
-      const local = kind.value === "openai";
+      const local = genre() !== "relay";
       for (const each of relayFields) each.hidden = local;
       for (const each of localFields) each.hidden = !local;
-      nameInput.placeholder = local ? "Qwen3 4B local" : "Opus · High sur Claude";
-      model.placeholder = local ? "Le nom du modèle, par exemple qwen3:4b" : "Par défaut : celui du site";
+      for (const each of keyFields) each.hidden = !needsKey() || (each === forgetButton && (!stored || forget));
+      // A new engine's address follows its kind, unless the person wrote another one.
+      if (!engine && local && (!url.value.trim() || Object.values(genreUrls).includes(url.value.trim() as never))) url.value = genreUrls[genre() as Exclude<Genre, "relay">];
+      url.placeholder = local ? genreUrls[genre() as Exclude<Genre, "relay">] : "";
+      [nameInput.placeholder, model.placeholder] = placeholders[genre()];
       read.textContent = local ? "Lire les modèles du moteur" : "Lire les modèles du site";
       models.replaceChildren();
       powers.replaceChildren();
       note.textContent = "";
     };
-    let reading: ReturnType<typeof openEngine> | undefined;
-    const read = button("", () => void (async () => {
+    let reading: ReturnType<typeof openDraft> | undefined;
+    const read = button("", () => {
+      const asked = needsKey() ? allow(url.value) : Promise.resolve(true);
+      void (async () => {
       read.disabled = true;
-      const local = kind.value === "openai";
+      const local = genre() !== "relay";
       note.textContent = local ? "Lecture des modèles de " + url.value + "…" : "Lecture des modèles de " + sites[site.value as Site] + "… une fenêtre du site s’ouvre en arrière-plan.";
       try {
-        reading = openEngine(draft());
+        await asked;
+        reading = openDraft(draft(), typedKey);
         const choices = await reading.models();
         models.replaceChildren(...choices.models.map(item => new Option(item.detail ?? "", item.label)));
         powers.replaceChildren(...(choices.power?.levels ?? []).map(item => new Option(item.detail ?? "", item.label)));
         note.textContent = choices.models.length
           ? choices.models.length + " modèles proposés" + (choices.power?.levels.length ? ", " + choices.power.levels.length + " puissances" : "") + " : choisissez-les dans les champs."
-          : local ? "Aucun modèle installé sur ce moteur." : "Aucun modèle lu sur le site. Vous pouvez écrire son nom tel que le site l’affiche.";
+          : local ? "Aucun modèle proposé par ce moteur." : "Aucun modèle lu sur le site. Vous pouvez écrire son nom tel que le site l’affiche.";
       } catch (error) {
         note.textContent = "Modèles illisibles : " + (error instanceof Error ? error.message : String(error));
       } finally {
@@ -162,7 +225,8 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
         reading = undefined;
         read.disabled = false;
       }
-    })());
+      })();
+    });
     kind.addEventListener("change", shape);
     const cancel = button("Annuler", () => void (async () => {
       await reading?.close().catch(() => {});
@@ -172,20 +236,30 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     save.type = "submit";
     form.addEventListener("submit", event => {
       event.preventDefault();
+      // Asked at once, while the click still counts as the person's: the browser asks them.
+      const asked = needsKey() ? allow(url.value) : Promise.resolve(true);
       void (async () => {
         try {
-          const local = kind.value === "openai";
+          const local = genre() !== "relay";
           const size = Number.parseInt(tokens.value, 10);
           const saved = await saveEngine({
             ...(engine ? { id: engine.id } : {}),
             name: nameInput.value,
-            ...(local ? { kind: "openai" as const, url: url.value.trim() } : { kind: "relay" as const, site: site.value as Site }),
+            ...(local ? { kind: genre() === "anthropic" ? "anthropic" as const : "openai" as const, url: url.value.trim(), ...(needsKey() ? { usesKey: true as const } : {}) }
+              : { kind: "relay" as const, site: site.value as Site }),
             ...(model.value.trim() ? { model: model.value } : {}),
             ...(!local && power.value.trim() ? { power: power.value } : {}),
             ...(local && size > 0 ? { contextTokens: size } : {})
           });
+          if (needsKey()) {
+            if (key.value.trim()) await setEngineKey(saved.id, key.value);
+            else if (forget) await forgetEngineKey(saved.id);
+          }
           await reading?.close().catch(() => {});
-          await redraw("« " + saved.name + " » enregistré.");
+          const granted = await asked;
+          await redraw("« " + saved.name + " » enregistré." + (needsKey() && !key.value.trim() && (!stored || forget) ? " Sa clé reste à saisir." : "") +
+            (needsKey() && genre() === "api" && !isDirectApi(url.value.trim()) ? " Cette adresse sera jointe par la base centrale (version 5 au moins), qui recevra la clé à chaque demande." : "") +
+            (granted ? "" : " Sans l’accès à " + (URL.parse(url.value.trim())?.host ?? "ce service") + ", il ne répondra que s’il accepte les demandes des extensions."));
         } catch (error) {
           note.textContent = error instanceof Error ? error.message : String(error);
         }
@@ -194,7 +268,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const title = make("h4", "engine-form-title", engine ? "Modifier « " + engine.name + " »" : "Nouveau moteur");
     const actions = make("div", "editor-actions");
     actions.append(cancel, save);
-    form.append(title, field("Genre", kind), field("Nom", nameInput), relayFields[0]!, localFields[0]!, field("Modèle", model),
+    form.append(title, field("Genre", kind), field("Nom", nameInput), relayFields[0]!, localFields[0]!, ...keyFields, field("Modèle", model),
       relayFields[1]!, localFields[1]!, read, note, models, powers, actions);
     card.replaceChildren(form);
     shape();

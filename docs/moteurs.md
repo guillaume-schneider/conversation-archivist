@@ -10,7 +10,7 @@ Les docs produit prévoient déjà « trois modes d'exécution » : le [moteur l
 | 2 | Choisir un moteur partout où l'on choisit un site | Fait |
 | 3 | Moteur local, par le programme local | Fait |
 | 4 | Conversations tenues dans Brinfolio, avec n'importe quel moteur | Fait |
-| 5 | Moteurs à clé d'API | À faire |
+| 5 | Moteurs à clé d'API | En cours : les clés faites (5a), le coût à faire (5b) |
 | 6 | Usages automatiques | À faire |
 | 7 | Essais | À faire |
 
@@ -130,6 +130,10 @@ Le premier moteur qui n'est pas un relais. Le genre `openai` parle à `/v1/chat/
 - **La clé** reste sur l'appareil : gardée par le programme local quand il est installé, sinon dans `chrome.storage.local`, hors de toute sauvegarde, synchronisation et export. Un moteur arrivé par synchronisation sans sa clé s'affiche « clé à saisir sur cet appareil ».
 - **Le coût.** Les tokens consommés sont notés sur chaque réponse. Paramètres → Moteurs montre le total par moteur et par mois. Un plafond facultatif bloque l'envoi au-delà.
 - **[PRIVACY.md](../PRIVACY.md)** dit ce qui part, vers qui, et où les clés sont gardées.
+
+**Les clés** (5a, fait). Paramètres → Moteurs propose quatre genres : un site, un modèle local, une API compatible OpenAI avec une clé, l'API d'Anthropic ([anthropic-session.ts](../src/views/library/anthropic-session.ts) : l'API Messages en flux, `max_tokens` 8192, l'en-tête `anthropic-dangerous-direct-browser-access` qu'elle demande à une page). La fiche ne dit que `usesKey` ; la clé est saisie dans un champ masqué et gardée dans `chrome.storage.local` ([keys.ts](../src/engines/keys.ts)), que rien ne synchronise. Laisser le champ vide garde la clé ; « Oublier la clé de cet appareil » l'efface, comme la suppression du moteur. La liste dit « clé sur cet appareil » ou « clé à saisir sur cet appareil » ; un envoi sans clé dit où la saisir. Les messages d'erreur disent une clé refusée (401, 403), une limite atteinte (429) et ce que l'API en dit.
+
+**Ce que la page peut joindre.** La règle de sécurité (CSP) des pages de l'extension nomme les API une à une (`directApis` : Anthropic, OpenAI, Mistral, OpenRouter, Groq, DeepSeek, xAI, Gemini), plutôt que d'ouvrir toutes les adresses `https:` ; un test vérifie que le manifeste et la liste concordent. L'accès à ces services est une permission facultative, demandée quand un tel moteur est enregistré ou ses modèles lus : sans elle, seul un service qui accepte les appels des pages (CORS) répond, comme ceux d'Anthropic et d'OpenAI. Une autre API compatible OpenAI passe par la base centrale, version 5 : elle reçoit la clé avec chaque demande et ne la garde pas. Une API d'Anthropic n'est jointe qu'à son adresse. Écart avec le plan : la clé n'est pas gardée par la base centrale quand elle est installée ; elle l'est par le navigateur, et ne va à la base que pour une API hors de la liste.
 
 ## Étape 6 — Usages automatiques
 
