@@ -338,4 +338,18 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   await until(() => panel.hidden && doc.querySelector(".reader-analyst-open")?.hidden, "switched off");
   await until(() => host.shadowRoot?.querySelector("#a1 .bf-message-tools"), "reader shown again");
   assert.equal(host.shadowRoot.querySelector('#a1 .bf-message-tools button[aria-label^="Demander"]'), null);
+  // One setting for both readers, under Paramètres → Analyste: it says it is off, and turns it back on.
+  doc.getElementById("open-settings").dispatchEvent(new page.MouseEvent("click", { bubbles: true, cancelable: true }));
+  await until(() => !doc.getElementById("settings-view").hidden, "settings opened");
+  const box = doc.getElementById("consultation-analyst-enabled");
+  assert.equal(box.closest("section").querySelector("h3").textContent, "Analyste");
+  assert.match(box.parentElement.textContent, /conversations et des consultations/);
+  await until(() => box.checked === false, "shown as off");
+  box.checked = true;
+  box.dispatchEvent(new page.Event("change"));
+  const click = id => doc.getElementById(id).dispatchEvent(new page.MouseEvent("click", { bubbles: true, cancelable: true }));
+  click("settings-back");
+  await until(() => doc.getElementById("settings-view").hidden, "back to the list");
+  click("open-settings");
+  await until(() => !doc.getElementById("settings-view").hidden && box.checked, "kept on");
 });

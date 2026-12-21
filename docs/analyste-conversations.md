@@ -8,7 +8,7 @@ L’Analyste existe dans les [consultations](consultations.md). Ce plan l’amè
 | 2 | Le dialogue d’une conversation enregistré à côté de son archive | Fait |
 | 3 | Le panneau dans le lecteur de conversation | Fait |
 | 4 | Portée, destinataire et premières demandes | Fait |
-| 5 | Un seul réglage pour les deux lecteurs | À faire |
+| 5 | Un seul réglage pour les deux lecteurs | Fait |
 | 6 | Essais | À faire |
 
 **Choix arrêtés.** Il y a un seul dialogue avec l’Analyste par conversation. Le site choisi au premier envoi garde ce fil, comme dans une consultation. « Tirer les fils » reste un bouton distinct. Il pourra devenir l’action « Extraire » de l’Analyste après essai.
@@ -50,7 +50,7 @@ L’Analyste existe dans les [consultations](consultations.md). Ce plan l’amè
 
 ## Étape 5 — Un seul réglage
 
-« Paramètres → Lecture → Analyste » remplace « Paramètres → Consultations → Afficher l’analyste ». La valeur de `consultation-analyst-enabled` est reprise : une personne qui l’avait décoché le retrouve désactivé.
+Le groupe « Paramètres → Analyste » remplace « Paramètres → Consultations ». Il réunit deux cases. « Proposer l’Analyste à côté des conversations et des consultations » commande les deux lecteurs à la fois. « Inclure l’Analyste dans les sauvegardes et synchronisations » est la seconde. La première garde la clé `consultation-analyst-enabled`, sans migration : une personne qui l’avait décochée le retrouve désactivé. « Désactiver l’Analyste », au pied du panneau ou dans sa présentation, éteint ce même réglage, et la case le montre décochée.
 
 ## Étape 6 — Essais
 

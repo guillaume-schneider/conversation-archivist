@@ -181,7 +181,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   off.type = "button";
   off.className = "analyst-off";
   off.textContent = "Désactiver l’Analyste";
-  off.title = "Retire l’Analyste des lecteurs. Ses échanges restent gardés ; le réglage est dans Paramètres.";
+  off.title = "Retire l’Analyste des lecteurs. Ses échanges restent gardés ; le réglage est dans Paramètres → Analyste.";
   off.onclick = () => void switchOff();
   void getSetting(INTRO_SEEN).then(seen => {
     if (seen || !history.isConnected) return;

@@ -2,7 +2,7 @@
 
 **Décision produit — l’Analyste est proposé d’emblée et se désactive en un geste.** Dès la première ouverture d’une conversation ou d’une consultation, la personne découvre l’Analyste, ce qu’il fait, ce qu’il transmet et comment le désactiver. Désactivé, il disparaît entièrement : la personne lit, recherche, répond, retient des brins et compose un folio sans voir aucune commande d’analyse.
 
-**État actuel.** Les [consultations](../consultations.md) disposent d’un dialogue séparé par tour, de décisions et d’un réglage de visibilité dans Paramètres → Consultations, activé par défaut. La [maquette](consultation-lecteur.html) montre l’expérience avec l’Analyste actif. Le présent document décrit la cible commune, y compris pour les conversations individuelles. Leur intégration suit un [plan de mise en œuvre](../analyste-conversations.md). L’Analyste rattaché à la consultation, le bilan de fin de tour, le contexte commun épinglé, le choix du modèle de l’Analyste, la distillation et la vérification sourcée restent à développer.
+**État actuel.** Les [consultations](../consultations.md) disposent d’un dialogue séparé par tour, de décisions et d’un réglage de visibilité dans Paramètres → Analyste, activé par défaut et commun avec le lecteur des conversations, qui a son propre dialogue. La [maquette](consultation-lecteur.html) montre l’expérience avec l’Analyste actif. Le présent document décrit la cible commune, y compris pour les conversations individuelles. Leur intégration suit un [plan de mise en œuvre](../analyste-conversations.md). L’Analyste rattaché à la consultation, le bilan de fin de tour, le contexte commun épinglé, la distillation et la vérification sourcée restent à développer.
 
 ## Choisir quand le voir
 
@@ -12,7 +12,7 @@
 | Ouvert | Le dialogue, sa source, sa portée et son destinataire. Les actions d’analyse et le bilan sont disponibles dans le panneau. | Prépare un brouillon local que la personne peut modifier avant envoi. |
 | Désactivé | Le lecteur habituel. Aucun bouton ✧, panneau, emplacement réservé, badge, suggestion ou entrée supplémentaire à la sélection. | Aucune analyse, préparation de contexte ou requête liée à l’Analyste. Le réglage reste accessible dans les paramètres. |
 
-**Faire savoir qu’on peut le désactiver.** À la première ouverture du panneau, une présentation courte indique ce que fait l’Analyste, ce qu’il transmet et à qui. Elle propose « Désactiver l’Analyste » et, dans une consultation, « Ne plus préparer de bilan ». Ces deux liens restent ensuite au pied du panneau. Les réglages correspondants se trouvent dans « Paramètres → Lecture → Analyste ». Désactiver ne demande pas de passer par les paramètres.
+**Faire savoir qu’on peut le désactiver.** À la première ouverture du panneau, une présentation courte indique ce que fait l’Analyste, ce qu’il transmet et à qui. Elle propose « Désactiver l’Analyste » et, dans une consultation, « Ne plus préparer de bilan ». Ces deux liens restent ensuite au pied du panneau. Les réglages correspondants se trouvent dans « Paramètres → Analyste ». Désactiver ne demande pas de passer par les paramètres.
 
 **Parcours proposé.** Choisir « Ouvrir l’Analyste » dans le lecteur concerné. Sur un passage déjà sélectionné, proposer « Demander à l’Analyste » dans le menu secondaire tant que l’Analyste est actif. Un double-clic conserve son comportement habituel de sélection. La touche R reste dédiée aux brins.
 
