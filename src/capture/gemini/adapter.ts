@@ -163,7 +163,7 @@ function geminiMessages(thread: ThreadMessage[]): ArchivedMessage[] {
     }
     const contents = Array.from(wrapper.querySelectorAll(role === "user" ? ".query-text" : "message-content"));
     if (!contents.length) {
-      const fallback = wrapper.querySelector(role === "user" ? "user-query-content" : ".response-content");
+      const fallback = wrapper.querySelector(role === "user" ? "user-query-content, .query-content, [data-test-id='user-query']" : ".response-content, .markdown-main-panel, .model-response-text");
       if (fallback) contents.push(fallback);
     }
     if (!contents.length && !wrapper.querySelector("img[src], a[download]")) continue;

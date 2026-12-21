@@ -40,7 +40,7 @@ let database: Promise<IDBDatabase> | undefined;
 
 function open(): Promise<IDBDatabase> {
   database ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open(NAME, 2);
+    const request = indexedDB.open(NAME, 4);
     request.onupgradeneeded = event => {
       const db = request.result;
       if (event.oldVersion < 1) {
@@ -52,6 +52,11 @@ function open(): Promise<IDBDatabase> {
         db.createObjectStore("settings");
         db.createObjectStore("synced", { keyPath: "key" });
       }
+      if (event.oldVersion < 3) {
+        db.createObjectStore("consultations", { keyPath: "id" });
+        db.createObjectStore("consultationTurns", { keyPath: ["owner", "position"] });
+      }
+      if (event.oldVersion < 4) db.createObjectStore("analyses", { keyPath: "key" });
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -69,7 +74,7 @@ function open(): Promise<IDBDatabase> {
   return database;
 }
 
-async function transact<T>(
+export async function transact<T>(
   stores: string[],
   mode: IDBTransactionMode,
   body: (tx: IDBTransaction) => (() => T) | void

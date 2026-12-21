@@ -71,6 +71,7 @@ export class RelaySession extends RefreshSession {
       const tabId = await this.connect(progress);
       if (tabId === undefined) return this.stopped ? { status: "stopped" } : { status: "failed", reason: "conversation introuvable ou connexion requise" };
       progress({ phase: "sending" });
+      const newGemini = this.archive.provider === "gemini" && !this.archive.key;
       const { before } = await this.send<RelaySent>(tabId, { type: "ARCHIVIST_RELAY_SEND", text });
       progress({ phase: "waiting" });
       const started = Date.now();
@@ -84,9 +85,13 @@ export class RelaySession extends RefreshSession {
           this.archive.key = state.conversationKey;
           this.archive.url = state.url;
         }
-        const answered = state.messageCount >= before + 2 && state.last?.role === "assistant";
+        // On a fresh Gemini page the response may be readable before the query is.
+        const replyOnly = newGemini && before === 0 && !!state.conversationKey && state.messageCount === 1;
+        const answered = (state.messageCount >= before + 2 || replyOnly) && state.last?.role === "assistant";
         if (!answered) {
-          if (Date.now() - started > FIRST_WORDS_TIMEOUT) return { status: "failed", reason: "pas de réponse du site" };
+          if (Date.now() - started > FIRST_WORDS_TIMEOUT) return { status: "failed", reason:
+            state.last?.role === "user" ? "Question visible, réponse non détectée. Vérifiez le fil sur le site." :
+            "Envoi non confirmé. Vérifiez le site avant de réessayer." };
           continue;
         }
         markdown = state.last!.markdown;

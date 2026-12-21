@@ -1,0 +1,97 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import "fake-indexeddb/auto";
+import { build } from "vite";
+
+const bundle = await build({
+  configFile: false, logLevel: "silent",
+  plugins: [{
+    name: "consultation-storage",
+    resolveId(id) { if (id === "fixture") return id; },
+    load(id) { if (id === "fixture") return [
+      'export * from "/src/data/consultations.ts";',
+      'export * from "/src/sync/consultations.ts";',
+      'export {getSetting,setSetting} from "/src/data/store.ts";',
+      'export {MemoryFolder} from "/src/sync/memory-folder.ts";',
+      'export {importZip} from "/src/sync/folder.ts";',
+      'export {textEntry,writeStoredZip} from "/src/views/export/zip-exporter.ts";'
+    ].join("\n"); }
+  }],
+  build: {write:false, rollupOptions: {input:"fixture", preserveEntrySignatures:"strict",
+    output:{format:"es", inlineDynamicImports:true}}}
+});
+const api = await import("data:text/javascript;base64," + Buffer.from(bundle.output[0].code).toString("base64"));
+const createdAt = "2026-01-02T00:00:00.000Z";
+const turn = {createdAt, question:"Q", answers:[{site:"gemini", state:"saved", markdown:"Réponse",
+  source:{key:"gemini:t", url:"https://gemini.google.com/app/t", messageId:"a", revision:0, capturedAt:createdAt}}]};
+
+test("migration, incremental edits, ZIP recovery, remote changes and deletions", async () => {
+  const row = {id:"group", turns:Array.from({length:300},(_,i) => ({...turn,question:"Q"+i}))};
+  await api.setSetting("consultations-v1",[row]);
+  const [stored] = await api.listConsultations();
+  assert.equal(await api.getSetting("consultations-v1"),undefined);
+  assert.deepEqual(stored.turns,row.turns);
+  stored.turns[0].question = "unsaved";
+  stored.turns[299].analysis = [turn];
+  await api.save(stored,stored.turns[299]);
+  stored.draft = {title:"Plan",blocks:[{key:"gemini:t",brinId:"b"},{text:"Note",section:false}]};
+  stored.decisions = ["Retenir"];
+  await api.save(stored);
+  const rows = await api.consultationRecords();
+  assert.equal(rows[0].turns[0].question,"Q0");
+  assert.deepEqual(rows[0].turns[299].analysis,[turn]);
+  const manifest = api.serializeConsultations(rows);
+  assert.throws(() => api.parseConsultations(manifest.replace("gemini.google.com","example.org")));
+  const zip = new File([api.writeStoredZip([api.textEntry("export/consultations.json",manifest)])],"test.zip");
+  const remote = new api.MemoryFolder("sync");
+  await api.syncConsultations(remote,"test");
+  const file = await remote.getFileHandle(api.CONSULTATIONS_FILE);
+  const read = async () => api.parseConsultations(await (await file.getFile()).text());
+  assert.deepEqual(await read(),rows);
+  await api.forget("group");
+  await api.syncConsultations(remote,"test");
+  assert.equal((await read())[0].deleted,true);
+  assert.equal((await api.importZip(zip)).imported,1);
+  assert.equal((await api.importZip(zip)).skipped,1);
+  const [restored] = await api.listConsultations();
+  assert.deepEqual(restored,{...rows[0],updatedAt:restored.updatedAt});
+  const writer = await file.createWritable();
+  await writer.write(api.serializeConsultations([{...restored,title:"Remote",updatedAt:new Date(Date.now()+10000).toISOString()}]));
+  await writer.close();
+  await api.syncConsultations(remote,"test");
+  assert.equal((await api.listConsultations())[0].title,"Remote");
+});
+
+test("a reverted answer remains bound to the revision captured", () => {
+  const message = {id:"a",role:"assistant",markdown:"Réponse"};
+  const archive = {provider:"gemini", messages:[message], revisions:[]};
+  assert.equal(api.sourceMessage(archive,turn.answers[0]),message);
+  archive.revisions.push({messageId:"a"});
+  assert.equal(api.sourceMessage(archive,turn.answers[0]),undefined);
+});
+
+test("without the Analyste in backups: written raw, and a raw copy keeps the dialogue already here", async () => {
+  const analyst = {...turn, question:"Bilan", answers:[{...turn.answers[0], source:{key:"gemini:bilan", url:"https://gemini.google.com/app/bilan"}}]};
+  const row = {id:"raw", decisions:["Garder"], turns:[{...turn, analysis:[analyst]}, {...turn, question:"Suite"}]};
+  await api.save(row);
+  assert.deepEqual([...api.analystKeys([row])], ["gemini:bilan"]);
+  await api.setSetting(api.ANALYST_BACKUP, false);
+  assert.deepEqual([...await api.keptOutOfBackups()], ["gemini:bilan"]);
+  const remote = new api.MemoryFolder("raw");
+  await api.syncConsultations(remote, "raw");
+  const file = await remote.getFileHandle(api.CONSULTATIONS_FILE);
+  const [written] = api.parseConsultations(await (await file.getFile()).text()).filter(r => r.id === "raw");
+  assert.equal(written.analystOmitted, true);
+  assert.equal(written.decisions, undefined);
+  assert.equal(written.turns[0].analysis, undefined);
+  // Changed elsewhere, received raw: the turns follow, the Analyste's part stays.
+  await api.mergeConsultations([{...written, title:"Renommée", updatedAt:"2099-01-01T00:00:00.000Z"}]);
+  const [merged] = (await api.listConsultations()).filter(r => r.id === "raw");
+  assert.equal(merged.title, "Renommée");
+  assert.equal(merged.analystOmitted, undefined);
+  assert.deepEqual(merged.decisions, ["Garder"]);
+  assert.deepEqual(merged.turns[0].analysis, [analyst]);
+  assert.equal(merged.turns[1].analysis, undefined);
+  await api.setSetting(api.ANALYST_BACKUP, true);
+  assert.equal((await api.keptOutOfBackups()).size, 0);
+});

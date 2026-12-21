@@ -193,9 +193,12 @@ export async function relaySend(provider: Provider, text: string, count: () => P
   data.setData("text/plain", text);
   composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
   await settle();
-  if (!composer.textContent?.trim() && !sendButton(site)) {
+  if (!composer.textContent?.trim() && (provider === "gemini" || !sendButton(site))) {
     document.execCommand("insertText", false, text);
     await settle();
+  }
+  if (provider === "gemini" && !composer.textContent?.trim()) {
+    throw new RelayError("Gemini n’a pas inséré la question dans la zone de saisie.");
   }
   const button = await waitFor(() => sendButton(site), 5000);
   if (button) button.click();
@@ -580,7 +583,10 @@ function clean(text: string): string {
 function sendButton(site: SiteControls): HTMLButtonElement | null {
   for (const selector of site.send) {
     for (const button of document.querySelectorAll<HTMLButtonElement>(selector)) {
-      if (button.disabled || button.getAttribute("aria-disabled") === "true") continue;
+      if (button.disabled || button.getAttribute("aria-disabled") === "true" ||
+          button.closest("[hidden], [inert], [aria-hidden=true]")) continue;
+      const style = getComputedStyle(button);
+      if (style.display === "none" || style.visibility === "hidden") continue;
       if (site.streaming.some(stop => button.matches(stop))) continue;
       return button;
     }

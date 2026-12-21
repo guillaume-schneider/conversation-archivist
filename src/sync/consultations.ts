@@ -1,0 +1,93 @@
+import { conversationKey } from "../data/conversation-key";
+import { analystInBackups, consultationRecords, mergeConsultations, sites, withoutAnalyst, type ConsultationRecord, type Turn } from "../data/consultations";
+import { getSetting, setSetting } from "../data/store";
+import type { FolderHandle } from "./folder";
+
+export const CONSULTATIONS_FILE = "consultations.json";
+export function serializeConsultations(rows: ConsultationRecord[]) {
+  return JSON.stringify({ version: 1, consultations: rows });
+}
+
+const origins = { chatgpt: "https://chatgpt.com", claude: "https://claude.ai", gemini: "https://gemini.google.com" };
+/** `analysis`: a turn of a dialogue with the Analyste, which holds no dialogue of its own. */
+export function validTurn(turn: Turn, analysis = false): boolean {
+  return !!turn && typeof turn.question === "string" && validDate(turn.createdAt) &&
+    (turn.archiveVersion === undefined || (analysis && validDate(turn.archiveVersion))) &&
+    Array.isArray(turn.answers) && turn.answers.length > 0 && turn.answers.every(a => {
+      if (!a || !Object.hasOwn(sites, a.site) || typeof a.markdown !== "string" ||
+          !["pending","stopped","failed","unsaved","saved"].includes(a.state) ||
+          ![a.requestedModel,a.reason,a.siteUrl].every(x => x === undefined || typeof x === "string")) return false;
+      if (!a.source) return a.state !== "saved";
+      const {key,url,messageId,revision,capturedAt} = a.source;
+      return typeof key === "string" && key.startsWith(a.site + ":") && /^[a-z]+:[\w-]+$/.test(key) &&
+        typeof url === "string" && URL.parse(url)?.origin === origins[a.site] && conversationKey(a.site, url) === key &&
+        (revision === undefined || (Number.isSafeInteger(revision) && revision >= 0 && !!messageId)) &&
+        (messageId === undefined || typeof messageId === "string") && (capturedAt === undefined || validDate(capturedAt));
+    }) && (turn.analysis === undefined || (!analysis && Array.isArray(turn.analysis) && turn.analysis.every(t => validTurn(t, true))));
+}
+
+export function validDate(value: string) {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+}
+
+export function parseConsultations(text: string): ConsultationRecord[] {
+  const data = JSON.parse(text);
+  const rows: ConsultationRecord[] = data?.consultations;
+  if (data?.version !== 1 || !Array.isArray(rows)) throw new Error("Format de consultations inconnu.");
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (!row || typeof row.id !== "string" || !/^[\w-]{1,128}$/.test(row.id) || ids.has(row.id) ||
+        !validDate(row.updatedAt) || !Array.isArray(row.turns) ||
+        (row.deleted !== undefined ? row.deleted !== true || row.turns.length : !row.turns.length || !row.turns.every(t => validTurn(t))) ||
+        (row.title !== undefined && typeof row.title !== "string") ||
+        (row.analystOmitted !== undefined && row.analystOmitted !== true) ||
+        (row.decisions !== undefined && (!Array.isArray(row.decisions) || !row.decisions.every(s => typeof s === "string"))) ||
+        (row.draft !== undefined && (!row.draft || typeof row.draft.title !== "string" || !Array.isArray(row.draft.blocks) ||
+          !row.draft.blocks.every(b => b && typeof b === "object" && ("key" in b ?
+            typeof b.key === "string" && typeof b.brinId === "string" : typeof b.text === "string" && typeof b.section === "boolean"))))) {
+      throw new Error("Consultation invalide ou dupliquée.");
+    }
+    ids.add(row.id);
+  }
+  return rows;
+}
+
+async function read(dir: FolderHandle) {
+  try {
+    const file = await (await dir.getFileHandle(CONSULTATIONS_FILE)).getFile();
+    return parseConsultations(await file.text());
+  } catch (error) {
+    if ((error as Error).name !== "NotFoundError") throw error;
+  }
+}
+
+export async function syncConsultations(root: FolderHandle, target: string, writeOnly = false) {
+  const remote = writeOnly ? undefined : await read(root);
+  if (remote?.length) await mergeConsultations(remote);
+  const all = await consultationRecords();
+  if (!all.length) return;
+  const rows = await analystInBackups() ? all : all.map(row => row.deleted ? row : withoutAnalyst(row));
+  const stamp = (list: ConsultationRecord[]) => JSON.stringify(list.map(r => [r.id, r.updatedAt, r.deleted, r.analystOmitted]).sort());
+  const key = "consultations-written:" + target;
+  const current = stamp(rows);
+  if (writeOnly ? await getSetting(key) === current : remote && stamp(remote) === current) return;
+  const writer = await (await root.getFileHandle(CONSULTATIONS_FILE, {create:true})).createWritable();
+  await writer.write(serializeConsultations(rows));
+  await writer.close();
+  if (writeOnly) await setSetting(key, current);
+}
+
+export async function restoreConsultations(root: FolderHandle) {
+  const importRows = async (rows: ConsultationRecord[]) => {
+    const active = rows.filter(r => !r.deleted);
+    const imported = await mergeConsultations(active, true);
+    return { imported, skipped: active.length - imported };
+  };
+  const top = await read(root);
+  if (top) return importRows(top);
+  for await (const entry of root.values()) {
+    if (entry.kind !== "directory") continue;
+    const nested = await read(entry);
+    if (nested) return importRows(nested);
+  }
+}

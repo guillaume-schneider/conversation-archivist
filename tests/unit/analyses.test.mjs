@@ -1,0 +1,101 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import "fake-indexeddb/auto";
+import { build } from "vite";
+
+const bundle = await build({
+  configFile: false, logLevel: "silent",
+  plugins: [{
+    name: "analyses",
+    resolveId(id) { if (id === "fixture") return id; },
+    load(id) { if (id === "fixture") return [
+      'export * from "/src/data/analyses.ts";',
+      'export * from "/src/sync/analyses.ts";',
+      'export {ANALYST_BACKUP,keptOutOfBackups} from "/src/data/consultations.ts";',
+      'export {setSetting} from "/src/data/store.ts";',
+      'export {MemoryFolder} from "/src/sync/memory-folder.ts";'
+    ].join("\n"); }
+  }],
+  build: {write:false, rollupOptions: {input:"fixture", preserveEntrySignatures:"strict",
+    output:{format:"es", inlineDynamicImports:true}}}
+});
+const api = await import("data:text/javascript;base64," + Buffer.from(bundle.output[0].code).toString("base64"));
+const createdAt = "2026-12-21T10:00:00.000Z";
+const turn = (question, thread = "bilan") => ({createdAt, question, archiveVersion: createdAt, answers:[{site:"claude", state:"saved", markdown:"Avis",
+  source:{key:"claude:" + thread, url:"https://claude.ai/chat/" + thread}}]});
+
+test("a version 3 library gains the analyses store and keeps its consultations", async () => {
+  // Made first, before the code under test opens the library at version 4.
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open("archivist-library", 3);
+    request.onupgradeneeded = () => {
+      const made = request.result;
+      for (const name of ["summaries", "archives", "consultations"]) made.createObjectStore(name, { keyPath: name === "consultations" ? "id" : "key" });
+      made.createObjectStore("files", { keyPath: ["key", "id"] }).createIndex("byArchive", "key");
+      made.createObjectStore("settings");
+      made.createObjectStore("synced", { keyPath: "key" });
+      made.createObjectStore("consultationTurns", { keyPath: ["owner", "position"] });
+      request.transaction.objectStore("consultations").put({ id: "kept", updatedAt: createdAt });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  db.close();
+  assert.deepEqual(await api.readAnalysis("claude:x"), {key:"claude:x", turns:[]});
+  const upgraded = await new Promise(resolve => { const r = indexedDB.open("archivist-library"); r.onsuccess = () => resolve(r.result); });
+  assert.equal(upgraded.version, 4);
+  assert.ok(upgraded.objectStoreNames.contains("analyses"));
+  const kept = await new Promise(resolve => { const r = upgraded.transaction("consultations").objectStore("consultations").get("kept"); r.onsuccess = () => resolve(r.result); });
+  assert.equal(kept.id, "kept");
+  upgraded.close();
+});
+
+test("one dialogue per conversation: saved, merged, forgotten", async () => {
+  const empty = await api.readAnalysis("gemini:long");
+  assert.deepEqual(empty, {key:"gemini:long", turns:[]});
+  empty.turns.push(turn("Quelle hypothèse n’avons-nous jamais vérifiée ?"));
+  empty.decisions = ["Garder le mode hors ligne"];
+  await api.saveAnalysis(empty);
+  const saved = await api.readAnalysis("gemini:long");
+  assert.equal(saved.turns.length, 1);
+  assert.equal(saved.updatedAt, empty.updatedAt);
+  assert.deepEqual([...api.analysisThreads([saved])], ["claude:bilan"]);
+  // An older copy from elsewhere loses; a newer one wins.
+  assert.equal(await api.mergeAnalyses([{...saved, turns:[], updatedAt:"2000-01-01T00:00:00.000Z"}]), 0);
+  const newer = {...saved, turns:[...saved.turns, turn("Et les limites ?")], updatedAt:"2099-01-01T00:00:00.000Z"};
+  assert.equal(await api.mergeAnalyses([newer]), 1);
+  assert.equal((await api.readAnalysis("gemini:long")).turns.length, 2);
+  await api.forgetAnalysis("gemini:long");
+  assert.deepEqual(await api.readAnalysis("gemini:long"), {key:"gemini:long", turns:[]});
+  assert.equal((await api.analysisRecords()).find(r => r.key === "gemini:long").deleted, true);
+  // A ZIP restores what was forgotten here.
+  assert.equal(await api.mergeAnalyses([newer], true), 1);
+  assert.equal((await api.readAnalysis("gemini:long")).turns.length, 2);
+});
+
+test("analyses.json: two ways, checked, and left out with the Analyste", async () => {
+  await api.saveAnalysis({key:"chatgpt:plan", turns:[turn("Distille", "plan")]});
+  const remote = new api.MemoryFolder("base");
+  await api.syncAnalyses(remote, "base");
+  const text = await (await (await remote.getFileHandle(api.ANALYSES_FILE)).getFile()).text();
+  const rows = api.parseAnalyses(text);
+  assert.ok(rows.some(r => r.key === "chatgpt:plan"));
+  assert.throws(() => api.parseAnalyses(text.replace('"archiveVersion":"' + createdAt + '"', '"archiveVersion":"hier"')));
+  assert.throws(() => api.parseAnalyses(JSON.stringify({version:1, analyses:[rows[0], rows[0]]})));
+  // Another browser's change comes back at the next pass.
+  const theirs = rows.map(r => r.key === "chatgpt:plan" ? {...r, decisions:["Vu ailleurs"], updatedAt:"2099-06-01T00:00:00.000Z"} : r);
+  const writer = await (await remote.getFileHandle(api.ANALYSES_FILE)).createWritable();
+  await writer.write(api.serializeAnalyses(theirs));
+  await writer.close();
+  await api.syncAnalyses(remote, "base");
+  assert.deepEqual((await api.readAnalysis("chatgpt:plan")).decisions, ["Vu ailleurs"]);
+  const restored = await api.restoreAnalyses(remote);
+  assert.equal(restored.skipped, restored.imported + restored.skipped);
+  // Without the Analyste: nothing read or written, its conversations kept out of copies.
+  await api.setSetting(api.ANALYST_BACKUP, false);
+  const other = new api.MemoryFolder("other");
+  await api.syncAnalyses(other, "other");
+  await assert.rejects(other.getFileHandle(api.ANALYSES_FILE));
+  assert.ok((await api.keptOutOfBackups()).has("claude:plan"));
+  await api.setSetting(api.ANALYST_BACKUP, true);
+});

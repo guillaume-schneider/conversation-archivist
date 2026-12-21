@@ -1,0 +1,32 @@
+/* The page, its reading panes and the conversation's own scrollable content. */
+@media (forced-colors: none) {
+  :is(:where(html:has(#reader:not([hidden]), body > main > .thread)), .compare-history, .compare-body,
+      .compare-compose, .compare-workspace, :where(.compare-drawer) .passages, .compare-focus,
+      :where(.reader-summary) nav, .brin-panel, .bf-table-scroll, :where(.message) pre) {
+    --rail-thumb: color-mix(in oklab, var(--accent) 56%, transparent);
+    --rail-hover: var(--accent);
+    scrollbar-color: var(--rail-thumb) transparent;
+    scrollbar-width: thin;
+    @supports selector(::-webkit-scrollbar) {
+      scrollbar-color: auto;
+      scrollbar-width: auto;
+      &::-webkit-scrollbar { width: 12px; height: 12px; }
+      &::-webkit-scrollbar-track, &::-webkit-scrollbar-corner { background: transparent; }
+      &::-webkit-scrollbar-button { display: none; }
+      &::-webkit-scrollbar-thumb {
+        border: 3px solid transparent;
+        border-radius: 12px;
+        background: var(--rail-thumb) padding-box;
+        min-height: 36px;
+      }
+      &::-webkit-scrollbar-thumb:hover, &::-webkit-scrollbar-thumb:active {
+        background-color: var(--rail-hover);
+        border-width: 2px;
+      }
+    }
+  }
+  .reader-summary nav {
+    --rail-thumb: rgb(255 255 255 / 38%);
+    --rail-hover: rgb(255 255 255 / 72%);
+  }
+}

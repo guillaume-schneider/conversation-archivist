@@ -10,6 +10,9 @@ import { remoteBase } from "./base";
 import { connectCentral } from "./central";
 import { DRIVE_FOLDER, driveSignedIn } from "./gdrive";
 import { findFoldersFile, importFolders, syncFolderList } from "../data/folders";
+import { syncConsultations, restoreConsultations } from "./consultations";
+import { restoreAnalyses, syncAnalyses } from "./analyses";
+import { keptOutOfBackups } from "../data/consultations";
 import { syncFolioList } from "../data/folios";
 import { syncFilList } from "../data/fils";
 import { RENDER_VERSION } from "../render/render";
@@ -155,11 +158,13 @@ export async function folderState(): Promise<FolderState> {
 type Work = { summary: ArchiveSummary; record?: SyncRecord } | { deleted: SyncRecord };
 
 /** `rendered`: a folder of its own, whose pages are written again when the rendering changes. */
-async function pendingWork(rendered = false): Promise<Work[]> {
-  const [summaries, records] = await Promise.all([listArchives(), listSyncRecords()]);
+async function pendingWork(rendered = false, takeOut = false): Promise<Work[]> {
+  const [summaries, records, left] = await Promise.all([listArchives(), listSyncRecords(), keptOutOfBackups()]);
   const byKey = new Map(records.map(record => [record.key, record]));
-  const work: Work[] = records.filter(record => record.deleted).map(deleted => ({ deleted }));
+  // Left out: the Analyste's conversations, taken out of a folder they were copied to before.
+  const work: Work[] = records.filter(record => record.deleted || (takeOut && left.has(record.key))).map(deleted => ({ deleted }));
   for (const summary of summaries) {
+    if (left.has(summary.key)) continue;
     const record = byKey.get(summary.key);
     const stale = !record || record.deleted || record.updatedAt !== summary.updatedAt || (rendered && record.render !== RENDER_VERSION);
     if (stale) work.push({ summary, ...(record ? { record } : {}) });
@@ -186,11 +191,17 @@ export async function syncFolder(interactive: boolean): Promise<SyncReport> {
   await syncFolioList(root, "folder:" + root.name).catch(error => {
     report.failures.push("Folios — " + (error instanceof Error ? error.message : String(error)));
   });
+  await syncConsultations(root, "folder:" + root.name, backupVia() === "downloads").catch(error => {
+    report.failures.push("Consultations — " + (error instanceof Error ? error.message : String(error)));
+  });
+  await syncAnalyses(root, "folder:" + root.name, backupVia() === "downloads").catch(error => {
+    report.failures.push("Analyste — " + (error instanceof Error ? error.message : String(error)));
+  });
   await syncFilList(root, "folder:" + root.name).catch(error => {
     report.failures.push("Fils — " + (error instanceof Error ? error.message : String(error)));
   });
   const used = new Set((await listSyncRecords()).map(record => record.folder));
-  const works = await pendingWork(true);
+  const works = await pendingWork(true, backupVia() !== "downloads");
   startSync();
   for (const [n, work] of works.entries()) {
     if (syncCancelled()) {
@@ -350,6 +361,14 @@ async function importFrom(root: FolderHandle, record: boolean): Promise<ImportRe
       report.failures.push(entry.name + " — " + (error instanceof Error ? error.message : String(error)));
     }
   }
+  try {
+    const groups = await restoreConsultations(root);
+    if (groups) { report.imported += groups.imported; report.skipped += groups.skipped; }
+  } catch (error) { report.failures.push("Consultations — " + String(error)); }
+  try {
+    const dialogues = await restoreAnalyses(root);
+    if (dialogues) { report.imported += dialogues.imported; report.skipped += dialogues.skipped; }
+  } catch (error) { report.failures.push("Analyste — " + String(error)); }
   return report;
 }
 

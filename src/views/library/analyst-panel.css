@@ -1,0 +1,11 @@
+/* The Analyste's panel, the same in a consultation and beside a conversation. Where it stands is
+   each reader's: consultation-layout.css, and library.css for a conversation. */
+.analyst { --gutter: clamp(16px, 2vw, 42px); }
+.analyst, .analyst * { box-sizing: border-box; }
+.analyst :is(button, select) { font-size: 13px; font-weight: 550; }
+.analyst form { margin: 0; }
+.analyst > .analyst-off { margin: 0 16px 12px auto; padding: 2px 0; border: 0; background: none; color: var(--text-muted); font-size: 12px; font-weight: 400; justify-self: end; }
+.analyst > .analyst-off:hover:enabled { color: var(--text); text-decoration: underline; background: none; }
+.analyst .analyst-intro { padding: 12px; margin-bottom: 12px; background: var(--accent-wash); border-radius: 10px; }
+.analyst .analyst-intro p { margin: 0 0 10px; }
+.analyst .analyst-intro button { margin-right: 8px; }

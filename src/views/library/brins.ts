@@ -1,5 +1,5 @@
 import { brinTombstone, editedBrin, liveBrins, newBrin, type BrinInput } from "../../data/brins";
-import type { ArchiveSummary, Brin } from "../../data/schema";
+import type { ArchiveSummary, Brin, StoredArchive } from "../../data/schema";
 import { readArchive, updateArchive } from "../../data/store";
 
 /**
@@ -8,19 +8,31 @@ import { readArchive, updateArchive } from "../../data/store";
  * reaches the backup, the central base and the other browsers, where brins are merged one by one.
  */
 
+/** Called inside an archive transaction. Folios can reference an existing passage. */
+export function storePassage(archive: StoredArchive, input: BrinInput, reuse = false) {
+  const brin = newBrin(input);
+  if (reuse) {
+    const existing = liveBrins(archive).find(each => each.messageId === brin.messageId &&
+      each.quote.exact === brin.quote.exact && each.quote.prefix === brin.quote.prefix && each.quote.suffix === brin.quote.suffix);
+    if (existing) return { brin: existing, created: false };
+  }
+  archive.brins = [...(archive.brins ?? []), brin];
+  return { brin, created: true };
+}
+
 /** Keeps a passage of the archive as a brin. Undefined if the archive is gone. */
 export async function keepBrin(key: string, input: BrinInput): Promise<{ brin: Brin; summary: ArchiveSummary } | undefined> {
-  const brin = newBrin(input);
+  let brin: Brin | undefined;
   let gone = false;
   const summary = await updateArchive(key, archive => {
     // Checked in the transaction: an update may have just replaced the messages.
-    gone = !archive.messages.some(message => message.id === brin.messageId);
+    gone = !archive.messages.some(message => message.id === input.messageId);
     if (gone) return false;
-    archive.brins = [...(archive.brins ?? []), brin];
+    brin = storePassage(archive, input).brin;
     return true;
   });
   if (gone) throw new Error("Ce message n’est plus dans l’archive : rouvrez-la pour retenir ce passage.");
-  return summary && { brin, summary };
+  return summary && brin && { brin, summary };
 }
 
 /** Gives a brin a new note or labels. Undefined if the archive or the brin is gone. */

@@ -1,0 +1,14 @@
+:where(body:has(> main > .thread), :host), .compare-body { font: 16px/1.7 "Segoe UI", system-ui, sans-serif; }
+:is(.thread .heading, .compare-heading) { border-bottom: 1px solid var(--border); margin-bottom: 32px; }
+:is(.thread .heading, .compare-heading) h1 { font: 500 clamp(30px, 4vw, 46px)/1.14 Georgia, serif; margin: 16px 0 28px; letter-spacing: -.025em; }
+:is(.thread article section, .compare-question section, .compare-body) > :first-child { margin-top: 0; }
+:is(.thread article section, .compare-question section, .compare-body) > :last-child { margin-bottom: 0; }
+:is(.thread article.user, .compare-question) { width: fit-content; max-width: 88%; margin-left: auto; padding: 15px 22px; background: var(--accent-wash); border-radius: 18px 18px 3px 18px; }
+:is(.thread article, .compare-question).selected { outline: 2px solid var(--warning-line); outline-offset: 6px; }
+:where(.thread, .compare-question, .compare-body) pre { padding: 18px; border-radius: 10px; background: light-dark(oklch(0.27 0.03 165), oklch(0.15 0.01 165)); color: #f0f7ef; overflow: auto; }
+:where(.thread, .compare-question, .compare-body) code { font: .9em/1.6 Consolas, monospace; }
+:where(.thread, .compare-question, .compare-body) :not(pre) > code { background: color-mix(in oklab, var(--text) 8%, transparent); padding: 2px 4px; border-radius: 4px; }
+/* A heading is bold already: a strong inside it would render in the black weight. */
+:where(.thread, .compare-question, .compare-body) :is(h1, h2, h3, h4, h5, h6) :is(strong, b) { font-weight: inherit; }
+
+:where(.thread, .compare-question, .compare-body) blockquote { border-left: 3px solid var(--accent-line); margin-left: 0; padding-left: 18px; }

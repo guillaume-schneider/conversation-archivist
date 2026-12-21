@@ -5,11 +5,11 @@ import { renderMarkdown } from "../../shared/markdown-render";
  * at its page), shown here at a steady pace that catches up with what has come; and the page
  * follows that end as it grows, unless the person scrolls up to read, until they come back down.
  *
- * Brinfolio's way of showing it (relay.css): a thread is woven down the reply's margin as it is
+ * Brinfolio's way of showing it (live-motion.css): a thread is woven down the reply's margin as it is
  * written (.live-weaving), the words just written come in the accent's ink that dries into the
  * text's colour (.live-ink), and the thread ties a knot once the site is done (.live-knotted).
  */
-/** How long a word's ink takes to dry, in ms (relay.css, live-ink). */
+/** How long a word's ink takes to dry, in ms (live-motion.css, live-ink). */
 export const INK_MS = 900;
 
 export interface LiveWriter {
@@ -26,6 +26,9 @@ export interface LiveWriterOptions {
   limit?: () => number;
   /** Shown at once and followed without easing (prefers-reduced-motion). */
   instant?: boolean;
+  /** Follow only this answer's own scrollbar in a multi-answer view. */
+  scrollInside?: boolean;
+  onFinish?: () => void;
   /** Characters a second at the least, and the time to catch up with the rest. */
   minRate?: number;
   catchUp?: number;
@@ -83,8 +86,10 @@ export function liveWriter(section: HTMLElement, options: LiveWriterOptions = {}
     last = time;
     const behind = target.length - shown;
     if (behind > 0) shown = instant ? target.length : Math.min(target.length, shown + Math.max(minRate, behind / catchUp) * elapsed / 1000);
+    const pinned = options.scrollInside && section.scrollHeight - section.clientHeight - section.scrollTop <= 8;
     draw(time);
-    const scrolling = follow();
+    if (pinned) section.scrollTop = section.scrollHeight;
+    const scrolling = !options.scrollInside && follow();
     if (ended && shown >= target.length && !scrolling) return done();
     if (shown < target.length || scrolling) frame(tick);
     else {
@@ -104,6 +109,7 @@ export function liveWriter(section: HTMLElement, options: LiveWriterOptions = {}
     // The thread ties its knot.
     article.classList.replace("live-weaving", "live-knotted");
     detach();
+    options.onFinish?.();
   };
 
   // The person scrolls up: they read, the page stays; back at the end, it follows again.
@@ -121,11 +127,14 @@ export function liveWriter(section: HTMLElement, options: LiveWriterOptions = {}
       run();
     }
   };
-  view.addEventListener("wheel", away, { passive: true });
-  view.addEventListener("touchmove", away, { passive: true });
-  view.addEventListener("keydown", keys);
-  view.addEventListener("scroll", back, { passive: true });
+  if (!options.scrollInside) {
+    view.addEventListener("wheel", away, { passive: true });
+    view.addEventListener("touchmove", away, { passive: true });
+    view.addEventListener("keydown", keys);
+    view.addEventListener("scroll", back, { passive: true });
+  }
   const detach = () => {
+    if (options.scrollInside) return;
     view.removeEventListener("wheel", away);
     view.removeEventListener("touchmove", away);
     view.removeEventListener("keydown", keys);
@@ -184,4 +193,31 @@ function ink(section: Element, from: number, to: number, age: number): void {
     part.replaceWith(span);
     span.append(part);
   }
+}
+
+/** Relay HTML is already sanitized by the capture adapter. Keep it until the last ink frame. */
+export function liveResponse(section: HTMLElement, options: LiveWriterOptions) {
+  const writer = liveWriter(section, options);
+  let latest = "";
+  return {
+    write(html: string, markdown: string) {
+      latest = html;
+      if (markdown) writer.write(markdown);
+      else if (html) section.innerHTML = html;
+    },
+    finish() { writer.finish(latest); },
+    stop: writer.stop
+  };
+}
+
+export function markArchived(reply: HTMLElement) {
+  reply.classList.add("bf-just-kept");
+  const badge = document.createElement("span");
+  badge.className = "kept-badge";
+  badge.textContent = "Archivée";
+  reply.querySelector("header, .compare-bar, small")?.append(badge);
+  setTimeout(() => {
+    reply.classList.remove("bf-just-kept");
+    badge.remove();
+  }, 2800);
 }

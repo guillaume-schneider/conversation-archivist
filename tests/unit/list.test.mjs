@@ -43,7 +43,7 @@ function library(t, factory) {
   worker.chrome = { runtime: { id: "archivist", onMessage: { addListener(fn) { listeners.push(fn); } } } };
   worker.eval(bundles["background/service-worker"]);
   const toWorker = request => new Promise(resolve => {
-    for (const fn of listeners) if (fn(request, { id: "archivist", origin: "https://gemini.google.com" }, resolve) === true) return;
+    for (const fn of listeners) if (fn(request, { id: "archivist", origin: request.archive ? new URL(request.archive.conversation.url).origin : "https://gemini.google.com" }, resolve) === true) return;
   });
   const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => page.close());
@@ -73,6 +73,127 @@ const until = async (check, label) => {
 const rowIn = (doc, title) => [...doc.querySelectorAll(".archive")].find(item => item.querySelector(".title").textContent === title);
 const titles = doc => [...doc.querySelectorAll(".archive .title")].map(title => title.textContent);
 const tick = (page, item, shiftKey = false) => item.querySelector(".pick input").dispatchEvent(new page.MouseEvent("click", { bubbles: true, cancelable: true, shiftKey }));
+
+test("one consultation row covers its providers and analyst, and opens an addressable reader", async t => {
+  const factory = new IDBFactory();
+  const { page, doc, toWorker, downloads, start } = library(t, factory);
+  page.navigator.locks = { request: (_, options, callback) => callback({}) };
+  page.scrollTo = () => {};
+  const createdAt = "2026-12-19T10:00:00.000Z";
+  const answers = [];
+  for (const [i, site] of ["chatgpt", "claude", "gemini", "claude", "gemini"].entries()) {
+    const url = {chatgpt:"https://chatgpt.com/c/",claude:"https://claude.ai/chat/",gemini:"https://gemini.google.com/app/"}[site];
+    const archive = archiveOf(site + ":part" + i, "Source " + i, {provider:site});
+    archive.conversation.url = url + "part" + i;
+    await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive, dropped: [] });
+    answers.push({ site, state: "saved", markdown: "Salut", source: { key: archive.key, url: archive.conversation.url } });
+  }
+  const rows = [{ id: "group", turns: [
+    { createdAt, question: "Mon comparatif", answers: answers.slice(0, 3), analysis: [{createdAt, question:"Bilan", answers:[answers[3]]}] },
+    { createdAt, question: "Encore", answers: [answers[0]] }
+  ] }];
+  const db = await new Promise(resolve => {
+    const request = factory.open("archivist-library");
+    request.onsuccess = () => resolve(request.result);
+  });
+  db.transaction("settings", "readwrite").objectStore("settings").put(rows, "consultations-v1");
+  db.close();
+  start();
+  const find = selector => doc.querySelector(selector);
+  await until(() => find(".consultation-row"), "group in list");
+  assert.deepEqual(titles(doc), ["Mon comparatif", "Source 4"]);
+  assert.equal(find("#view-archives .count").textContent, "2");
+  assert.equal(find('.folder-link[data-folder=""] .count').textContent, "2");
+  find(".show-sources").click();
+  assert.equal(doc.querySelectorAll(".source-rows .archive").length, 4);
+  find("#search").value = "salut";
+  find("#search").dispatchEvent(new page.Event("input"));
+  await until(() => find("#search-count").textContent.includes("2 archives"), "grouped matches");
+  find(".consultation-row .title").click();
+  await until(() => find("#consultation-view"), "reader");
+  assert.equal(page.location.search, "?consultation=group");
+  assert.equal(find("#list-view").hidden, true);
+  assert.equal(find(".compare-heading h1").textContent, "Mon comparatif");
+  assert.equal(doc.querySelectorAll(".compare-question").length, 2);
+  assert.ok(find("[data-adviser]") && find(".compare-analyst"), "analyst shown by default");
+  assert.ok(find("[data-export-zip]"));
+  assert.ok(find(".compare-question .bf-message-tools"));
+  find("[data-compose]").click();
+  const field = find(".passages input");
+  field.value = "Mon brouillon";
+  field.dispatchEvent(new page.Event("input"));
+  // By default the export is raw: the sites' answers only.
+  assert.equal(find(".export-analyst").hidden, false);
+  assert.equal(find("[data-export-analyst]").checked, false);
+  find("[data-export-zip]").click();
+  await until(() => downloads.length === 1, "raw consultation ZIP saved");
+  const raw = Buffer.from(await downloads[0].blob.arrayBuffer()).toString("utf8");
+  assert.match(raw, /consultations\.json/);
+  assert.match(raw, /Mon brouillon/);
+  assert.match(raw, /"analystOmitted":true/);
+  assert.equal(raw.match(/\/conversation\.json/g).length,6); // Three sources: the analyst's thread is left out.
+  assert.doesNotMatch(raw, /Bilan/);
+  // Ticked: the Analyste's dialogue and conversation too.
+  find("[data-export-analyst]").click();
+  await until(() => !find("[data-export-zip]").disabled, "export ready again");
+  find("[data-export-zip]").click();
+  await until(() => downloads.length === 2, "complete consultation ZIP saved");
+  const zip = Buffer.from(await downloads[1].blob.arrayBuffer()).toString("utf8");
+  assert.equal(zip.match(/\/conversation\.json/g).length,8); // Four sources, local headers and central directory.
+  assert.match(zip, /Bilan/);
+  // The same panel as beside a conversation: switched off from its foot, the ✧ commands go.
+  find(".compare-analyst").click();
+  await until(() => find(".analyst .analyst-off"), "the Analyste's panel");
+  find(".analyst .analyst-off").click();
+  await until(() => !find(".analyst") && !find(".compare-analyst") && !find("[data-adviser]") && !find(".compare-ask"), "the Analyste switched off");
+  page.history.back();
+  await until(() => !find("#consultation-view") && !find("#list-view").hidden, "back to list");
+  page.history.forward();
+  await until(() => find("#consultation-view"), "forward to reader");
+  find("[data-compose]").click();
+  assert.equal(find(".passages input").value, "Mon brouillon");
+  page.confirm = () => true;
+  find("[data-delete]").click();
+  await until(() => doc.querySelectorAll("#archives > .archive").length === 5, "unlinked sources");
+  const input = find("#import-file");
+  Object.defineProperty(input, "files", {value:[new File([downloads[1].blob],downloads[1].name)]});
+  input.dispatchEvent(new page.Event("change"));
+  await until(() => find(".consultation-row"), "restored grouping");
+  assert.deepEqual(titles(doc), ["Mon comparatif", "Source 4"]);
+  find(".consultation-row .title").click();
+  await until(() => find("[data-compose]"), "restored consultation");
+  find("[data-compose]").click();
+  assert.equal(find(".passages input").value, "Mon brouillon");
+});
+
+test("the Analyste's conversation is listed with the one it analyses", async t => {
+  const factory = new IDBFactory();
+  const { page, doc, toWorker, start } = library(t, factory);
+  page.scrollTo = () => {};
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf("gemini:long", "Projet long"), dropped: [] });
+  const thread = archiveOf("claude:bilan", "Dialogue de l’Analyste", { provider: "claude" });
+  thread.conversation.url = "https://claude.ai/chat/bilan";
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: thread, dropped: [] });
+  const createdAt = "2026-12-21T10:00:00.000Z";
+  const db = await new Promise(resolve => {
+    const request = factory.open("archivist-library");
+    request.onsuccess = () => resolve(request.result);
+  });
+  await new Promise(resolve => {
+    const tx = db.transaction("analyses", "readwrite");
+    tx.objectStore("analyses").put({ key: "gemini:long", updatedAt: createdAt, turns: [{ createdAt, question: "Critique", archiveVersion: createdAt,
+      answers: [{ site: "claude", state: "saved", markdown: "Avis", source: { key: "claude:bilan", url: thread.conversation.url } }] }] });
+    tx.oncomplete = resolve;
+  });
+  db.close();
+  start();
+  await until(() => doc.querySelector(".archive .title"), "list");
+  assert.deepEqual(titles(doc), ["Projet long"]);
+  const analyst = rowIn(doc, "Projet long").querySelector(".analyst-thread");
+  assert.equal(analyst.textContent, "✧ Analyste · 1 question");
+  analyst.click();
+  await until(() => !doc.getElementById("reader").hidden, "the Analyste's conversation opened");
+});
 
 test("several conversations are ticked, Shift ticking those between, and filed, tagged, exported or deleted at once", async t => {
   const factory = new IDBFactory();

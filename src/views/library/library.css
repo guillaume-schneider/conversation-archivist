@@ -1,4 +1,5 @@
 @import "../../shared/tokens.css";
+@import "../export/reader-scroll.css";
 :root {
   font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
   color: var(--text);
@@ -190,6 +191,9 @@ main { max-width: 1180px; margin: 0 auto; padding: 8px 20px 40px; }
 .provider[data-provider="claude"] { background: light-dark(oklch(0.94 0.025 50), oklch(0.3 0.04 50)); color: light-dark(oklch(0.42 0.08 50), oklch(0.84 0.08 50)); }
 .provider-icon { flex: none; width: 14px; height: 14px; }
 .figures { margin: 0; font-variant-numeric: tabular-nums; }
+.analyst-thread { margin: 4px 0 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
+.analyst-thread:hover:not(:disabled) { text-decoration: underline; }
+.analyst-thread:disabled { color: var(--text-muted); cursor: default; }
 .dates { margin: 2px 0 0; font-size: 13px; color: var(--text-muted); }
 
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; max-width: 440px; }
@@ -788,3 +792,25 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 .fil-picker-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; max-height: 40vh; overflow: auto; }
 .fil-choice { background: var(--surface); }
 .fil-choice-none, .fils-empty { color: var(--text-muted); }
+
+/* The Analyste beside a conversation, placed as in a consultation: a column on the right, under the
+   reader's bar, as high as the window, the reading beside it. The panel itself, and its look, are the
+   consultation's: .compare-drawer, and analyst-panel.css. Only its place in this page is here. */
+body.analyst-open #reader { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: auto auto auto; overflow-x: clip; }
+body.analyst-open #reader > .reader-bar { grid-column: 1 / -1; }
+body.analyst-open #reader > :is(#reader-content, #relay) { grid-column: 1; min-width: 0; }
+/* By its id: .compare-drawer, loaded after this sheet, would put it back in the page's flow. */
+#reader-analyst.reader-analyst {
+  grid-column: 2; grid-row: 2 / span 2; align-self: start; position: sticky; top: var(--reader-bar-height, 0px);
+  height: calc(100dvh - var(--reader-bar-height, 0px)); z-index: 2; margin: 0;
+}
+#reader-analyst.reader-analyst[hidden] { display: none; }
+.reader-analyst-open { white-space: nowrap; }
+body.analyst-open .reader-analyst-open { background: var(--accent-wash); color: var(--accent); }
+/* On a phone, over the reading as in a consultation (its width is the consultation's rule); fixed, as this page scrolls. */
+@media (max-width: 780px) {
+  body.analyst-open #reader { display: block; }
+  #reader-analyst.reader-analyst { position: fixed; top: 0; bottom: 0; right: 0; height: auto; z-index: 30; }
+}
+
+

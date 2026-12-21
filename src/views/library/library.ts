@@ -1,7 +1,15 @@
+import { CONSULTATIONS_FILE, serializeConsultations } from "../../sync/consultations";
+import { readerControls } from "../export/reader-runtime";
+import liveMotion from "./live-motion.css?raw";
 import "./library.css";
 import { renderAgentSettings } from "./agent-settings";
+import { openConsultations } from "./consultation-dialog";
+import { consultationRow, groupMatches, libraryItems, type Group } from "./consultation-list";
+import { analysisThreads, listAnalyses, type Analysis } from "../../data/analyses";
+import { analystEnabled, closeReaderAnalyst, openReaderAnalyst } from "./reader-analyst";
+import { ANALYST_BACKUP, analystInBackups, sourceKeys, listConsultations, type Consultation } from "./consultations";
 import { archiveBaseName, safeFilename } from "../export/filename";
-import { activateReader } from "../export/reader";
+import { activateReader, activateContent } from "../export/reader";
 import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
@@ -30,12 +38,12 @@ import {
   type ArchiveFolder, type FolderColor
 } from "../../data/folders";
 import { checkText, RefreshSession, refreshText } from "./refresh";
-import { liveWriter } from "./live-writer";
+import { liveResponse, markArchived } from "./live-writer";
 import { LIST_DEFAULTS, LIST_KEY, LIST_SHOWN, LIST_SORTS, listPrefs, saveListPrefs, sortSummaries, type ListPrefs, type ListSort } from "./list-prefs";
 import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, type RelayProgress } from "./relay";
 import type { RelayChoices, RelayModel } from "../../capture/relay";
-import baseStyles from "../export/reader.css?raw";
-import componentStyles from "../export/components.css?raw";
+import { readerStyles } from "../export/reader-styles";
+import replyBoxStyles from "./reply-box.css?raw";
 import relayStyles from "./relay.css?raw";
 import { endBrins, flashBrin, prepareReader, showBrins } from "./brin-reader";
 import { setUpPicker } from "./brin-picker";
@@ -47,12 +55,11 @@ import { inFolder, isFilFilter, renderFils } from "./fil-view";
 import { openFilProposals } from "./fil-proposals-dialog";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
 import { searchArchive, searchTerms, type ArchiveMatch } from "../../data/search";
-import { listArchives, readArchive, readFiles, refreshCache, renameArchive, type StoredFile } from "../../data/store";
+import { getSetting, setSetting, listArchives, readArchive, readFiles, refreshCache, renameArchive, type StoredFile } from "../../data/store";
 import { refreshDerived } from "../../render/derived";
 import { RENDER_VERSION } from "../../render/version";
 import { cleanTag, deleteTag, hasTag, MAX_TAGS, renameTag, sameTag, setTags, tagCounts } from "../../data/tags";
 
-const readerStyles = baseStyles + "\n" + componentStyles;
 
 /** The list's renders: one started after another makes the earlier one stop, so that slower reads never show older data over newer. Declared first: the page renders as it loads. */
 let listRender = 0;
@@ -80,6 +87,8 @@ themeButton.addEventListener("click", () => {
   showTheme(next);
 });
 const status = byId("status");
+const analystPreference = byId("consultation-analyst-enabled") as HTMLInputElement;
+const analystBackup = byId(ANALYST_BACKUP) as HTMLInputElement;
 const settingsView = byId("settings-view");
 const settingsStatus = byId("settings-status");
 const syncAuto = byId("sync-auto") as HTMLInputElement;
@@ -113,6 +122,7 @@ const relayStatus = byId("relay-status");
 
 /** The list's address (its folder), to come back to from the reader. */
 let listAddress = "";
+let consultationPage: AbortController | undefined;
 byId("back").addEventListener("click", () => {
   history.pushState(null, "", location.pathname + listAddress);
   void route();
@@ -319,11 +329,17 @@ function since(iso: string): string {
 }
 
 /** The settings page: where the archives are copied, and how they are synced. */
+for (const box of [analystPreference, analystBackup]) box.onchange = async () => {
+  try { await setSetting(box.id, box.checked); }
+  catch (error) { box.checked = !box.checked; settingsStatus.textContent = String(error); }
+};
 async function openSettings(): Promise<void> {
   endRelay();
   closeReader();
   byId("list-view").hidden = true;
   settingsView.hidden = false;
+  analystPreference.checked = await getSetting(analystPreference.id) !== false;
+  analystBackup.checked = await analystInBackups();
   document.title = "Paramètres · Mes archives";
   settingsStatus.textContent = "";
   void renderAgentSettings({ view: settingsView, installCommand, changed: renderList });
@@ -686,6 +702,10 @@ function moveCentralTo(path: string): Promise<void> {
     closeBaseDialog();
     settingsStatus.textContent = "Changement de base… vos archives sont copiées dans « " + path + " ».";
     const root = moving ? await moveCentral(host, path) : host.root;
+    // Keep the manually chosen folder consistent with the place picker before its next refresh.
+    if (!knownPlaces.some(place => samePath(place.path, root))) {
+      knownPlaces = [...knownPlaces, { kind: "folder", label: "Dossier actuel", path: root }];
+    }
     await leaveRemote();
     await pauseCentral(false);
     const report = await syncBackup(true);
@@ -711,12 +731,40 @@ function renderCentralSetup(installed: boolean): void {
     : "La base ne répond pas : " + reason;
 }
 
+function navigateConsultation(id = "") {
+  history.pushState(null, "", "?consultation=" + encodeURIComponent(id));
+  void route();
+}
+
 async function route(): Promise<void> {
   const params = new URLSearchParams(location.search);
+  consultationPage?.abort();
+  consultationPage = undefined;
+  if (params.has("consultation")) {
+    const page = consultationPage = new AbortController();
+    ++listRender;
+    endRelay();
+    closeReader();
+    byId("list-view").hidden = true;
+    window.scrollTo?.(0, 0);
+    try {
+      await openConsultations(params.get("consultation") ?? "", id => {
+        history.replaceState(null, "", "?consultation=" + encodeURIComponent(id));
+      }, page.signal, await getSetting(analystPreference.id) !== false, exportConsultation);
+    } catch (error) {
+      if (!page.signal.aborted) status.textContent = error instanceof Error ? error.message : String(error);
+    }
+    if (!page.signal.aborted) {
+      history.replaceState(null, "", location.pathname + listAddress);
+      await route();
+    } else if (!new URLSearchParams(location.search).has("consultation") && !byId("list-view").hidden) await renderList();
+    void backgroundSync();
+    return;
+  }
   const key = params.get("key");
   if (params.has("settings")) await openSettings();
   else if (key) {
-    await openReader(key, params.get("q") ?? "", params.get("m") ?? "");
+    await openReader(key, params.get("q") ?? "", params.get("m") ?? "", { analyst: params.has("analyste") });
     // Opened from the « Brins » view: on the brin's passage.
     const brin = params.get("brin");
     if (brin) flashBrin(brin);
@@ -730,39 +778,50 @@ async function route(): Promise<void> {
 }
 
 async function renderList(): Promise<void> {
+  if (new URLSearchParams(location.search).has("consultation")) return;
   const current = ++listRender;
   let all: ArchiveSummary[];
   let read: ArchiveFolder[];
+  let consultations: Consultation[];
+  let analyses: Analysis[];
   try {
-    [all, read] = await Promise.all([listArchives(), listFolders()]);
+    [all, read, consultations, analyses] = await Promise.all([listArchives(), listFolders(), listConsultations(), listAnalyses()]);
   } catch (error) {
     status.textContent = "Archives illisibles : " + (error instanceof Error ? error.message : String(error));
     return;
   }
   if (current !== listRender) return;
   folders = read;
+  // The Analyste's own conversations are shown with the one they analyse, not on their own.
+  dialogues = new Map(analyses.map(row => [row.key, row]));
+  const threads = analysisThreads(analyses);
+  all = all.filter(summary => !threads.has(summary.key));
   // Refreshed behind the settings, the list keeps the address to come back to.
   if (settingsView.hidden) listAddress = location.search;
   const total = all.reduce((sum, item) => sum + item.sizeBytes, 0);
-  byId("total").textContent = all.length
-    ? plural(all.length, "conversation") + " · " + formatBytes(total)
+  const items = libraryItems(all, consultations, true);
+  const groups = items.filter((item): item is Group => "consultation" in item);
+  byId("total").textContent = items.length
+    ? plural(items.length, groups.length ? "archive" : "conversation") + " · " + formatBytes(total)
     : "";
   const pending = startingRows();
-  byId("empty").hidden = all.length > 0 || pending.length > 0;
+  byId("empty").hidden = items.length > 0 || pending.length > 0;
   allArchives = all;
-  renderFolders(all);
+  renderFolders(all, groups);
   renderTags();
   const archives = sortSummaries(all.filter(inScope), shownPrefs.sort, provider => providers[provider as keyof typeof providers] ?? provider);
   const shown = shownFolder();
   const folder = folders.find(item => item.id === shown);
   const tag = shownTag();
+  const scoped = sortSummaries(libraryItems(archives, consultations, !shown && !tag), shownPrefs.sort,
+    provider => providers[provider as keyof typeof providers] ?? provider);
   const placeholder = tag ? "Rechercher dans les archives #" + tag
     : folder ? "Rechercher dans « " + folder.name + " »" : shown === "none" ? "Rechercher dans les archives sans dossier" : "Rechercher dans toutes les archives";
   search.placeholder = placeholder;
   search.setAttribute("aria-label", placeholder);
-  search.parentElement!.hidden = archives.length === 0;
+  search.parentElement!.hidden = scoped.length === 0;
   const folderEmpty = byId("folder-empty");
-  folderEmpty.hidden = !all.length || archives.length > 0 || pending.length > 0;
+  folderEmpty.hidden = !items.length || scoped.length > 0 || pending.length > 0;
   folderEmpty.textContent = tag
     ? "Aucune archive " + (folder ? "de « " + folder.name + " » " : shown === "none" ? "sans dossier " : "") + "n’a le tag #" + tag + "."
     : folder
@@ -773,7 +832,8 @@ async function renderList(): Promise<void> {
   if (current !== listRender) return;
   const folioCount = folios.length;
   const filCount = fils.filter(fil => inFolder(fil, shown) && fil.status !== "replaced" && fil.status !== "dropped").length;
-  renderTabs(view, archives.length, archives.reduce((sum, item) => sum + (item.brinCount ?? 0), 0), filCount, folioCount);
+  renderTabs(view, scoped.length, archives.reduce((sum, item) => sum + (item.brinCount ?? 0), 0), filCount, folioCount);
+  if (items.length) byId("view-tabs").hidden = false;
   list.hidden = view !== "";
   byId("brin-list").hidden = view !== "brins";
   byId("fil-view").hidden = view !== "fils";
@@ -789,20 +849,31 @@ async function renderList(): Promise<void> {
   if (view === "fils") return renderFilView(folder?.name ?? "");
   if (view === "brins") return renderBrinView(archives, folder ? "« " + folder.name + " »" : shown === "none" ? "les archives sans dossier" : "");
   const terms = searchTerms(search.value);
+  const display = (item: ArchiveSummary | Group, hits?: Map<string, ArchiveMatch>) =>
+    "consultation" in item ? consultationRow(item, () => navigateConsultation(item.consultation.id),
+      source => row(source, hits?.get(source.key)), shownPrefs.updated ? "Mise à jour le " + formatDate(item.updatedAt) : "", selecting)
+    : row(item, hits?.get(item.key));
   if (!terms.length) {
     byId("search-count").textContent = "";
-    list.replaceChildren(...pending, ...archives.map(summary => row(summary)));
+    list.replaceChildren(...pending, ...scoped.map(item => display(item)));
     showSelection();
     return;
   }
   const query = search.value;
   const matches = await findArchives(archives, terms);
   if (query !== search.value || current !== listRender) return; // Typed on meanwhile: the next render shows that.
-  byId("search-count").textContent = matches.length
-    ? plural(matches.length, "conversation") + " · " + plural(matches.reduce((sum, match) => sum + match.hits, 0), "passage")
+  const hits = new Map(matches.map(m => [m.key, m]));
+  const score = (item: ArchiveSummary | Group) => "consultation" in item
+    ? item.sources.reduce((n, a) => n + (hits.get(a.key)?.hits ?? 0), 0) : hits.get(item.key)?.hits ?? 0;
+  const results = scoped.filter(item => "consultation" in item
+    ? item.sources.some(a => hits.has(a.key)) || groupMatches(item, terms) : hits.has(item.key))
+    .sort((a, b) => score(b) - score(a));
+  const passages = matches.reduce((sum, match) => sum + match.hits, 0);
+  byId("search-count").textContent = results.length
+    ? plural(results.length, groups.length ? "archive" : "conversation") + (passages ? " · " + plural(passages, "passage") : "")
     : "Aucune archive ne contient « " + query.trim() + " ».";
   const byKey = new Map(archives.map(summary => [summary.key, summary]));
-  list.replaceChildren(...matches.map(match => row(byKey.get(match.key)!, match)));
+  list.replaceChildren(...results.map(item => display(item, hits)));
   shownSummaries = matches.map(match => byKey.get(match.key)!);
   showGather();
   showSelection();
@@ -1188,8 +1259,9 @@ function excerptList(match: ArchiveMatch): HTMLElement[] {
 }
 
 /** Opens an archive in the reader; from a search, at the message found and with the words looked for. */
-function openArchive(key: string, messageId?: string): void {
+function openArchive(key: string, messageId?: string, { analyst = false } = {}): void {
   const params = new URLSearchParams({ key });
+  if (analyst) params.set("analyste", "1");
   if (messageId) {
     params.set("q", search.value.trim());
     params.set("m", messageId);
@@ -1249,6 +1321,17 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   find(".open").addEventListener("click", open);
   wireExporter(find(".export"), summary.key);
   find(".delete").addEventListener("click", () => void remove(summary));
+  const dialogue = dialogues.get(summary.key);
+  if (dialogue?.turns.length) {
+    const analyst = document.createElement("button");
+    analyst.type = "button";
+    analyst.className = "analyst-thread";
+    analyst.textContent = "✧ Analyste · " + plural(dialogue.turns.length, "question");
+    analyst.title = "Ouvre cette conversation avec le dialogue de l’Analyste";
+    analyst.disabled = false;
+    analyst.addEventListener("click", () => openArchive(summary.key, undefined, { analyst: true }));
+    find(".figures").after(analyst);
+  }
   find<HTMLElement>(".figures").hidden = !find(".figures").textContent;
   find<HTMLElement>(".dates").hidden = !find(".dates").textContent;
   item.dataset.key = summary.key;
@@ -1288,12 +1371,12 @@ function showListPrefs(): void {
   for (const input of box.querySelectorAll<HTMLInputElement>("input[data-pref]")) input.checked = shownPrefs[input.dataset.pref as keyof ListPrefs] === true;
   (byId("list-actions") as HTMLSelectElement).value = shownPrefs.actions;
   (byId("list-density") as HTMLSelectElement).value = shownPrefs.density;
-  (byId("list-reset") as HTMLButtonElement).disabled = JSON.stringify(shownPrefs) === JSON.stringify(LIST_DEFAULTS);
   const sort = byId("list-sort") as HTMLSelectElement;
   if (!sort.options.length) {
     sort.append(...LIST_SORTS.map(({ key, label }) => new Option(label, key)));
   }
   sort.value = shownPrefs.sort;
+  (byId("list-reset") as HTMLButtonElement).disabled = JSON.stringify(shownPrefs) === JSON.stringify(LIST_DEFAULTS);
 }
 
 function setListPrefs(prefs: ListPrefs): void {
@@ -1306,11 +1389,11 @@ function setListPrefs(prefs: ListPrefs): void {
 
 byId("list-actions").addEventListener("change", event => setListPrefs({ ...shownPrefs, actions: (event.target as HTMLSelectElement).value === "hover" ? "hover" : "always" }));
 byId("list-density").addEventListener("change", event => setListPrefs({ ...shownPrefs, density: (event.target as HTMLSelectElement).value === "compact" ? "compact" : "comfortable" }));
-byId("list-reset").addEventListener("click", () => setListPrefs({ ...LIST_DEFAULTS }));
 byId("list-sort").addEventListener("change", event => {
   const value = (event.target as HTMLSelectElement).value as ListSort;
   setListPrefs({ ...shownPrefs, sort: LIST_SORTS.some(each => each.key === value) ? value : "updated" });
 });
+byId("list-reset").addEventListener("click", () => setListPrefs({ ...LIST_DEFAULTS }));
 // Chosen in another archives page: followed here.
 addEventListener("storage", event => {
   if (event.key !== LIST_KEY && event.key !== null) return;
@@ -1385,6 +1468,7 @@ function showSelection(): void {
 /** Into the selection, or out of it, nothing ticked then. */
 function setSelecting(on: boolean): void {
   selecting = on;
+  if (on) for (const button of list.querySelectorAll<HTMLButtonElement>('.show-sources[aria-expanded="false"]:not([hidden])')) button.click();
   if (!on) {
     picked.clear();
     lastPicked = undefined;
@@ -1607,11 +1691,19 @@ function showChip(chip: HTMLElement, folder: ArchiveFolder | undefined): void {
   chip.querySelector(".name")!.textContent = folder.name;
 }
 
-function renderFolders(archives: ArchiveSummary[]): void {
+function renderFolders(archives: ArchiveSummary[], groups: Group[]): void {
   const counts = new Map<string, number>();
   let unfiled = 0;
+  const parent = new Map(groups.flatMap(g => g.sources.map(s => [s.key, g.consultation.id] as const)));
+  const counted = new Set<string>();
   for (const summary of archives) {
     const folder = folderOf(summary, folders);
+    const group = parent.get(summary.key);
+    if (group) {
+      const marker = JSON.stringify([folder?.id, group]);
+      if (counted.has(marker)) continue;
+      counted.add(marker);
+    }
     if (folder) counts.set(folder.id, (counts.get(folder.id) ?? 0) + 1);
     else unfiled++;
   }
@@ -1651,7 +1743,7 @@ function renderFolders(archives: ArchiveSummary[]): void {
     return item;
   };
   byId("folder-list").replaceChildren(
-    entry("", "Toutes les archives", archives.length),
+    entry("", "Toutes les archives", archives.length - parent.size + groups.length),
     entry("none", "Sans dossier", unfiled),
     ...folders.map(folder => entry(folder.id, folder.name, counts.get(folder.id) ?? 0, folder))
   );
@@ -1697,6 +1789,8 @@ async function fileArchive(key: string, folderId: string | undefined): Promise<A
 
 /* Tags: on each archive (row and reader), and listed in the sidebar to filter by. See tags.ts. */
 let allArchives: ArchiveSummary[] = [];
+/** Each conversation’s dialogue with the Analyste, by the conversation’s key. */
+let dialogues = new Map<string, Analysis>();
 
 /** The tag the list is filtered by, "" for none. */
 function shownTag(): string {
@@ -2143,7 +2237,15 @@ async function exportFolder(folder: ArchiveFolder, button: HTMLButtonElement): P
 }
 
 /** Archives in one ZIP under `root`, with the folders they are in: « Importer une archive » files them back. */
-async function exportArchives(archives: ArchiveSummary[], filedIn: ArchiveFolder[], root: string, button: HTMLButtonElement, done: string): Promise<void> {
+async function exportConsultation(row: Consultation, button: HTMLButtonElement) {
+  const keys = sourceKeys(row);
+  const archives = (await listArchives()).filter(a => keys.has(a.key));
+  if (archives.length < keys.size && !confirm("Certains fils sont indisponibles. Exporter les réponses conservées et les fils disponibles ?")) return;
+  const folders = (await listFolders()).filter(folder => archives.some(a => folderOf(a, [folder])));
+  await exportArchives(archives, folders, "consultation-" + new Date().toISOString().slice(0, 10), button, "Consultation exportée", row);
+}
+
+async function exportArchives(archives: ArchiveSummary[], filedIn: ArchiveFolder[], root: string, button: HTMLButtonElement, done: string, consultation?: Consultation): Promise<void> {
   const label = button.textContent;
   button.disabled = true;
   try {
@@ -2158,10 +2260,13 @@ async function exportArchives(archives: ArchiveSummary[], filedIn: ArchiveFolder
       used.add(name);
       entries.push(...await zipEntries(archive, root + "/" + name, true, assets(archive, files)));
     }
+    if (consultation) entries.push(textEntry(root + "/" + CONSULTATIONS_FILE,
+      serializeConsultations([{ ...consultation, updatedAt: consultation.updatedAt ?? new Date().toISOString() }])));
     if (filedIn.length) entries.push(textEntry(root + "/folders.json", serializeFolders(filedIn)));
     save(root + ".zip", "application/zip", writeStoredZip(entries));
     confirmation(done);
   } catch (error) {
+    if (consultation) alert("Export impossible — " + String(error));
     status.textContent = "Export impossible : " + (error instanceof Error ? error.message : String(error));
   } finally {
     button.disabled = false;
@@ -2524,7 +2629,7 @@ function mountRelay(root: ShadowRoot, placeholder: string, hint: string, label: 
   if (!root.querySelector("style.relay")) {
     const style = document.createElement("style");
     style.className = "relay";
-    style.textContent = relayStyles;
+    style.textContent = replyBoxStyles + "\n" + liveMotion + "\n" + relayStyles;
     root.append(style);
   }
   thread.append(relayForm);
@@ -2624,7 +2729,7 @@ function liveTurn(root: ShadowRoot, question: string, name: string) {
   const answer = article("assistant", name, archived.length + 2);
   (archived[archived.length - 1] ?? thread.querySelector(".heading")!).after(asked.element, answer.element);
   // The reply at a steady pace, its end kept above the composer.
-  const writer = liveWriter(answer.section, {
+  const writer = liveResponse(answer.section, {
     limit: () => (relayForm.hidden ? innerHeight : relayForm.getBoundingClientRect().top) - 20
   });
   return {
@@ -2634,13 +2739,8 @@ function liveTurn(root: ShadowRoot, question: string, name: string) {
       answer.state.textContent = text;
       answer.element.classList.toggle("failed", failed);
     },
-    write(html: string, markdown: string) {
-      if (markdown) writer.write(markdown);
-      else if (html) answer.section.innerHTML = html;
-    },
-    finish(html?: string) {
-      writer.finish(html);
-    },
+    write: writer.write,
+    finish: writer.finish,
     remove() {
       writer.stop();
       asked.element.remove();
@@ -2673,13 +2773,11 @@ async function sendRelay(): Promise<void> {
   };
   showRelayState(steps.opening, { busy: true });
   let written = false;
-  let lastHtml = "";
   const outcome = await session.reply(text, step => {
     tellStarting(session, step.phase === "writing" ? name + " écrit…" : steps[step.phase]);
     if (relay !== session) return;
     if (step.phase === "writing") {
       written = true;
-      lastHtml = step.html;
       turn.write(step.html, step.markdown);
       turn.state("écrit…");
       showRelayState(name + " écrit…", { busy: true });
@@ -2688,7 +2786,7 @@ async function sendRelay(): Promise<void> {
     if (step.phase === "waiting") turn.state("réfléchit…");
     if (step.phase === "saving") {
       turn.state("");
-      turn.finish(lastHtml);
+      turn.finish();
     }
     showRelayState(steps[step.phase], { busy: true });
   });
@@ -2718,7 +2816,7 @@ async function sendRelay(): Promise<void> {
     turn.remove();
     relayText.value ||= text;
   } else {
-    turn.finish(lastHtml);
+    turn.finish();
     turn.state(outcome.status === "stopped" ? "suivi arrêté" : "interrompue", outcome.status === "failed");
   }
   if (outcome.status === "stopped") {
@@ -2733,15 +2831,7 @@ function markKept(): void {
   const replies = readerRoot().querySelectorAll<HTMLElement>("article.message.assistant");
   const reply = replies[replies.length - 1];
   if (!reply) return;
-  reply.classList.add("bf-just-kept");
-  const badge = document.createElement("span");
-  badge.className = "kept-badge";
-  badge.textContent = "Archivée";
-  reply.querySelector("header")?.append(badge);
-  setTimeout(() => {
-    reply.classList.remove("bf-just-kept");
-    badge.remove();
-  }, 2800);
+  markArchived(reply);
 }
 
 /** A reply whose reader was left: saved as if it were still open, then said in the list's status line. */
@@ -3016,6 +3106,7 @@ relayText.addEventListener("keydown", event => {
 /* « + Nouvelle conversation »: straight to the page for the first question, on the site used last. */
 const LAST_SITE = "archivist.relay.site";
 byId("new-conversation").addEventListener("click", () => startConversation());
+byId("consultations").addEventListener("click", () => navigateConsultation());
 
 /**
  * Opens the page for a first question, its field holding `draft` when given (a folio, …) under
@@ -3049,7 +3140,7 @@ byId("relay-show").addEventListener("click", () => {
 addEventListener("pagehide", () => void relay?.end());
 
 /** Shows an archive. `keepPlace`: it is already shown, and the page stays where it is (no flash, no jump). */
-async function openReader(key: string, query = "", messageId = "", { keepPlace = false } = {}): Promise<void> {
+async function openReader(key: string, query = "", messageId = "", { keepPlace = false, analyst = false } = {}): Promise<void> {
   const place = scrollY;
   const previousUrls = keepPlace ? readerUrls : [];
   if (keepPlace) readerUrls = [];
@@ -3062,6 +3153,8 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
   if (!keepPlace) root.textContent = "Chargement…";
   try {
     const { archive, files } = await load(key);
+    // The Analyste, unless switched off or no site is connected: ✧ under each message, and in the bar.
+    const withAnalyst = relayProviders.size > 0 && await analystEnabled();
     document.title = archive.conversation.title + " · Mes archives";
     byId("reader-title").textContent = providers[archive.provider] + " · " + formatDate(archive.updatedAt);
     const page = offlineHtml(relinked(archive, files, file => {
@@ -3075,7 +3168,13 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     parsed.querySelector(".brins-export")?.remove();
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
     prepareReader(root);
-    activateReader(root, evaluateDilExpression);
+    const askAnalyst = (passage?: string) => void openReaderAnalyst(byId("reader-analyst"), root, archive, {
+      ...(passage ? { passage } : {}),
+      disable: () => void openReader(key, "", "", { keepPlace: true })
+    });
+    (root as ShadowRoot & { bfAskAnalyst?: ((article: HTMLElement, passage: string) => void) | undefined }).bfAskAnalyst = withAnalyst
+      ? (article, passage) => askAnalyst((article.classList.contains("user") ? "Question" : "Réponse") + "\n" + passage) : undefined;
+    activateReader(root, readerControls, activateContent, evaluateDilExpression);
     showBrins(root, archive);
     setUpRelay(archive); // At once: on a refresh in place, the field must not blink out.
     previousUrls.forEach(url => URL.revokeObjectURL(url));
@@ -3148,7 +3247,15 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       },
       refresh: () => void renderList()
     })).catch(error => { status.textContent = "Propositions impossibles : " + (error instanceof Error ? error.message : String(error)); }));
-    actions.replaceChildren(propose, resume, move, exporter);
+    const analystButton = document.createElement("button");
+    analystButton.type = "button";
+    analystButton.className = "reader-analyst-open";
+    analystButton.textContent = "✧ Analyste";
+    analystButton.title = "Discuter de cette conversation avec une IA, dans un fil séparé. Rien ne part sans « Envoyer ».";
+    analystButton.hidden = !withAnalyst;
+    analystButton.addEventListener("click", () => askAnalyst());
+    actions.replaceChildren(analystButton, propose, resume, move, exporter);
+    if (analyst && withAnalyst) askAnalyst();
     allArchives = await listArchives();
     tagEditor(byId("reader-tags"), archive);
   } catch (error) {
@@ -3171,6 +3278,7 @@ async function resumeElsewhere(key: string, folder: string | undefined): Promise
 }
 
 function closeReader(): void {
+  closeReaderAnalyst();
   endBrins();
   byId("reader-folder").hidden = true;
   byId("reader-tags").replaceChildren();

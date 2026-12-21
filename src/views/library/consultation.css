@@ -1,0 +1,40 @@
+.comparison {
+  background: var(--bg);
+  color: var(--text);
+}
+.comparison :is(button, select, textarea) {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 6px 10px;
+  max-width: 100%;
+}
+.comparison button:hover { background: var(--hover); }
+.comparison button[type=submit] { background: var(--accent-solid); color: white; }
+.comparison button:disabled { opacity: .55; cursor: default; }
+.comparison textarea { width: 100%; margin: 8px 0; resize: none; }
+.comparison small { color: var(--text-muted); }
+.comparison a, .comparison strong { color: var(--accent); }
+.compare-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.compare-bar > :is(select, small, strong) { margin-right: auto; }
+.compare-bar select { max-width: min(45vw, 480px); }
+.compare-history { overflow: auto; border-block: 1px solid var(--border); padding: 16px 0; overflow-wrap: anywhere; }
+.compare-history > p { background: var(--selected); padding: 12px 18px; border-radius: 16px 16px 2px 16px; width: fit-content; max-width: 85%; margin: 0 0 10px auto; white-space: pre-wrap; }
+.compare-grid { display: grid; }
+.compare-grid article { min-width: 0; }
+.compare-body { overflow: auto; max-height: var(--limit, 52vh); margin: 10px 0; }
+.compare-body strong { color: inherit; }
+.comparison .issue > small { color: var(--danger); }
+.comparison details { margin-top: 6px; }
+.comparison summary { cursor: pointer; color: var(--accent); width: fit-content; }
+.comparison details .compare-bar { margin-top: 6px; }
+.comparison:focus-visible { outline: none; }
+.analyst .compare-history > p { max-height: 20vh; overflow: auto; margin-top: 16px; }
+.analyst textarea { max-height: 25vh; }
+.comparison .compare-analyst { background: var(--accent-wash); color: var(--accent); }
+@media (max-width: 640px) {
+  .compare-body { max-height: var(--limit, 35vh); }
+  .comparison { font-size: 13px; }
+}

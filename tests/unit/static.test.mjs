@@ -42,9 +42,19 @@ test("zip exporter is implemented without remote runtime dependency", () => {
   assert.match(zip, /crc32/);
 });
 
-test("exported pages carry the same theme tokens as the extension's pages", () => {
+test("exported pages carry the same theme tokens as the extension's pages", async () => {
   const block = text => text.slice(text.indexOf(":root, :host {"), text.indexOf("}", text.indexOf(":root, :host {")) + 1);
   const shared = block(readFileSync("src/shared/tokens.css", "utf8"));
   assert.ok(shared.includes("--accent:"), "tokens found");
-  assert.equal(block(readFileSync("src/views/export/reader.css", "utf8")), shared);
+  const { build } = await import("vite");
+  const result = await build({
+    configFile: false, logLevel: "silent",
+    build: { write: false, rollupOptions: {
+      input: "src/views/export/reader-styles.ts", preserveEntrySignatures: "strict", output: { format: "es" }
+    } }
+  });
+  const code = result.output.find(entry => entry.type === "chunk").code;
+  const { readerStyles } = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
+  assert.equal(block(readerStyles).replaceAll("\r\n", "\n"), shared.replaceAll("\r\n", "\n"));
+  assert.equal(readerStyles.split("--accent:").length, 2, "one theme definition");
 });

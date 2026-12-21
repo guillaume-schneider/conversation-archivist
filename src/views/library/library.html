@@ -19,6 +19,7 @@
 
     <main id="list-view">
       <div class="toolbar">
+        <button id="consultations" type="button" title="Comparer les réponses de plusieurs IA dans un seul fil">+ Nouvelle consultation</button>
         <button id="new-conversation" type="button" title="Pose une première question à ChatGPT, Claude ou Gemini, dans une fenêtre en arrière-plan, et l’archive au fil de l’échange">+ Nouvelle conversation</button>
         <button id="check-all" type="button" title="Ouvre chaque conversation dans une fenêtre à part et compte les messages pas encore archivés, sans rien enregistrer">Vérifier les nouveaux messages</button>
         <button id="refresh-behind" type="button" hidden>Mettre à jour celles qui ont du nouveau</button>
@@ -95,16 +96,24 @@
       </div>
       <p id="settings-status" role="status"></p>
 
+      <section class="settings-group" aria-labelledby="settings-consultations-title">
+        <h3 id="settings-consultations-title" class="settings-group-title">Consultations</h3>
+        <label><input type="checkbox" id="consultation-analyst-enabled"> Afficher l’analyste dans les consultations</label>
+        <p>Vous choisissez les passages et le destinataire avant chaque envoi. Masquer l’analyste conserve ses échanges.</p>
+        <label><input type="checkbox" id="analyst-in-backups"> Inclure l’Analyste dans les sauvegardes et synchronisations</label>
+        <p>Décochée, la copie de vos archives ne garde que les conversations et les réponses des sites : ni les dialogues avec l’Analyste, ni ses conversations, ni les décisions. Elles restent dans ce navigateur. Les autres navigateurs gardent les leurs, sans recevoir celles d’ici. Une copie dans un dossier retire celles qui y étaient déjà.</p>
+      </section>
+
       <section class="settings-group" aria-labelledby="settings-list-title">
         <h3 id="settings-list-title" class="settings-group-title">Liste des conversations</h3>
         <div class="settings-card list-prefs">
           <p class="settings-hint list-prefs-intro">Ce que montre chaque conversation de la liste, et dans quel ordre. Gardé pour ce navigateur.</p>
           <div id="list-shown" class="list-shown" role="group" aria-label="Informations affichées"></div>
           <div class="list-choices">
-            <label>Boutons d’action
             <label>Trier par
               <select id="list-sort"></select>
             </label>
+            <label>Boutons d’action
               <select id="list-actions">
                 <option value="always">Toujours visibles</option>
                 <option value="hover">Au survol seulement</option>
@@ -257,6 +266,7 @@
         <span class="reader-actions"></span>
       </nav>
       <div id="reader-content"></div>
+      <aside id="reader-analyst" class="comparison compare-drawer reader-analyst" hidden></aside>
       <form id="relay" class="collapsed" hidden>
         <button id="relay-open" type="button" aria-expanded="false" aria-controls="relay-text"><span class="relay-open-label"></span></button>
         <div class="relay-box">

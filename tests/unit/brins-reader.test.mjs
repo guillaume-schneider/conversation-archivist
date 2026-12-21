@@ -208,7 +208,7 @@ test("each message offers « Retenir », which says how or keeps it whole, and a
   const root = host.shadowRoot;
   const article = root.getElementById("a1");
   assert.equal(root.querySelectorAll('article .bf-message-tools button[aria-label^="Retenir"]').length, 2);
-  assert.deepEqual(Array.from(article.querySelectorAll(".bf-message-tools button"), button => button.getAttribute("aria-label")), ["Copier la réponse", "Copier en Markdown", "Retenir (la sélection, ou le message entier)"]);
+  assert.deepEqual(Array.from(article.querySelectorAll(".bf-message-tools button"), button => button.getAttribute("aria-label")), ["Copier la réponse", "Copier en Markdown", "Retenir (la sélection, ou le message entier)", "Demander à l’Analyste (la sélection, ou le message entier)"]);
   const hint = root.querySelector(".brin-hint");
   assert.ok(hint, "the hint, before the first message");
   assert.equal(hint.nextElementSibling, root.querySelector("article"));
@@ -281,4 +281,48 @@ test("« Retenir » of a paragraph's tools keeps the whole paragraph", async t =
   const [brin] = (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key })).archive.brins;
   assert.equal(brin.quote.exact, "L’offre gratuite limite à 100 Go par mois.");
   assert.equal(brin.markdown, "L’offre gratuite limite à **100 Go** par mois.");
+});
+
+test("the Analyste opens beside the conversation, takes a passage, and can be switched off from there", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  const key = "claude:analyse";
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf(key), dropped: [] });
+  page.history.replaceState(null, "", "?key=" + encodeURIComponent(key));
+  start();
+  const host = doc.getElementById("reader-content");
+  await until(() => host.shadowRoot?.querySelector('#a1 .bf-message-tools button[aria-label^="Demander"]'), "✧ under each message");
+  await until(() => doc.querySelector(".reader-analyst-open:not([hidden])"), "« ✧ Analyste » in the reader's bar");
+  const open = doc.querySelector(".reader-analyst-open");
+  const panel = doc.getElementById("reader-analyst");
+  assert.equal(panel.hidden, true, "nothing opens by itself");
+  open.focus();
+  open.click();
+  await until(() => !panel.hidden, "panel open");
+  assert.ok(doc.body.classList.contains("analyst-open"));
+  assert.equal(panel.getAttribute("aria-label"), "Analyste de la conversation");
+  assert.equal(panel.querySelector(".analysis-preview h3").textContent, "Hébergement");
+  assert.equal(panel.querySelector("textarea").value, "", "no draft sent or written for the person");
+  await until(() => panel.querySelector(".analyst-intro"), "said once what it does");
+  // The whole conversation, only when asked for.
+  const context = panel.querySelector(".analyst-tools select");
+  context.value = "conversation";
+  context.onchange();
+  assert.match(panel.querySelector("textarea").value, /100 Go/);
+  // ✧ under a message, panel open: its text joins the draft.
+  host.shadowRoot.querySelector('#a1 .bf-message-tools button[aria-label^="Demander"]').click();
+  assert.match(panel.querySelector("textarea").value, /Réponse\nL’offre gratuite/);
+  panel.querySelector(".analyst-intro button").click();
+  assert.equal(panel.querySelector(".analyst-intro"), null);
+  panel.querySelector("[data-dismiss]").click();
+  await until(() => panel.hidden, "closed");
+  assert.equal(doc.body.classList.contains("analyst-open"), false);
+  assert.equal(doc.activeElement, open, "focus back where it was");
+  // Opened again: no introduction; « Désactiver l’Analyste » takes it out of the reader.
+  open.click();
+  await until(() => !panel.hidden, "open again");
+  assert.equal(panel.querySelector(".analyst-intro"), null);
+  panel.querySelector(".analyst-off").click();
+  await until(() => panel.hidden && doc.querySelector(".reader-analyst-open")?.hidden, "switched off");
+  await until(() => host.shadowRoot?.querySelector("#a1 .bf-message-tools"), "reader shown again");
+  assert.equal(host.shadowRoot.querySelector('#a1 .bf-message-tools button[aria-label^="Demander"]'), null);
 });

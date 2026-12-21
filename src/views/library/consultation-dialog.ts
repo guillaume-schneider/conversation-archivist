@@ -1,0 +1,471 @@
+import { startComparisonBrins, endBrins } from "./brin-reader";
+import components from "../export/components.css?raw";
+import "../export/reader-messages.css";
+import "./live-motion.css";
+import { mountQuestion, streamAnswer } from "./consultation-stream";
+import "./consultation.css";
+import "./consultation-layout.css";
+import { action, comparison, iconButton, progressFor, summary } from "./consultation-reader";
+import { composition } from "./consultation-composition";
+import { answerActions } from "./consultation-brins";
+import { discuss } from "./consultation-analyst";
+import { modelPicker } from "./consultation-models";
+import { readerSummary, widthPicker } from "../export/reader-controls";
+import "./reply-box.css";
+import "../export/reader-controls.css";
+import "./consultation-reply.css";
+import { ConsultationRun, forget, hasAnalyst, withoutAnalyst, listConsultations, previous, save, sites,
+  type Answer, type Consultation, type Turn } from "./consultations";
+import { newConversationUrls, type RelayProgress } from "./relay";
+
+const phases = { opening: "Connexion…", sending: "Envoi…", waiting: "En attente…", writing: "Rédaction…", saving: "Archivage…" };
+const states = { saved: "Archivée", unsaved: "Archive non mise à jour", pending: "Suivi interrompu", failed: "Échec", stopped: "Suivi arrêté" };
+
+export async function openConsultations(initialId = "", selectedRow?: (id: string) => void, signal?: AbortSignal,
+  analystEnabled = false, exportZip?: (row: Consultation, button: HTMLButtonElement) => Promise<void>) {
+  await navigator.locks.request("brinfolio:consultations", { ifAvailable: true }, async lock => {
+    if (!lock) throw new Error("Une consultation est déjà ouverte dans un autre onglet.");
+    let rows = await listConsultations();
+    if (signal?.aborted) return;
+    if (initialId && !rows.some(item => item.id === initialId)) throw new Error("Cette consultation n’est plus disponible dans ce navigateur.");
+    const dialog = document.createElement("section");
+    dialog.id = "consultation-view";
+    dialog.className = "comparison consultation";
+    dialog.setAttribute("aria-label", "Comparer les IA");
+    dialog.innerHTML = `
+      <nav class="reader-bar compare-top">
+        <button type="button" data-close>← Toutes les archives</button>
+        <button data-summary aria-label="Afficher le sommaire">☰ Sommaire</button>
+        <select aria-label="Consultation"></select>
+        <span class="reader-actions">
+          <button data-brins>Brins</button>
+          <button data-export-zip>Exporter ZIP</button>
+          <label class="export-analyst" title="Cochez pour joindre les dialogues avec l’Analyste et les décisions"><input type="checkbox" data-export-analyst> avec l’Analyste</label>
+          <button data-adviser>✧ Analyste</button>
+          <button data-compose>Composer</button>
+          <button type="button" data-delete title="Dissocier les fils">Dissocier</button>
+          ${widthPicker(["Compacte", "Confort", "Pleine largeur"])}
+        </span>
+      </nav>
+      <div class="compare-workspace">
+      ${readerSummary}
+      <div class="compare-thread">
+      <div class="compare-history"></div>
+      <button data-reply hidden aria-expanded="false" aria-controls="compare-question">Répondre</button>
+      <form class="compare-compose">
+        <div class="compare-setup" hidden>
+          <div class="setup-heading"><b>IA à consulter</b><span aria-live="polite"></span></div>
+          <label for="compare-question">Question commune</label>
+        </div>
+        <div class="relay-box">
+          <textarea id="compare-question" required rows="2" aria-label="Question" placeholder="Poser une nouvelle question…"></textarea>
+          <div class="relay-tools">
+            <span class="setup-shortcut" hidden>Ctrl + Entrée pour envoyer</span>
+            <div class="compare-recipients" role="group" aria-label="Destinataires et modèles"></div>
+            <button type="submit">Envoyer</button>
+          </div>
+        </div>
+        <div class="relay-foot">
+          <small role="status"></small>
+          <button type="button" data-insert>Insérer un brin</button>
+          <button type="button" data-reduce>Réduire</button>
+          <button type="button" data-stop hidden>Arrêter le suivi</button>
+        </div>
+      </form></div>
+      <div class="compare-drawer" hidden></div></div>`;
+    const picker = dialog.querySelector("select")!;
+    const history = dialog.querySelector<HTMLElement>(".compare-history")!;
+    const form = dialog.querySelector("form")!;
+    const input = dialog.querySelector("textarea")!;
+    const note = dialog.querySelector("small")!;
+    const submit = dialog.querySelector<HTMLButtonElement>("[type=submit]")!;
+    const stop = dialog.querySelector<HTMLButtonElement>("[data-stop]")!;
+    const remove = dialog.querySelector<HTMLButtonElement>("[data-delete]")!;
+    const rename = action("", () => {}, "rename");
+    iconButton(rename, "M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16zM14 6l4 4", "Renommer la consultation");
+    const close = dialog.querySelector<HTMLButtonElement>("[data-close]")!;
+    const kit = document.createElement("style");
+    kit.textContent = "@scope (.consultation, .compare-focus) {" + components + "}";
+    dialog.append(kit);
+    dialog.querySelector("aside")!.classList.add("compare-summary");
+    const outline = summary(dialog, history);
+    outline.bindWidths("wide", "comparison-width");
+    const drawer = dialog.querySelector<HTMLElement>(".compare-drawer")!;
+    const adviser = dialog.querySelector<HTMLButtonElement>("[data-adviser]")!;
+    const compose = dialog.querySelector<HTMLButtonElement>("[data-compose]")!;
+    const brins = dialog.querySelector<HTMLButtonElement>("[data-brins]")!;
+    const reply = dialog.querySelector<HTMLButtonElement>("[data-reply]")!;
+    iconButton(reply, "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z", "Répondre", true);
+    const reduce = form.querySelector<HTMLButtonElement>("[data-reduce]")!;
+    const collapse = (hidden: boolean) => {
+      reply.setAttribute("aria-expanded", String(!hidden));
+      form.hidden = hidden;
+      reply.hidden = !hidden;
+      if (hidden) models.dismiss();
+    };
+    reply.onclick = () => { collapse(false); input.focus(); };
+    reduce.onclick = () => collapse(true);
+    const measures = new WeakMap<Element, () => void>();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(changes => {
+      for (const change of changes) measures.get(change.target)?.();
+    }) : undefined;
+    let loading = false;
+    let row: Consultation;
+    const models = modelPicker(form, () => row, update);
+    const { choices } = models;
+    const recipients = form.querySelector<HTMLElement>(".compare-recipients")!;
+    const allSites = recipients.querySelector<HTMLButtonElement>(".all-sites")!;
+    const setup = form.querySelector<HTMLElement>(".compare-setup")!;
+    const shortcut = form.querySelector<HTMLElement>(".setup-shortcut")!;
+    if (/Mac/.test(navigator.platform)) shortcut.textContent = "⌘ + Entrée pour envoyer";
+    let run: ConsultationRun | undefined;
+    let analysing = false;
+    let activeAnalysis: Promise<void> | undefined;
+    let activeSend: Promise<void> | undefined;
+    const panel = composition(drawer, () => row, brins, text => {
+      collapse(false);
+      input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
+      update();
+      input.focus();
+    });
+    compose.onclick = () => panel.show(true);
+    const insert = form.querySelector<HTMLButtonElement>("[data-insert]")!;
+    insert.onclick = brins.onclick = () => panel.show(false);
+    const download = dialog.querySelector<HTMLButtonElement>("[data-export-zip]")!;
+    const withAnalyst = dialog.querySelector<HTMLInputElement>("[data-export-analyst]")!;
+    const analystChoice = withAnalyst.closest("label")!;
+    if (!exportZip) { download.remove(); analystChoice.remove(); }
+    download.onclick = async () => {
+      download.disabled = true;
+      try { await exportZip?.(structuredClone(withAnalyst.checked ? row : withoutAnalyst(row)), download); }
+      catch (error) { alert(String(error)); }
+      finally { update(); }
+    };
+    if (!analystEnabled) adviser.remove();
+    adviser.onclick = () => {
+      const current = outline.current() ?? row.turns.at(-1);
+      if (current) viewsAnalyst.get(current)?.click();
+    };
+    const viewsAnalyst = new Map<Turn, HTMLButtonElement>();
+    const warn = (event: BeforeUnloadEvent) => {
+      if (run) event.preventDefault();
+    };
+    const selected = () => choices.filter(c => c.box.checked).map(c => c.site);
+    function updateSend() {
+      submit.disabled = !!run || loading || analysing || models.pending ||
+        selected().length < (row.turns.length ? 1 : 2) || !input.value.trim();
+    }
+
+    function update() {
+      const targets = selected();
+      const enough = targets.length >= (row.turns.length ? 1 : 2);
+      const busy = !!run || loading || analysing;
+      download.disabled = busy || !row.turns.length;
+      analystChoice.hidden = !hasAnalyst(row);
+      withAnalyst.disabled = busy;
+      adviser.disabled = busy || !row.turns.length;
+      compose.disabled = brins.disabled = analysing || !row.turns.length;
+      reduce.hidden = !row.turns.length || busy;
+      updateSend();
+      setup.querySelector("span")!.textContent = targets.length + " sur " + choices.length + " sélectionnées";
+      submit.textContent = row.turns.length ? "Envoyer (" + targets.length + ")" :
+        enough ? "Consulter " + targets.length + " IA" : "Lancer la consultation";
+      input.disabled = picker.disabled = close.disabled = busy;
+      remove.hidden = rename.hidden = !row.turns.length;
+      remove.disabled = rename.disabled = busy;
+      for (const button of history.querySelectorAll<HTMLButtonElement>(".compare-target, .compare-analyst, .compare-ask")) button.disabled = busy;
+      stop.hidden = !run;
+      models.update(busy);
+      insert.hidden = !row.turns.length;
+      insert.disabled = busy;
+      const newSites = targets.filter(site => !previous(row, site)?.source).map(site => sites[site]);
+      note.textContent = run ? "Gardez cet onglet ouvert." : models.pending ? "Lecture des modèles en cours…" :
+        !enough ? (row.turns.length ? "Choisissez un destinataire." : "Choisissez au moins deux sites.") :
+        !row.turns.length ? "Seuls les sites sélectionnés recevront votre question." :
+        newSites.length ? "Nouveau fil pour " + newSites.join(", ") :
+        targets.length === 1 ? "Répondre uniquement à " + sites[targets[0]!] :
+        "Chaque site conserve son propre historique.";
+    }
+
+    const views = new Map<Answer, (step?: RelayProgress) => void>();
+    let number = 0;
+    function heading() {
+      const fresh = !row.turns.length;
+      dialog.classList.toggle("new-consultation", fresh);
+      setup.hidden = shortcut.hidden = !fresh;
+      if (fresh) {
+        setup.querySelector(".setup-heading")!.append(allSites);
+        allSites.textContent = "Tout sélectionner";
+        setup.querySelector(":scope > label")!.before(recipients);
+      } else {
+        allSites.textContent = "Tous";
+        recipients.append(allSites);
+        submit.before(recipients);
+      }
+      input.placeholder = fresh ? "Posez une question et ajoutez le contexte utile à toutes les IA…" : "Poser une nouvelle question…";
+      let head = history.querySelector<HTMLElement>(".compare-heading");
+      if (!head) {
+        head = document.createElement("div");
+        head.className = "compare-heading";
+        head.innerHTML = `<div class="compare-bar"><b>Consultation</b><span></span>
+          </div><h1></h1>`;
+        history.prepend(head);
+      }
+      const answers = row.turns.flatMap(t => t.answers);
+      const count = (n: number, label: string) => n + " " + label + (n > 1 ? "s" : "");
+      const firstDate = row.turns[0]?.createdAt;
+      head.querySelector("span")!.textContent = row.turns.length ? [
+        ...(firstDate ? [new Date(firstDate).toLocaleDateString("fr-FR", { dateStyle: "long" })] : []),
+        count(new Set(answers.map(a => a.site)).size, "site"), count(row.turns.length, "question"), count(answers.length, "réponse")
+      ].join("   ·   ") : "ChatGPT   ·   Claude   ·   Gemini";
+      head.querySelector("h1")!.textContent = row.title || row.turns[0]?.question.slice(0, 110) || "Comparer les réponses des IA";
+      document.title = head.querySelector("h1")!.textContent + " · Brinfolio";
+      head.querySelector("h1")!.append(rename);
+    }
+    function appendTurn(turn: Turn) {
+      const question = document.createElement("div");
+      question.className = "compare-question";
+      question.innerHTML = "<b>Vous</b><span></span><section></section>";
+      question.querySelector("span")!.textContent = "№ " + (++number) + "   ·   " +
+        (turn.answers.length === 1 ? sites[turn.answers[0]!.site] + " uniquement" : turn.answers.length + " sites");
+      mountQuestion(question, turn.question);
+      const grid = document.createElement("div");
+      grid.className = "compare-grid";
+      const size = document.createElement("select");
+      size.setAttribute("aria-label", "Hauteur des réponses");
+      for (const [label, value] of [["Auto", "52vh"], ["Compacte", "25vh"], ["Grande", "70vh"], ["Intégrale", "none"]] as const)
+        size.add(new Option(label, value));
+      size.onchange = () => grid.style.setProperty("--limit", size.value);
+      const tools = document.createElement("div");
+      tools.className = "compare-bar compare-tools";
+      const analyst = document.createElement("button");
+      analyst.className = "compare-analyst";
+      analyst.disabled = !!run;
+      const refreshLabel = () => { analyst.textContent = turn.analysis?.length ? "Discuter du bilan" : "✧ Analyste"; };
+      refreshLabel();
+      viewsAnalyst.set(turn, analyst);
+      analyst.onclick = () => openAnalyst();
+      async function openAnalyst(passage?: string) {
+        if (!analystEnabled || analysing || run || loading) return;
+        analysing = true;
+        panel.hide();
+        update();
+        try {
+          activeAnalysis = discuss(row, turn, drawer, passage, panel.text(), signal, () => {
+            analystEnabled = false;
+            adviser.remove();
+            for (const button of dialog.querySelectorAll(".compare-analyst, .compare-ask")) button.remove();
+          });
+          await activeAnalysis;
+        } finally { activeAnalysis = undefined; analysing = false; refreshLabel(); panel.reload(); update(); }
+      }
+      const count = document.createElement("b");
+      count.textContent = turn.answers.length === 1 ? "Aparté" : turn.answers.length + " réponses";
+      const height = document.createElement("label");
+      height.append("Hauteur ", size);
+      tools.append(count, height);
+      if (analystEnabled) tools.append(analyst);
+      history.append(question, tools, grid);
+      let reveal: (index: number) => void;
+      for (const [index, answer] of turn.answers.entries()) {
+        const card = document.createElement("article");
+        card.innerHTML = `<div class="compare-bar"><strong></strong><button>Épingler</button></div>
+          <small role="status"></small><section><div class="compare-body" tabindex="0"></div></section>
+          <a target="_blank" rel="noopener" hidden>Ouvrir le fil</a>`;
+        const status = card.querySelector("small")!;
+        const body = card.querySelector<HTMLElement>(".compare-body")!;
+        body.setAttribute("aria-label", "Réponse de " + sites[answer.site]);
+        const error = action(sites[answer.site] + " · à vérifier", () => {
+          reveal(index);
+          target.focus();
+        }, "compare-error");
+        tools.append(error);
+        const measure = progressFor(body, sites[answer.site]);
+        measures.set(body, measure);
+        observer?.observe(body);
+        const link = card.querySelector("a")!;
+        const target = document.createElement("button");
+        target.className = "compare-target";
+        target.type = "button";
+        target.disabled = !!run;
+        target.onclick = () => {
+          const retry = answer.state !== "saved";
+          if (retry && input.value.trim() && input.value !== turn.question && !confirm("Remplacer le brouillon par la question précédente ?")) return;
+          for (const { site, box } of choices) box.checked = site === answer.site;
+          if (retry) input.value = turn.question;
+          update();
+          if (retry) note.textContent = "Vérifiez sur " + sites[answer.site] + " si la question est déjà partie avant de renvoyer.";
+          collapse(false);
+          input.focus();
+        };
+        const footer = document.createElement("div");
+        footer.className = "compare-bar compare-actions";
+        const ask = action("✧", () => {
+          const selection = window.getSelection();
+          const excerpt = selection && body.contains(selection.anchorNode) && body.contains(selection.focusNode)
+            ? selection.toString().trim() : "";
+          void openAnalyst(sites[answer.site] + "\n" + (excerpt || answer.markdown));
+        }, "compare-ask");
+        ask.title = "Interroger l’analyste sur la sélection ou la réponse";
+        ask.setAttribute("aria-label", ask.title);
+        ask.onmousedown = event => event.preventDefault();
+        footer.append(link, ask, target);
+        if (!analystEnabled) ask.remove();
+        card.append(footer);
+        const render = streamAnswer(body, answer, measure);
+        const draw = (step?: RelayProgress) => {
+          status.textContent = step ? phases[step.phase] : answer.state === "saved" ? "" :
+            [states[answer.state], answer.reason].filter(Boolean).join(" · ");
+          error.hidden = !!step || answer.state === "saved" || turn.answers.length < 3;
+          ask.hidden = !answer.markdown;
+          ask.disabled = !!run;
+          render(step);
+          target.hidden = !!step;
+          if (!step && answer.state === "saved") footer.insertBefore(answerActions(answer, body), analystEnabled ? ask : target);
+          target.textContent = answer.state === "saved" ? "Répondre à " + sites[answer.site] : "Préparer une relance";
+          card.classList.toggle("issue", !step && answer.state !== "saved");
+          if (answer.source) {
+            link.href = "?key=" + encodeURIComponent(answer.source.key);
+            link.hidden = false;
+          } else if (!step) {
+            const home = newConversationUrls[answer.site]!;
+            const url = URL.parse(answer.siteUrl ?? "");
+            link.href = url?.origin === new URL(home).origin ? url.href : home;
+            link.textContent = "Vérifier sur " + sites[answer.site];
+            link.hidden = false;
+          }
+        };
+        views.set(answer, draw);
+        draw(run ? { phase: "opening" } : undefined);
+        grid.append(card);
+      }
+      reveal = comparison(turn, grid, tools, number);
+      outline.add(turn, question, reveal);
+      number += turn.answers.length;
+      return question;
+    }
+
+    function options() {
+      picker.replaceChildren(new Option("+ Nouvelle consultation", ""));
+      for (const item of rows) picker.add(new Option((item.title || item.turns[0]!.question).slice(0, 65), item.id));
+      picker.value = row.turns.length ? row.id : "";
+      if (!signal?.aborted) selectedRow?.(picker.value);
+    }
+    function select(id: string) {
+      startComparisonBrins(dialog);
+      row = rows.find(item => item.id === id) ?? { id: crypto.randomUUID(), turns: [] };
+      views.clear();
+      viewsAnalyst.clear();
+      observer?.disconnect();
+      outline.clear();
+      panel.reset();
+      number = 0;
+      history.replaceChildren();
+      heading();
+      if (!row.turns.length) history.insertAdjacentHTML("beforeend", '<div class="compare-start">Choisissez au moins deux IA. Leurs réponses apparaîtront côte à côte dans une seule archive.</div>');
+      collapse(!!row.turns.length);
+      row.turns.forEach(appendTurn);
+      outline.filter();
+      models.reset();
+      input.value = "";
+      options();
+      update();
+      history.scrollTop = 0;
+    }
+    picker.onchange = () => select(picker.value);
+    input.oninput = updateSend;
+    input.onkeydown = event => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !event.isComposing && !submit.disabled) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    };
+    rename.onclick = async () => {
+      const title = prompt("Titre de la consultation", row.title || row.turns[0]?.question.slice(0, 110))?.trim();
+      if (!title) return;
+      loading = true;
+      update();
+      try {
+        const next = { ...row, title };
+        await save(next);
+        rows = rows.map(item => item.id === next.id ? next : item);
+        row = next;
+        heading();
+        options();
+      } catch (error) { alert(String(error)); }
+      finally { loading = false; update(); }
+    };
+    remove.onclick = async () => {
+      if (!confirm("Dissocier les fils et supprimer la consultation, ses décisions et son brouillon, y compris sur les appareils synchronisés ? Les archives sources réapparaîtront séparément. Les conversations sur les sites seront conservées.")) return;
+      loading = true;
+      update();
+      try {
+        await forget(row.id);
+        finish();
+      } catch (error) { note.textContent = String(error); }
+      finally { loading = false; update(); }
+    };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (run || submit.disabled) return;
+      models.dismiss();
+      run = new ConsultationRun();
+      update();
+      try {
+        activeSend = run.send(row, input.value, selected(), turn => {
+          if (row.turns.length === 1) history.replaceChildren();
+          heading();
+          const question = appendTurn(turn);
+          outline.filter();
+          input.value = "";
+          rows = [row, ...rows.filter(item => item.id !== row.id)];
+          options();
+          if (row.turns.length > 1) history.scrollTop += question.getBoundingClientRect().top - history.getBoundingClientRect().top;
+        }, (answer, step) => views.get(answer)?.(step),
+        Object.fromEntries(choices.map(c => [c.site, c.value])));
+        await activeSend;
+      } catch (error) {
+        alert("Consultation incomplète. Vérifiez les sites avant de renvoyer. " + String(error));
+      } finally {
+        run = undefined;
+        activeSend = undefined;
+        outline.filter();
+        panel.reload();
+        update();
+      }
+    };
+    stop.onclick = () => run?.stop();
+    let finish!: () => void;
+    const closed = new Promise<void>(resolve => { finish = resolve; });
+    close.onclick = finish;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector("dialog[open], .brin-panel")) return;
+      if (models.open) { models.dismiss(true); return; }
+      if (drawer.hidden && !form.hidden) {
+        if (row.turns.length && !run && !input.value.trim()) collapse(true);
+        if (row.turns.length || input.value.trim()) return;
+      }
+      if (!drawer.hidden) drawer.querySelector<HTMLButtonElement>("[data-dismiss]")?.click();
+      else if (!close.disabled) finish();
+    };
+    select(initialId);
+    document.body.append(dialog);
+    try {
+      signal?.addEventListener("abort", finish, { once: true });
+      window.addEventListener("keydown", escape);
+      window.addEventListener("beforeunload", warn);
+      if (!initialId) input.focus();
+      await closed;
+    } finally {
+      signal?.removeEventListener("abort", finish);
+      window.removeEventListener("keydown", escape);
+      observer?.disconnect();
+      models.destroy();
+      endBrins(dialog);
+      dialog.remove();
+      // Leaving via browser history must not release the write lock halfway through a turn.
+      if (activeSend || activeAnalysis) await Promise.allSettled([activeSend, activeAnalysis]);
+      window.removeEventListener("beforeunload", warn);
+    }
+  });
+}

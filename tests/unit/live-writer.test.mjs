@@ -80,3 +80,26 @@ test("the page follows the end being written, until the person scrolls up, and a
   assert.ok(scrolled.length > 0, "back at the end: followed again");
   writer.stop();
 });
+
+test("comparison follows only the current answer and preserves a reader's scroll position", () => {
+  const { section, frames, run, scrolled, setEnd } = setUp();
+  setEnd(2000);
+  Object.defineProperties(section, {
+    clientHeight: { value: 100 },
+    scrollHeight: { get: () => 100 + section.textContent.length }
+  });
+  const writer = liveWriter(section, { scrollInside: true, instant: true, frame: cb => frames.push(cb) });
+  writer.write("a".repeat(80));
+  run(1);
+  assert.equal(section.scrollTop, 180);
+  section.scrollTop = 10;
+  writer.write("a".repeat(120));
+  run(1);
+  assert.equal(section.scrollTop, 10);
+  section.scrollTop = 120;
+  writer.write("a".repeat(160));
+  run(1);
+  assert.equal(section.scrollTop, 260);
+  assert.deepEqual(scrolled, []);
+  writer.stop();
+});

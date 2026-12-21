@@ -1,0 +1,498 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import "fake-indexeddb/auto";
+import { build } from "vite";
+import { JSDOM } from "jsdom";
+
+const bundle = await build({
+  configFile: false, logLevel: "silent",
+  build: { write: false, rollupOptions: {
+    input: "src/views/library/consultations.ts", preserveEntrySignatures: "strict",
+    output: { format: "es", inlineDynamicImports: true }
+  } }
+});
+const { ConsultationRun, listConsultations, forget } = await import(
+  "data:text/javascript;base64," + Buffer.from(bundle.output[0].code).toString("base64"));
+const noop = () => {};
+const done = site => ({
+  status: "done", markdown: site,
+  update: { status: "updated", update: { summary: { key: site, url: "https://example.org/" + site } } }
+});
+
+test("parallel send, partial failure, independent follow-up after reload", async () => {
+  const calls = [], closed = [];
+  const gate = Promise.withResolvers();
+  const open = (site, source) => ({
+    async reply(text, draw) {
+      calls.push([site, text, source?.key]);
+      draw({ phase: "writing", markdown: "draft" });
+      if (calls.length === 3) gate.resolve();
+      await gate.promise;
+      if (site === "claude") throw new Error("offline");
+      return done(site);
+    },
+    async close() { closed.push(site); }
+  });
+  const row = { id: "x", turns: [] };
+  const run = new ConsultationRun(open);
+  await assert.rejects(run.send(row, "Q", ["claude", "claude"], noop, noop));
+  await assert.rejects(run.send(row, " ", ["claude", "gemini"], noop, noop));
+  assert.equal(calls.length, 0);
+  await run.send(row, " Q ", ["gemini", "claude", "chatgpt"], noop, noop);
+  assert.equal(closed.length, 3);
+  assert.ok(calls.every(([, text]) => text === "Q"));
+  const [restored] = await listConsultations();
+  assert.deepEqual(restored.turns[0].answers.map(a => a.state), ["saved", "failed", "saved"]);
+  assert.equal(restored.turns[0].answers[1].markdown, "draft");
+  await new ConsultationRun(open).send(restored, "private", ["gemini"], noop, noop);
+  await new ConsultationRun(open).send(restored, "group", ["gemini", "chatgpt"], noop, noop);
+  assert.deepEqual(calls.slice(3), [
+    ["gemini", "private", "gemini"], ["gemini", "group", "gemini"], ["chatgpt", "group", "chatgpt"]
+  ]);
+  assert.equal((await listConsultations())[0].turns.length, 3);
+  await forget("x");
+  assert.deepEqual(await listConsultations(), []);
+});
+
+test("stop targets all sessions, save failure keeps the reply", async () => {
+  const row = { id: "y", turns: [] };
+  let stopped = 0;
+  const started = Promise.withResolvers();
+  const run = new ConsultationRun(site => {
+    const gate = Promise.withResolvers();
+    return {
+      async reply() {
+        if (site === "claude") started.resolve();
+        await gate.promise;
+        return site === "claude" ? { status: "stopped" } :
+          { status: "done", markdown: "answer", update: { status: "failed", reason: "quota" } };
+      },
+      stop() { stopped++; gate.resolve(); }, async close() {}
+    };
+  });
+  const pending = run.send(row, "Q", ["gemini", "claude"], noop, noop);
+  await started.promise;
+  assert.equal((await listConsultations())[0].turns[0].answers[0].state, "pending");
+  run.stop();
+  await pending;
+  assert.equal(stopped, 2);
+  const answers = (await listConsultations())[0].turns[0].answers;
+  assert.equal(answers[0].markdown, "answer");
+  assert.equal(answers[0].state, "unsaved");
+  assert.equal(answers[1].state, "stopped");
+});
+
+test("the analyst keeps a separate conversation even when using a participant's site", async () => {
+  const row = { id: "discussion", turns: [] };
+  const calls = [];
+  const send = (question, targets, turn) => new ConsultationRun((site, source) => ({
+    async reply(text) {
+      calls.push([site, source?.key, text]);
+      return done(turn ? "analyst" : site);
+    },
+    async close() {}
+  })).send(row, question, targets, noop, noop, {}, turn);
+  await send("Q", ["gemini", "claude"]);
+  const turn = row.turns[0];
+  await send("selected passages", ["claude"], turn);
+  await send("explain", ["claude"], turn);
+  await assert.rejects(send("private", ["gemini"], turn), /autre site/);
+  await send("follow up", ["claude"]);
+  assert.deepEqual(calls.slice(2), [
+    ["claude", undefined, "selected passages"], ["claude", "analyst", "explain"], ["claude", "claude", "follow up"]
+  ]);
+  const restored = (await listConsultations()).find(item => item.id === row.id);
+  assert.equal(restored.turns.length, 2);
+  assert.equal(restored.turns[0].analysis.length, 2);
+});
+
+test("a conversation's dialogue with the Analyste: one site, one thread, kept wherever its owner keeps it", async () => {
+  const turns = [];
+  const saved = [];
+  const calls = [];
+  const ask = (question, site) => new ConsultationRun((to, source) => ({
+    async reply(text) {
+      calls.push([to, source?.key, text]);
+      return done("bilan");
+    },
+    async close() {}
+  })).discuss(turns, async () => saved.push(structuredClone(turns)), question, [site], noop, noop);
+  await ask("Quelle hypothèse ?", "claude");
+  await ask("Et les limites ?", "claude");
+  await assert.rejects(ask("Ailleurs", "gemini"), /autre site/);
+  await assert.rejects(new ConsultationRun().discuss(turns, async () => {}, "Deux", ["claude", "gemini"], noop, noop), /analyste/);
+  assert.deepEqual(calls, [["claude", undefined, "Quelle hypothèse ?"], ["claude", "bilan", "Et les limites ?"]]);
+  assert.equal(turns.length, 2);
+  assert.equal(saved.at(-1).length, 2, "each question and its answer saved by the owner");
+});
+
+test("only sends after the site confirms the requested model", async () => {
+  const sent = [];
+  const row = { id: "models", turns: [] };
+  const run = new ConsultationRun(site => ({
+    async chooseModel(label) { assert.equal(label, "Pro"); },
+    async models() { return { models: [], current: site === "gemini" ? "Fast" : "Pro" }; },
+    async reply() { sent.push(site); return done(site); },
+    async close() {}
+  }));
+  await run.send(row, "Q", ["gemini", "chatgpt"], noop, noop, { gemini: "Pro", chatgpt: "Pro" });
+  assert.deepEqual(sent, ["chatgpt"]);
+  assert.match(row.turns[0].answers[0].reason, /non confirmé/);
+  assert.equal(row.turns[0].answers[1].requestedModel, "Pro");
+});
+
+test("keeps a unique passage with its source and adds it to a folio only once", async () => {
+  const built = await build({
+    configFile: false, logLevel: "silent",
+    plugins: [{
+      name: "test-consultation-sources",
+      resolveId(id) { if (id === "sources") return id; },
+      load(id) {
+        if (id === "sources") return `
+          export * from "/src/views/library/consultation-brins.ts";
+          export {saveArchive, getSummary} from "/src/data/store.ts";
+          export {createFolio} from "/src/data/folios.ts";`;
+      }
+    }],
+    build: { write: false, rollupOptions: {
+      input: "sources", preserveEntrySignatures: "strict", output: { format: "es" }
+    } }
+  });
+  const api = await import("data:text/javascript;base64," + Buffer.from(built.output[0].code).toString("base64"));
+  const answer = { site:"gemini", state: "saved", source: { key: "gemini:test" }, markdown: "Un **extrait** à garder" };
+  const archive = {
+    key: answer.source.key, provider: "gemini", updatedAt: new Date().toISOString(),
+    attachments: [], conversation: {title: "Test", url: "https://gemini.google.com/app/test"},
+    messages: [{ id: "m", role: "assistant", markdown: answer.markdown, text: "Un extrait à garder" }]
+  };
+  await api.saveArchive(archive);
+  const item = await api.keepAnswer(answer, "extrait");
+  assert.equal((await api.keepAnswer(answer, "extrait")).brinId, item.brinId);
+  assert.equal((await api.getSummary(archive.key)).brinCount, 1);
+  const folio = await api.createFolio("Test", []);
+  await api.addAnswerToFolio(folio.id, item);
+  assert.deepEqual((await api.addAnswerToFolio(folio.id, item)).items, [item]);
+  await assert.rejects(api.keepAnswer(answer, "absent"), /introuvable/);
+  archive.messages.push({ ...archive.messages[0], id: "m2" });
+  await api.saveArchive(archive);
+  await assert.rejects(api.keepAnswer(answer), /plusieurs fois/);
+  answer.source.messageId = "m2";
+  assert.ok((await api.keepAnswer(answer)).brinId);
+  archive.messages[1].markdown = "Révision suivante";
+  await api.saveArchive(archive);
+  await assert.rejects(api.keepAnswer(answer), /changé/);
+});
+
+test("comparison dialog sends only to checked sites and restores Markdown safely", async () => {
+  const built = await build({
+    configFile: false, logLevel: "silent",
+    plugins: [{
+      name: "test-sites",
+      enforce: "pre",
+      resolveId(id) { if (id === "./relay") return "mock-relay"; },
+      load(id) {
+        if (id === "mock-relay") return `
+          export const newConversationUrls = {gemini:"https://gemini.google.com/app"};
+          export class RelaySession {
+            static fresh(provider) { return new RelaySession({provider}); }
+            constructor({provider}) { this.site = provider; }
+            async models() {
+              if (this.site === "gemini") throw new Error("Hors ligne");
+              return {models: [{label:"Pro", detail:"Plus de réflexion", selected:true}]};
+            }
+            async chooseModel(label) { return label; }
+            async reply(text, draw) {
+              draw({ phase: "writing", markdown: "Brouillon de réponse" });
+              window.tick?.();
+              const summary = {key: this.site, url: "https://example.org"};
+              if (this.site === "gemini") return {status:"failed", reason:"Timeout"};
+              return {status:"done", markdown:"<img>**" + this.site + "**", update:{status:"updated", update:{summary}}};
+            }
+            async close() {}
+          }`;
+      }
+    }],
+    build: { write: false, rollupOptions: {
+      input: "src/views/library/consultation-dialog.ts", preserveEntrySignatures: "strict",
+      output: { format: "iife", name: "api", inlineDynamicImports: true }
+    } }
+  });
+  const dom = new JSDOM("<body></body>", { runScripts: "outside-only" });
+  const w = dom.window;
+  w.indexedDB = indexedDB;
+  w.IDBKeyRange = IDBKeyRange;
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.onclose(); };
+  w.structuredClone = structuredClone;
+  w.navigator.locks = { request: (_, options, callback) => callback({}) };
+  const api = w.eval(built.output.find(item => item.type === "chunk").code + ";api");
+  const find = selector => w.document.querySelector(selector);
+  const ready = Promise.withResolvers();
+  const observer = new w.MutationObserver(() => ready.resolve());
+  observer.observe(w.document.body, { childList: true });
+  const open = api.openConsultations("", undefined, undefined, true);
+  await Promise.race([ready.promise, open]);
+  observer.disconnect();
+  const field = find("textarea");
+  field.value = "Q";
+  field.dispatchEvent(new w.Event("input"));
+  find("input[type=checkbox]").click();
+  assert.equal(find("[type=submit]").disabled, true);
+  const trigger = find('[data-site="chatgpt"] .choose-model');
+  trigger.click();
+  assert.equal(field.disabled, false);
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(find(".compare-model-menu").textContent, /Plus de réflexion/);
+  find(".model-option:last-child").click();
+  assert.equal(trigger.textContent, "Pro");
+  assert.equal(find(".compare-model-menu").hidden, true);
+  trigger.click();
+  find(".model-option").click();
+  assert.equal(trigger.textContent, "Par défaut");
+  trigger.click();
+  find(".model-option:last-child").click();
+  find('[data-site="claude"] input').click();
+  find('[data-site="gemini"] input').click();
+  find('[data-site="gemini"] .choose-model').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(find(".compare-model-menu").textContent, /Hors ligne/);
+  w.dispatchEvent(new w.KeyboardEvent("keydown", {key:"Escape"}));
+  assert.equal(find(".compare-model-menu").hidden, true);
+  assert.equal(field.value, "Q");
+  assert.equal(find("[type=submit]").disabled, false);
+  const frames = [];
+  let streamed = false;
+  w.requestAnimationFrame = callback => frames.push(callback);
+  let time = 0;
+  w.tick = () => {
+    time += 16;
+    frames.splice(0).forEach(frame => frame(time));
+    streamed ||= !!find(".live-weaving > section .live-ink");
+  };
+  await find("form").onsubmit(new w.Event("submit"));
+  assert.ok(streamed);
+  assert.ok(find(".live-weaving"), "saving lets the writer catch up");
+  for (let i = 0; frames.length && i < 100; i++) w.tick();
+  assert.equal(find(".live-weaving"), null);
+  assert.ok(find(".live-knotted > section .compare-body"));
+  const animations = [];
+  w.Element.prototype.animate = function () {
+    animations.push(this);
+    return { cancel() {} };
+  };
+  w.Element.prototype.getBoundingClientRect = () => ({width: 200, left: 0});
+  find(".toggle-summary").click();
+  await new Promise(resolve => w.setTimeout(resolve, 120));
+  assert.ok(animations.includes(find(".compare-thread")));
+  animations.length = 0;
+  w.matchMedia = () => ({matches:true});
+  assert.equal(find(".toggle-summary").getAttribute("aria-expanded"), "false");
+  find(".open-search").click();
+  assert.equal(animations.length, 0);
+  assert.equal(w.document.activeElement, find(".compare-summary input"));
+  find('.reading-width [data-width="narrow"]').click();
+  assert.equal(find(".consultation").dataset.reading, "narrow");
+  const divider = find('article[data-slot="1"] .column-handle');
+  divider.dispatchEvent(new w.KeyboardEvent("keydown", {key:"ArrowRight"}));
+  assert.equal(divider.getAttribute("aria-valuenow"), "52");
+  const grid = find(".compare-grid");
+  grid.getBoundingClientRect = () => ({left:100, width:1000});
+  divider.setPointerCapture = () => {};
+  divider.hasPointerCapture = () => true;
+  divider.onpointerdown({button:0, pointerId:1, preventDefault() {}});
+  divider.onpointermove({clientX:700, pointerId:1});
+  assert.equal(divider.getAttribute("aria-valuenow"), "60");
+  divider.onlostpointercapture();
+  assert.ok(!grid.classList.contains("resizing"));
+  divider.ondblclick();
+  assert.equal(divider.getAttribute("aria-valuenow"), "50");
+  const handle = find(".compare-summary .resize-handle");
+  handle.dispatchEvent(new w.KeyboardEvent("keydown", {key:"ArrowRight"}));
+  assert.equal(find(".consultation").style.getPropertyValue("--sidebar-width"), "22%");
+  handle.ondblclick();
+  assert.equal(handle.getAttribute("aria-valuenow"), "20");
+  assert.equal(w.document.querySelectorAll("article").length, 3);
+  assert.equal(find("article:last-child").hidden, true);
+  const original = find(".compare-body");
+  find(".compare-progress button").click();
+  assert.equal(find(".compare-focus .compare-body"), original);
+  find(".compare-focus > button").click();
+  assert.equal(find(".compare-grid .compare-body"), original);
+  find(".compare-all").click();
+  assert.equal(find("article:last-child").hidden, false);
+  find("article:last-child button[aria-pressed]").click();
+  assert.equal(find("article:last-child").dataset.slot, "0");
+  find(".compare-all").click();
+  const search = find(".compare-summary input");
+  search.value = "chatgpt";
+  search.oninput();
+  find(".compare-summary nav button").click();
+  assert.equal(find("article").hidden, false);
+  assert.equal(find("article:last-child").dataset.slot, "0");
+  find("[data-compose]").click();
+  assert.equal(find(".compare-drawer").hidden, false);
+  find("[data-dismiss]").click();
+  assert.equal(find(".compare-drawer").hidden, true);
+  assert.equal(find(".compare-body").textContent, "<img>chatgpt");
+  assert.equal(find(".compare-body strong").textContent, "chatgpt");
+  find("article:last-child .compare-target").click();
+  find(".all-sites").click();
+  assert.equal(trigger.textContent, "Pro");
+  find("article:last-child .compare-target").click();
+  assert.equal(field.value, "Q");
+  assert.equal(find("article:last-child a").href, "https://gemini.google.com/app");
+  assert.equal(find("input[type=checkbox]").checked, false);
+  assert.equal(find('[data-site="gemini"] input').checked, true);
+  assert.equal(find("img"), null);
+  find(".compare-analyst").click();
+  const analyst = find(".analyst");
+  assert.match(analyst.querySelector("textarea").value, /chatgpt/);
+  w.prompt = () => "Conserver les sources";
+  find("[data-decisions]").click();
+  find(".decision-list button").click();
+  await new Promise(resolve => {
+    const change = new w.MutationObserver(() => {
+      if (find("[data-decisions]").textContent.includes("1")) {
+        change.disconnect();
+        resolve();
+      }
+    });
+    change.observe(find("[data-decisions]"), { childList: true });
+  });
+  assert.doesNotMatch(analyst.querySelector("textarea").value, /Conserver les sources/);
+  analyst.querySelector("fieldset input").click();
+  assert.doesNotMatch(analyst.querySelector("textarea").value, /chatgpt/);
+  const context = analyst.querySelector(".analyst-tools select");
+  context.value = "decisions";
+  context.onchange();
+  assert.match(analyst.querySelector("textarea").value, /Conserver les sources/);
+  assert.equal(analyst.querySelector("[type=submit]").disabled, true);
+  const provider = analyst.querySelector('[aria-label="Site de l’analyste"]');
+  provider.value = "claude";
+  provider.onchange();
+  await analyst.querySelector("form").onsubmit(new w.Event("submit"));
+  w.tick();
+  assert.equal(analyst.querySelector(".compare-body strong").textContent, "claude");
+  assert.equal(provider.disabled, true);
+  analyst.querySelector("button").click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(find(".compare-analyst").textContent, "Discuter du bilan");
+  const picker = find("select");
+  picker.selectedIndex = 0;
+  picker.onchange();
+  picker.selectedIndex = 1;
+  picker.onchange();
+  assert.equal(find(".compare-body strong").textContent, "chatgpt");
+  assert.match(find("article:last-child small").textContent, /Timeout/);
+  find("[data-close]").click();
+  await open;
+  w.close();
+});
+
+test("comparison restores the archived components, table tools and final relay markup", async () => {
+  const built = await build({
+    configFile: false, logLevel: "silent",
+    plugins: [{
+      name: "source-message", enforce: "pre",
+      resolveId(id, importer) { if (id === "../../data/store" && importer?.endsWith("consultation-stream.ts")) return "test-store"; },
+      load(id) { if (id === "test-store") return "export async function readArchive() { return window.archive; }"; }
+    }],
+    build: {write:false, rollupOptions: {
+      input: "src/views/library/consultation-stream.ts", preserveEntrySignatures:"strict",
+      output: {format:"iife", name:"api", inlineDynamicImports:true}
+    }}
+  });
+  const w = new JSDOM("<article><section></section></article>", {runScripts:"outside-only"}).window;
+  const {streamAnswer} = w.eval(built.output.find(item => item.type === "chunk").code + ";api");
+  const body = w.document.querySelector("section");
+  w.archive = {provider:"chatgpt", messages:[{
+    role:"assistant", markdown:"1 Observer",
+    html:'<div class="bf-row"><b>1</b><strong>Observer</strong></div><table><tr><th>Impact</th></tr></table>'
+  }]};
+  const answer = {site:"chatgpt", state:"saved", source:{key:"key"}, markdown:"1 Observer"};
+  streamAnswer(body, answer)();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(body.querySelector(".bf-row strong").textContent, "Observer");
+  assert.ok(body.querySelector(".bf-table .bf-table-scroll th"));
+  body.querySelector("table").dispatchEvent(new w.MouseEvent("mouseover", {bubbles:true}));
+  assert.ok(w.document.querySelector(".bf-block-tools button"));
+  w.archive.messages.push(w.archive.messages[0]);
+  const next = body.parentElement.cloneNode(false);
+  w.document.body.append(next);
+  const section = w.document.createElement("section");
+  next.append(section);
+  const draw = streamAnswer(section, answer);
+  draw({phase:"writing", markdown:answer.markdown, html:"<em>Observer</em>"});
+  draw({phase:"saving"});
+  draw();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(section.querySelector("em").textContent, "Observer");
+  assert.equal(section.querySelector("table"), null);
+  w.close();
+});
+
+test("comparison keeps a selection in the right archive even with identical message ids", async () => {
+  const built = await build({
+    configFile:false, logLevel:"silent",
+    plugins:[{
+      name:"brin-fixture",
+      resolveId(id) { if (id === "brin-fixture") return id; },
+      load(id) {
+        if (id === "brin-fixture") return `
+          export { startComparisonBrins, endBrins, messagePassage } from "/src/views/library/brin-reader.ts";
+          export { streamAnswer } from "/src/views/library/consultation-stream.ts";
+          export { saveArchive, readArchive } from "/src/data/store.ts";`;
+      }
+    }],
+    build:{write:false,rollupOptions:{input:"brin-fixture", preserveEntrySignatures:"strict",
+      output:{format:"iife",name:"api",inlineDynamicImports:true}}}
+  });
+  const w = new JSDOM('<div class="consultation"></div>', {runScripts:"outside-only",url:"https://example.org"}).window;
+  w.indexedDB = indexedDB;
+  w.IDBKeyRange = IDBKeyRange;
+  w.structuredClone = structuredClone;
+  const api = w.eval(built.output.find(item => item.type === "chunk").code + ";api");
+  const root = w.document.querySelector(".consultation");
+  api.startComparisonBrins(root);
+  for (const site of ["chatgpt","claude"]) {
+    const key = site + ":selection";
+    await api.saveArchive({key, provider:site, updatedAt:new Date().toISOString(), attachments:[],
+      conversation:{title:"Test",url:"https://example.org/" + site},
+      messages:[{id:"same", role:"assistant", markdown:"Un extrait",text:"Un extrait",html:"<p>Un extrait</p>"}]});
+    const card = w.document.createElement("article");
+    card.innerHTML = '<div class="compare-bar"></div><section><div class="compare-body"></div></section>';
+    root.append(card);
+    const ready = Promise.withResolvers();
+    api.streamAnswer(card.querySelector(".compare-body"), {site,state:"saved",source:{key},markdown:"Un extrait"}, ready.resolve)();
+    await ready.promise;
+  }
+  const [first, second] = root.querySelectorAll("article");
+  for (const article of [first, second]) {
+    const tools = article.querySelector(".bf-message-tools");
+    assert.ok(tools.querySelector('[aria-label="Copier la réponse"]'));
+    assert.ok(tools.querySelector('[aria-label="Copier en Markdown"]'));
+    assert.equal(tools.querySelectorAll('[aria-label^="Retenir"]').length, 1);
+  }
+  const word = second.querySelector("p").firstChild;
+  const range = w.document.createRange();
+  range.setStart(word,3);
+  range.setEnd(word,10);
+  w.getSelection().addRange(range);
+  word.parentElement.dispatchEvent(new w.MouseEvent("dblclick", {bubbles:true}));
+  assert.equal(first.querySelector(".brin-keep"),null);
+  assert.ok(second.querySelector(".brin-keep:not([hidden])"));
+  assert.equal(api.messagePassage(second).input.quote.exact, "extrait");
+  assert.equal(api.messagePassage(first).excerpt, false);
+  const retained = new Promise(resolve => root.addEventListener("consultation-brin",resolve,{once:true}));
+  w.document.dispatchEvent(new w.KeyboardEvent("keydown",{key:"r"}));
+  await retained;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(second.querySelector("mark.brin").textContent,"extrait");
+  assert.equal(second.querySelector(".brin-marker").textContent,"1");
+  assert.ok(second.querySelector(".brin-panel textarea"));
+  assert.equal((await api.readArchive("claude:selection")).brins[0].quote.exact,"extrait");
+  assert.equal((await api.readArchive("chatgpt:selection")).brins?.length ?? 0,0);
+  api.endBrins();
+  w.close();
+});

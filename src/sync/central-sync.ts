@@ -18,6 +18,9 @@ import {
   type SyncReport
 } from "./folder";
 import { syncFolderList } from "../data/folders";
+import { syncConsultations } from "./consultations";
+import { syncAnalyses } from "./analyses";
+import { keptOutOfBackups } from "../data/consultations";
 import { syncFolioList } from "../data/folios";
 import { syncFilList } from "../data/fils";
 import { mergeArchive } from "../data/merge";
@@ -83,6 +86,12 @@ export async function syncCentral(base: SharedBase, keys?: string[]): Promise<Sy
     await syncFolioList(root, base.id).catch(error => {
       report.failures.push("Folios — " + (error instanceof Error ? error.message : String(error)));
     });
+    await syncConsultations(root, base.id).catch(error => {
+      report.failures.push("Consultations — " + (error instanceof Error ? error.message : String(error)));
+    });
+    await syncAnalyses(root, base.id).catch(error => {
+      report.failures.push("Analyste — " + (error instanceof Error ? error.message : String(error)));
+    });
     await syncFilList(root, base.id).catch(error => {
       report.failures.push("Fils — " + (error instanceof Error ? error.message : String(error)));
     });
@@ -90,8 +99,8 @@ export async function syncCentral(base: SharedBase, keys?: string[]): Promise<Sy
       report.failures.push("Copies — " + (error instanceof Error ? error.message : String(error)));
     });
   }
-  const [index, summaries, records, graves, present] = await Promise.all([
-    base.index(), listArchives(), listSyncRecords(), readGraves(root), base.present?.()
+  const [index, summaries, records, graves, present, left] = await Promise.all([
+    base.index(), listArchives(), listSyncRecords(), readGraves(root), base.present?.(), keptOutOfBackups()
   ]);
   const local = new Map(summaries.map(summary => [summary.key, summary]));
   const synced = new Map(records.map(record => [record.key, record]));
@@ -145,7 +154,8 @@ export async function syncCentral(base: SharedBase, keys?: string[]): Promise<Sy
   };
 
   const wanted = keys ? new Set(keys) : undefined;
-  const all = [...new Set([...Object.keys(index), ...local.keys(), ...synced.keys()])].filter(key => !wanted || wanted.has(key));
+  // The Analyste's conversations, when left out, are neither sent nor received nor deleted on either side.
+  const all = [...new Set([...Object.keys(index), ...local.keys(), ...synced.keys()])].filter(key => (!wanted || wanted.has(key)) && !left.has(key));
   // A pass of more than one conversation shows its progress, and can be cancelled between two.
   const shown = all.length > 1;
   startSync();

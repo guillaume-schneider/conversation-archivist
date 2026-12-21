@@ -1,0 +1,215 @@
+import type { StoredArchive } from "./schema";
+import { getSetting, transact } from "./store";
+import { analysisThreads, listAnalyses } from "./analyses";
+import { later } from "./records";
+
+export const sites = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+export type Site = keyof typeof sites;
+export interface Answer {
+  site: Site;
+  state: "pending" | "saved" | "failed" | "stopped" | "unsaved";
+  markdown: string;
+  requestedModel?: string;
+  siteUrl?: string;
+  reason?: string;
+  source?: { key: string; url: string; messageId?: string; revision?: number; capturedAt?: string };
+}
+export function messageRevision(archive: StoredArchive, messageId: string) {
+  return (archive.revisions ?? []).filter(r => r.messageId === messageId).length;
+}
+
+// Each archive read is an immutable snapshot for this view. Index it once across all its turns.
+const messageIndexes = new WeakMap<StoredArchive, Map<string, StoredArchive["messages"][number]>>();
+/** Bind only unambiguous snapshots, both for rendering and inside a brin transaction. */
+export function sourceMessage(archive: StoredArchive, answer: Answer) {
+  const markdown = answer.markdown.trim();
+  if (!markdown || archive.provider !== answer.site) return;
+  if (answer.source?.messageId) {
+    let index = messageIndexes.get(archive);
+    if (!index) {
+      index = new Map(archive.messages.map(m => [m.id, m]));
+      messageIndexes.set(archive, index);
+    }
+    const message = index.get(answer.source.messageId);
+    if (answer.source.revision !== undefined && messageRevision(archive, answer.source.messageId) !== answer.source.revision) return;
+    return message?.role === "assistant" && (message.markdown || message.text).trim() === markdown ? message : undefined;
+  }
+  const matches = archive.messages.filter(m => m.role === "assistant" && (m.markdown || m.text).trim() === markdown);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export interface Turn {
+  question: string;
+  createdAt: string;
+  answers: Answer[];
+  analysis?: Turn[];
+  /** In a conversation's dialogue with the Analyste: the archive's version it was asked about. */
+  archiveVersion?: string;
+}
+export interface CompositionDraft {
+  title: string;
+  blocks: ({ key: string; brinId: string } | { text: string; section: boolean })[];
+}
+export interface Consultation {
+  updatedAt?: string;
+  draft?: CompositionDraft;
+  id: string;
+  title?: string;
+  decisions?: string[];
+  turns: Turn[];
+  /** Copied without the Analyste: merging it keeps the dialogue and decisions already here. */
+  analystOmitted?: true;
+}
+
+
+export type ConsultationRecord = Consultation & { updatedAt: string; deleted?: true };
+type Header = Omit<ConsultationRecord, "turns">;
+type StoredTurn = { owner: string; position: number; turn: Turn };
+const stores = ["consultations", "consultationTurns"];
+
+function removeTurns(tx: IDBTransaction, id: string) {
+  const turns = tx.objectStore("consultationTurns");
+  turns.delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]));
+}
+
+function put(tx: IDBTransaction, row: ConsultationRecord) {
+  const { turns, ...header } = row;
+  tx.objectStore("consultations").put(header);
+  removeTurns(tx, row.id);
+  turns.forEach((turn, position) => tx.objectStore("consultationTurns").put({ owner: row.id, position, turn }));
+}
+
+// Run in one transaction on first access, including for databases upgraded by the worker.
+async function migrate() {
+  await transact([...stores, "settings"], "readwrite", tx => {
+    const settings = tx.objectStore("settings");
+    const legacy = settings.get("consultations-v1");
+    legacy.onsuccess = () => {
+      if (!Array.isArray(legacy.result)) return;
+      for (const row of legacy.result as Consultation[]) {
+        const exists = tx.objectStore("consultations").getKey(row.id);
+        exists.onsuccess = () => {
+          if (!exists.result) put(tx, { ...row, updatedAt: row.turns.at(-1)?.createdAt || later() });
+        };
+      }
+      settings.delete("consultations-v1");
+    };
+  });
+}
+
+export async function consultationRecords(): Promise<ConsultationRecord[]> {
+  await migrate();
+  return transact(stores, "readonly", tx => {
+    const headers = tx.objectStore("consultations").getAll();
+    const turns = tx.objectStore("consultationTurns").getAll();
+    return () => {
+      const byId = new Map<string, ConsultationRecord>();
+      for (const header of headers.result as Header[]) byId.set(header.id, { ...header, turns: [] });
+      for (const { owner, turn } of turns.result as StoredTurn[]) byId.get(owner)?.turns.push(turn);
+      return [...byId.values()].sort((a,b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+    };
+  });
+}
+
+export async function listConsultations(): Promise<Consultation[]> {
+  return (await consultationRecords()).filter(row => !row.deleted);
+}
+
+/** Snapshot only the affected turn. Parallel completions are serialized by IndexedDB. */
+export async function save(row: Consultation, changed?: Turn) {
+  const position = changed ? row.turns.indexOf(changed) : -1;
+  if (changed && position < 0) throw new Error("Tour absent de la consultation.");
+  const { turns, ...metadata } = row;
+  const header = structuredClone(metadata);
+  const turn = changed && structuredClone(changed);
+  await transact(stores, "readwrite", tx => {
+    const index = tx.objectStore("consultations");
+    const read = index.get(row.id);
+    read.onsuccess = () => {
+      if (read.result?.deleted) { tx.abort(); return; }
+      const updatedAt = later(read.result?.updatedAt);
+      row.updatedAt = updatedAt;
+      if (!turn && !read.result) return put(tx, { ...header, updatedAt, turns });
+      index.put({ ...header, updatedAt });
+      if (turn) tx.objectStore("consultationTurns").put({ owner: row.id, position, turn });
+    };
+  });
+}
+
+export async function forget(id: string) {
+  await transact(stores, "readwrite", tx => {
+    const current = tx.objectStore("consultations").get(id);
+    current.onsuccess = () => put(tx, { id, updatedAt: later(current.result?.updatedAt), deleted: true, turns: [] });
+  });
+}
+
+/** Last change wins, with a tombstone on ties. Explicit ZIP restoration can undo a local deletion. */
+export async function mergeConsultations(rows: ConsultationRecord[], restore = false) {
+  await migrate();
+  let imported = 0;
+  await transact(stores, "readwrite", tx => {
+    for (const row of rows) {
+      const current = tx.objectStore("consultations").get(row.id);
+      current.onsuccess = () => {
+        const local = current.result as Header | undefined;
+        let next: ConsultationRecord;
+        if (restore && local?.deleted && !row.deleted) next = { ...row, updatedAt: later(local.updatedAt) };
+        else if (!local || row.updatedAt > local.updatedAt ||
+            (row.updatedAt === local.updatedAt && row.deleted && !local.deleted)) next = row;
+        else return;
+        imported++;
+        const { analystOmitted, ...plain } = next;
+        if (!analystOmitted || !local || local.deleted) return put(tx, plain);
+        // The Analyste's part stays as it is here: on the same turns, and the same decisions.
+        const kept = tx.objectStore("consultationTurns").getAll(IDBKeyRange.bound([row.id, 0], [row.id, Number.MAX_SAFE_INTEGER]));
+        kept.onsuccess = () => {
+          const mine = (kept.result as StoredTurn[]).map(stored => stored.turn);
+          const turns = plain.turns.map((turn, i) => {
+            const same = mine[i];
+            return same?.analysis && same.createdAt === turn.createdAt && same.question === turn.question ? { ...turn, analysis: same.analysis } : turn;
+          });
+          put(tx, { ...plain, turns, ...(local.decisions ? { decisions: local.decisions } : {}) });
+        };
+      };
+    }
+  });
+  return imported;
+}
+
+export function sourceKeys(row: Consultation) {
+  return new Set(row.turns.flatMap(t => [t, ...(t.analysis ?? [])])
+    .flatMap(t => t.answers.flatMap(a => a.source ? [a.source.key] : [])));
+}
+
+/** The consultation as the sites answered it: no dialogue with the Analyste, no decisions made with it. */
+export function withoutAnalyst<T extends Consultation>(row: T): T {
+  const { decisions: _, ...rest } = row;
+  return { ...rest, turns: row.turns.map(({ analysis: __, ...turn }) => turn), analystOmitted: true } as T;
+}
+
+/** The conversations in which the Analyste answered: archives like the others, but its own. */
+export function analystKeys(rows: Consultation[]) {
+  const keys = (turns: Turn[]) => turns.flatMap(t => t.answers.flatMap(a => a.source ? [a.source.key] : []));
+  // A conversation that also holds a site's answer stays with the answers.
+  const answers = new Set(keys(rows.flatMap(row => row.turns)));
+  return new Set(keys(rows.flatMap(row => row.turns.flatMap(t => t.analysis ?? []))).filter(key => !answers.has(key)));
+}
+
+/** « Inclure l’Analyste dans les sauvegardes »: on unless unticked. */
+export const ANALYST_BACKUP = "analyst-in-backups";
+export async function analystInBackups() {
+  return await getSetting(ANALYST_BACKUP) !== false;
+}
+
+export function hasAnalyst(row: Consultation) {
+  return !!row.decisions?.length || row.turns.some(t => t.analysis?.length);
+}
+
+/** The archives the backups leave out: the Analyste's own, when it is not included. */
+export async function keptOutOfBackups(): Promise<Set<string>> {
+  if (await analystInBackups()) return new Set();
+  const [consultations, analyses] = await Promise.all([listConsultations(), listAnalyses()]);
+  // A conversation that holds a site's answer in a consultation stays with the answers.
+  const answers = new Set(consultations.flatMap(row => row.turns).flatMap(t => t.answers.flatMap(a => a.source ? [a.source.key] : [])));
+  return new Set([...analystKeys(consultations), ...analysisThreads(analyses)].filter(key => !answers.has(key)));
+}

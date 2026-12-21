@@ -20,7 +20,7 @@ import { listArchives, readArchive } from "../../data/store";
  */
 
 interface Shown {
-  root: ShadowRoot;
+  root: ShadowRoot | HTMLElement;
   key: string;
   brins: Brin[];
 }
@@ -38,7 +38,45 @@ let keepButton: HTMLButtonElement | undefined;
 let panel: HTMLElement | undefined;
 /** Where focus goes back when the panel closes. */
 let panelReturn: HTMLElement | undefined;
-const wired = new WeakSet<ShadowRoot>();
+const wired = new WeakSet<ShadowRoot | HTMLElement>();
+// A comparison can contain identical message ids from different archives.
+const sources = new WeakMap<HTMLElement, { key: string; messageId: string; brins: Brin[] }>();
+function sourceKey(home: HTMLElement) {
+  return sources.get(home)?.key ?? shown?.key;
+}
+
+export function startComparisonBrins(root: HTMLElement) {
+  endBrins();
+  shown = { root, key: "", brins: [] };
+  mountBrinControls(root);
+}
+
+function mountBrinControls(root: ShadowRoot | HTMLElement) {
+  wire(root);
+  if (!root.querySelector("style.brins")) {
+    const style = document.createElement("style");
+    style.className = "brins";
+    style.textContent = root instanceof HTMLElement ? "@scope (.consultation) {" + brinStyles + "}" : brinStyles;
+    root.append(style);
+  }
+}
+
+export function bindAnswerBrins(article: HTMLElement, archive: StoredArchive, messageId: string) {
+  if (!shown?.root.contains(article)) return;
+  sources.set(article, { key: archive.key, messageId, brins: liveBrins(archive).filter(b => b.messageId === messageId) });
+  prepareReader(article);
+  render(article);
+}
+
+/** The same DOM range and Markdown conversion for Retenir and adding to a folio. */
+export function messagePassage(article: HTMLElement) {
+  if (!sources.has(article) && !shown?.key) return;
+  const found = selected();
+  if (found?.article === article) return { input: inputOf(found), excerpt: true };
+  const input = wholeMessage(article);
+  if (input) return { input, excerpt: false };
+}
+
 let listening = false;
 
 /** Shows the archive's brins in the reader just built in `root`, and lets the person keep more. */
@@ -49,13 +87,7 @@ export function showBrins(root: ShadowRoot, archive: StoredArchive): void {
   if (!kept) closePanel(false);
   hideKeep();
   shown = { root, key: archive.key, brins: liveBrins(archive) };
-  if (!root.querySelector("style.brins")) {
-    const style = document.createElement("style");
-    style.className = "brins";
-    style.textContent = brinStyles;
-    root.append(style);
-  }
-  wire(root);
+  mountBrinControls(root);
   render();
   if (!shown.brins.length) showHint(root);
   if (kept) {
@@ -66,13 +98,14 @@ export function showBrins(root: ShadowRoot, archive: StoredArchive): void {
 }
 
 /** The reader is closed, or shows something else. */
-export function endBrins(): void {
+export function endBrins(root?: HTMLElement): void {
+  if (root && shown?.root !== root) return;
   closePanel(false);
   hideKeep();
   shown = undefined;
 }
 
-function wire(root: ShadowRoot): void {
+function wire(root: ShadowRoot | HTMLElement): void {
   if (!listening) {
     listening = true;
     document.addEventListener("selectionchange", updateKeep);
@@ -94,10 +127,12 @@ function wire(root: ShadowRoot): void {
     const mark = (event.target as Element).closest?.("mark.brin") as HTMLElement | null;
     // The end of a selection made over a kept passage is not a click on it.
     if (!mark || !shown || panel?.contains(mark) || selected()) return;
-    const brin = shown.brins.find(each => each.id === mark.dataset.brin);
     const article = mark.closest("article") as HTMLElement | null;
+    const brin = ((article && sources.get(article)) || shown).brins.find(each => each.id === mark.dataset.brin);
     if (brin && article) openEditor(brin, article, { below: mark });
   });
+  // Double-click selects a word after pointerup in some browsers.
+  root.addEventListener("dblclick", updateKeep);
   // Selecting with the mouse ends with a pointerup, which may come before Chrome's selectionchange.
   root.addEventListener("pointerup", () => setTimeout(updateKeep, 0));
 }
@@ -108,7 +143,7 @@ function typing(event: Event): boolean {
 }
 
 function articleById(id: string): HTMLElement | undefined {
-  const element = shown?.root.getElementById(id);
+  const element = shown && "getElementById" in shown.root ? shown.root.getElementById(id) : undefined;
   return element?.tagName === "ARTICLE" ? element as HTMLElement : undefined;
 }
 
@@ -133,7 +168,9 @@ function selected(): { range: Range; section: HTMLElement; article: HTMLElement 
 function messageSection(node: Node): HTMLElement | undefined {
   const element = node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
   const section = element?.closest("article > section") as HTMLElement | null;
-  return section && shown?.root.contains(section) ? section : undefined;
+  if (!section || !shown?.root.contains(section)) return;
+  if (!shown.key && !sources.has(section.parentElement!)) return;
+  return section;
 }
 
 /** What a brin keeps of the selection: its quote in the message's text, and a Markdown copy. */
@@ -145,14 +182,14 @@ function inputOf({ range, section, article }: Pick): BrinInput {
   const end = start + range.toString().length;
   const copy = document.createElement("div");
   copy.append(range.cloneContents());
-  return { messageId: article.id, quote: quoteOf(section.textContent ?? "", start, end), markdown: htmlToMarkdown(copy.innerHTML) };
+  return { messageId: sources.get(article)?.messageId ?? article.id, quote: quoteOf(section.textContent ?? "", start, end), markdown: htmlToMarkdown(copy.innerHTML) };
 }
 
 function updateKeep(): void {
   const found = selected();
   if (!found) {
     // A click on the button itself must not lose what it is about to keep.
-    if (document.activeElement !== keepButton && shown?.root.activeElement !== keepButton) hideKeep();
+    if (document.activeElement !== keepButton && (shown?.root as ShadowRoot | undefined)?.activeElement !== keepButton) hideKeep();
     return;
   }
   pick = { article: found.article, section: found.section, range: found.range.cloneRange() };
@@ -212,18 +249,19 @@ function wholeMessage(article: HTMLElement): BrinInput | undefined {
   const section = sectionOf(article);
   const text = section?.textContent ?? "";
   if (!section || !text.trim()) return undefined;
-  return { messageId: article.id, quote: quoteOf(text, 0, text.length), markdown: htmlToMarkdown(section.innerHTML) };
+  return { messageId: sources.get(article)?.messageId ?? article.id, quote: quoteOf(text, 0, text.length), markdown: htmlToMarkdown(section.innerHTML) };
 }
 
 /** `place`: where its panel opens, when not under its first mark (kept from a message's « Retenir »). */
 async function keepInput(home: HTMLElement, input: BrinInput, place?: { below: HTMLElement; beside: HTMLElement }): Promise<void> {
-  const key = shown?.key;
+  const key = sourceKey(home);
   if (!key) return;
   try {
     const kept = await keepBrin(key, input);
     if (!kept) throw new Error("Cette archive n’existe plus.");
     hintDone();
-    await reload();
+    await reloadMessageBrins(home);
+    if (!shown?.root.contains(home)) return;
     const article = articleById(kept.brin.messageId) ?? home;
     const mark = article.querySelector<HTMLElement>(`mark.brin[data-brin="${kept.brin.id}"]`) ?? undefined;
     const near = place && article.contains(place.below) ? place : undefined;
@@ -269,7 +307,7 @@ function showHint(root: ShadowRoot): void {
  * The reader's hooks (reader.ts), set on its root before it is activated: « Retenir » of a
  * block's tools and of a message's, and the Markdown its « Copier en Markdown » gives.
  */
-export function prepareReader(root: ShadowRoot): void {
+export function prepareReader(root: ShadowRoot | HTMLElement): void {
   const hooks = root as ShadowRoot & {
     bfKeepBlock?: (block: Element) => void;
     bfKeepMessage?: (article: HTMLElement, button: HTMLElement) => void;
@@ -305,9 +343,10 @@ function keepMessage(article: HTMLElement, trigger: HTMLElement): void {
     const input = wholeMessage(article);
     if (input) void keepInput(article, input, place);
   };
-  if (shown && howSeen(shown.key)) return whole();
+  const key = sourceKey(article);
+  if (key && howSeen(key)) return whole();
   if (panel?.dataset.how === "true" && panel.parentElement === article) return closePanel(true);
-  if (shown) howDone(shown.key);
+  if (key) howDone(key);
   const element = openPanel(article, place.below, "Retenir un passage", trigger, place.beside);
   element.dataset.how = "true";
   element.classList.add("brin-pop");
@@ -340,11 +379,19 @@ function howDone(key: string): void {
 }
 
 /** Reads the archive's brins again and marks them. */
-async function reload(): Promise<void> {
-  if (!shown) return;
-  const key = shown.key;
+export async function reloadMessageBrins(home: HTMLElement): Promise<void> {
+  const key = sourceKey(home);
+  if (!key) return;
   const archive = await readArchive(key);
-  if (shown?.key !== key) return;
+  if (!shown?.root.contains(home)) return;
+  const source = sources.get(home);
+  if (source) {
+    source.brins = archive ? liveBrins(archive).filter(b => b.messageId === source.messageId) : [];
+    render(home);
+    home.dispatchEvent(new CustomEvent("consultation-brin", { bubbles: true }));
+    return;
+  }
+  if (shown.key !== key) return;
   shown.brins = archive ? liveBrins(archive) : [];
   render();
 }
@@ -357,9 +404,10 @@ interface Entry {
   changed: boolean;
 }
 
-function render(): void {
+function render(single?: HTMLElement): void {
   if (!shown) return;
-  const { root, brins } = shown;
+  const root = single ?? shown.root;
+  const brins = single ? sources.get(single)!.brins : shown.brins;
   for (const mark of [...root.querySelectorAll("mark.brin")]) {
     const parent = mark.parentNode!;
     mark.replaceWith(...mark.childNodes);
@@ -369,10 +417,10 @@ function render(): void {
 
   const entries = new Map<HTMLElement, Entry[]>();
   const elsewhere: Entry[] = [];
-  const articles = [...root.querySelectorAll<HTMLElement>("article")];
+  const articles = single ? [single] : [...root.querySelectorAll<HTMLElement>("article")];
   const add = (article: HTMLElement, entry: Entry) => entries.set(article, [...(entries.get(article) ?? []), entry]);
   for (const brin of brins) {
-    const own = articleById(brin.messageId);
+    const own = single ?? articleById(brin.messageId);
     // In its message, or in another one when its message's id changed.
     const home = [own, ...articles.filter(article => article !== own)].find(article => article && mark(article, brin));
     if (home) add(home, { brin, changed: false });
@@ -381,7 +429,7 @@ function render(): void {
   }
   // Each message's header: how many brins it holds (« Retenir » is under the message, reader.ts).
   for (const article of articles) {
-    const header = article.querySelector(":scope > header");
+    const header = article.querySelector(":scope > header, :scope > .compare-bar:first-child, :scope > small:first-child");
     const list = entries.get(article);
     if (!header || !list) continue;
     const head = document.createElement("span");
@@ -463,7 +511,7 @@ function openPanel(home: HTMLElement, below: HTMLElement | undefined, label: str
       closePanel(true);
     }
   });
-  const anchor = below ?? home.querySelector<HTMLElement>(":scope > header") ?? home;
+  const anchor = below ?? home.querySelector<HTMLElement>(":scope > header, :scope > .compare-bar:first-child, :scope > small:first-child") ?? home;
   const top = typeof anchor.getBoundingClientRect === "function" && home.getBoundingClientRect().height
     ? anchor.getBoundingClientRect().bottom - home.getBoundingClientRect().top + 6 : 0;
   element.style.top = Math.max(top, 0) + "px";
@@ -560,6 +608,8 @@ export function splitLabels(text: string): string[] {
 }
 
 function openEditor(brin: Brin, home: HTMLElement, { fresh = false, changed = false, below, beside, returnTo }: { fresh?: boolean; changed?: boolean; below?: HTMLElement; beside?: HTMLElement; returnTo?: HTMLElement } = {}): void {
+  const key = sourceKey(home);
+  if (!key) return;
   const element = openPanel(home, below, fresh ? "Brin retenu" : "Brin", returnTo, beside);
   const title = document.createElement("h2");
   title.textContent = fresh ? "Brin retenu" : "Brin";
@@ -609,9 +659,9 @@ function openEditor(brin: Brin, home: HTMLElement, { fresh = false, changed = fa
 
   const save = async () => {
     try {
-      await editBrin(shown!.key, brin.id, { note: note.value, labels: splitLabels(labels.value) });
+      await editBrin(key, brin.id, { note: note.value, labels: splitLabels(labels.value) });
       closePanel(false);
-      await reload();
+      await reloadMessageBrins(home);
       focusMarker(brin.messageId, returnTo);
     } catch (failure) {
       error.textContent = failure instanceof Error ? failure.message : String(failure);
@@ -620,9 +670,9 @@ function openEditor(brin: Brin, home: HTMLElement, { fresh = false, changed = fa
   };
   const remove = async () => {
     try {
-      await deleteBrin(shown!.key, brin.id);
+      await deleteBrin(key, brin.id);
       closePanel(false);
-      await reload();
+      await reloadMessageBrins(home);
       focusMarker(brin.messageId, returnTo);
     } catch (failure) {
       error.textContent = failure instanceof Error ? failure.message : String(failure);
@@ -647,7 +697,7 @@ function openEditor(brin: Brin, home: HTMLElement, { fresh = false, changed = fa
   else actions.append(button("Supprimer", "danger", () => void remove()), button("Fermer", "", () => closePanel(true)));
   actions.append(button("Enregistrer", "primary", () => void save()));
   // The brin first, then what it supports.
-  element.append(actions, filSection(brin, () => ({ note: note.value, labels: splitLabels(labels.value) })));
+  element.append(actions, filSection(key, brin, () => ({ note: note.value, labels: splitLabels(labels.value) })));
   note.focus();
 }
 
@@ -657,7 +707,7 @@ function openEditor(brin: Brin, home: HTMLElement, { fresh = false, changed = fa
  * attached to a fil of its conversation's folder, or become one: the statement offered is its
  * note, or else its passage, to be put in the person's words before creating it.
  */
-function filSection(brin: Brin, typed: () => { note: string; labels: string[] }): HTMLElement {
+function filSection(key: string, brin: Brin, typed: () => { note: string; labels: string[] }): HTMLElement {
   const box = document.createElement("section");
   box.className = "brin-fils-box";
   box.setAttribute("aria-label", "Fils");
@@ -672,7 +722,7 @@ function filSection(brin: Brin, typed: () => { note: string; labels: string[] })
   choose.setAttribute("aria-label", "Rattacher à un fil du dossier");
   const attach = button("Rattacher", "", () => {
     if (!choose.value || !shown) return;
-    void attachSource(choose.value, { archiveKey: shown.key, brinId: brin.id }).then(() => {
+    void attachSource(choose.value, { archiveKey: key, brinId: brin.id }).then(() => {
       said.textContent = "Brin rattaché au fil.";
       return refresh();
     }, failure);
@@ -695,7 +745,6 @@ function filSection(brin: Brin, typed: () => { note: string; labels: string[] })
   statement.rows = 3;
   const create = button("Créer le fil", "primary", () => {
     if (!shown) return;
-    const key = shown.key;
     void readArchive(key).then(archive => createFil({
       statement: statement.value,
       folderId: archive?.folderId,
@@ -724,7 +773,6 @@ function filSection(brin: Brin, typed: () => { note: string; labels: string[] })
   }
   async function refresh(): Promise<void> {
     if (!shown) return;
-    const key = shown.key;
     const [fils, archive] = await Promise.all([listFils(), readArchive(key)]);
     const source = { archiveKey: key, brinId: brin.id };
     const mine = filsOf(fils, source);
@@ -786,8 +834,9 @@ function showError(home: HTMLElement, error: unknown): void {
  */
 export function flashBrin(id: string): boolean {
   if (!shown) return false;
-  const brin = shown.brins.find(each => each.id === id);
   const marks = [...shown.root.querySelectorAll<HTMLElement>(`mark.brin[data-brin="${id}"]`)];
+  const owner = marks[0]?.closest("article");
+  const brin = ((owner && sources.get(owner)) || shown).brins.find(each => each.id === id);
   if (!marks.length) {
     // Not in the text: the list that shows it by its copy.
     const home = (brin && articleById(brin.messageId)) || shown.root.querySelector<HTMLElement>(".brins-elsewhere");

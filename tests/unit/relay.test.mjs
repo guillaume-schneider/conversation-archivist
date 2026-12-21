@@ -763,6 +763,32 @@ test("a reply goes on being followed and archived once its reader is left, and t
   assert.equal(later.defaultPrevented, false, "nothing followed: the page closes freely");
 });
 
+test("a fresh Gemini answer can arrive before the query is readable, with a hidden send control", async t => {
+  const setup = setUp(t, { site: "gemini", turns: [], reply: "Deux", address: "?new=gemini" });
+  const page = setup.open();
+  const doc = page.document;
+  const send = page.chrome.tabs.sendMessage;
+  let sends = 0;
+  page.chrome.tabs.sendMessage = async (id, message) => {
+    if (message.type === "ARCHIVIST_RELAY_SEND") {
+      sends++;
+      const tab = setup.tabs.get(id).window.document;
+      tab.body.insertAdjacentHTML("afterbegin", '<button class="send-button" hidden></button>');
+      const result = await send(id, message);
+      tab.querySelector("user-query").remove();
+      return result;
+    }
+    return send(id, message);
+  };
+  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector("main.composing"), "composer shown");
+  byId(doc, "relay-text").value = "1 + 1";
+  press(page, byId(doc, "relay-text"));
+  await until(() => setup.windows.length === 1, "window opened");
+  doc.getElementById("back").click();
+  await until(() => /Réponse de Gemini archivée/.test(doc.getElementById("status").textContent), "reply detected");
+  assert.equal(sends, 1);
+});
+
 test("the first question's page switches site without losing what was typed or where it goes", async t => {
   const setup = setUp(t, { site: "claude", turns: [], reply: "Bien sûr.", address: "?new=claude&tag=" + encodeURIComponent("idées") });
   const page = setup.open();
