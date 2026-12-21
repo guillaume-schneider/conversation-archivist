@@ -161,8 +161,8 @@ main#list-view { max-width: none; padding-inline: var(--page-gutter); }
 #status { padding: 10px 14px; background: var(--hover); border-radius: 6px; }
 #archives { list-style: none; margin: 0; padding: 0; }
 
-/* The list: cards, one column, two once the window gives each room for its title and its actions. */
-#archives { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 760px), 1fr)); gap: 10px 12px; align-items: start; margin-top: 10px; }
+/* The list: cards in one column, read from top to bottom in the order chosen. */
+#archives { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 10px; container: archive-list / inline-size; }
 .archive {
   display: flex;
   flex-wrap: wrap;
@@ -183,6 +183,13 @@ main#list-view { max-width: none; padding-inline: var(--page-gutter); }
 .archive > .actions .source { margin-left: auto; }
 .archive > .actions .source[hidden] + .refresh { margin-left: auto; }
 .archive .export select { max-width: 132px; text-overflow: ellipsis; }
+/* A wide card: its actions beside the title rather than under it, so that the card is no taller than its text. */
+@container archive-list (min-width: 1180px) {
+  .archive > .archive-main { flex: 1 1 360px; }
+  .archive > .actions { flex: 0 1 auto; align-self: center; margin: 0; padding: 0; border-top: 0; }
+  .archive > .actions .source { margin-left: 8px; }
+  .archive > .actions .source[hidden] + .refresh { margin-left: 0; }
+}
 /* Title first, then one muted line: site, folder, figures, dates; then the tags, the passages found. */
 .archive-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .archive-main > h2 { order: -2; flex: 1 0 100%; }
