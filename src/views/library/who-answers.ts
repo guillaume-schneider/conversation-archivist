@@ -1,4 +1,4 @@
-import { isLocalUrl, type Engine } from "../../engines/engine";
+import { apiPowers, isLocalUrl, type Engine } from "../../engines/engine";
 import { providerIcon } from "../../shared/provider-icons";
 
 /**
@@ -11,7 +11,7 @@ import { providerIcon } from "../../shared/provider-icons";
 export interface WhoChoice {
   engineId: string;
   model?: string;
-  /** A site's power level. */
+  /** A site's power level, or an API's (« Haute »). */
   power?: string;
 }
 
@@ -91,7 +91,7 @@ function engineWhere(engine: Engine): string {
 /** « Gemini · Aide au quotidien · Moyen »: the moteur, its model and power, as chosen or as its card says. */
 export function choiceLabel(engine: Engine, choice: Omit<WhoChoice, "engineId">): string {
   const model = choice.model ?? engine.model;
-  const power = engine.kind === "relay" ? choice.power ?? engine.power : undefined;
+  const power = choice.power ?? (engine.kind === "relay" ? engine.power : undefined);
   return [engine.name, model && model !== engine.name ? model : "", power ?? ""].filter(Boolean).join(" · ");
 }
 
@@ -173,6 +173,8 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
   const loaded = new Map<string, { label: string; detail?: string }[] | Error>();
   let reading = false;
   let drawn = 0;
+  /** The moteur last shown: another one slides its card in. */
+  let shown: string | undefined;
 
   const engineOf = () => panel.engines.find(each => each.id === draft.engineId) ?? panel.engines[0];
   const pickEngine = (engine: Engine, choice: WhoChoice = { engineId: engine.id }) => {
@@ -199,6 +201,33 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     if (detail) button.append(make("span", "who-option-detail", detail));
     button.addEventListener("click", choose);
     return button;
+  };
+
+  /** The power: its levels side by side, « Du site » or « Par défaut » first, and what the chosen one does. */
+  const powerSection = (levels: { label: string; detail?: string }[], first: string, unset: string): HTMLElement[] => {
+    const engine = engineOf()!;
+    const power = draft.power ?? (engine.kind === "relay" ? engine.power : undefined);
+    const group = make("div", "who-levels");
+    group.setAttribute("role", "radiogroup");
+    group.setAttribute("aria-label", "Puissance");
+    const level = (label: string, value: string | undefined) => {
+      const button = make("button", "who-level", label);
+      button.type = "button";
+      button.dataset.kind = "level";
+      button.setAttribute("role", "radio");
+      button.setAttribute("aria-checked", String(value === power || (!value && !power)));
+      button.addEventListener("click", () => {
+        if (!value || (engine.kind === "relay" && value === engine.power)) delete draft.power;
+        else draft.power = value;
+        draw();
+      });
+      return button;
+    };
+    group.append(level(first, undefined), ...levels.map(each => level(each.label, each.label)));
+    const chosen = levels.find(each => each.label === power);
+    const section = make("div", "who-power");
+    section.append(make("span", "who-label", "Puissance"), group, make("span", "who-note", chosen?.detail ?? (power ? "" : unset)));
+    return [section];
   };
 
   const draw = (): void => {
@@ -253,6 +282,8 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
 
     // The chosen one: its model, its power, what will leave.
     const side = make("div", "who-side");
+    if (shown !== undefined && shown !== engine.id) side.classList.add("who-enter");
+    shown = engine.id;
     const head = make("div", "who-head");
     const badge = make("span", "who-badge");
     badge.dataset.tone = engineTone(engine);
@@ -302,27 +333,8 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
         models.append(radio("Celui du site", menu.current, !model, "model", () => chooseModel(undefined)),
           ...menu.models.map(each => radio(each.label, each.detail, each.label === model, "model", () => chooseModel(each.label))));
         if (menu.power?.levels.length) {
-          const power = draft.power ?? engine.power;
-          const levels = make("div", "who-levels");
-          levels.setAttribute("role", "radiogroup");
-          levels.setAttribute("aria-label", "Puissance");
-          const chosen = menu.power.levels.find(each => each.label === power);
-          const level = (label: string, value: string | undefined) => {
-            const button = make("button", "who-level", label);
-            button.type = "button";
-            button.dataset.kind = "level";
-            button.setAttribute("role", "radio");
-            button.setAttribute("aria-checked", String(value === power || (!value && !power)));
-            button.addEventListener("click", () => {
-              if (!value || value === engine.power) delete draft.power;
-              else draft.power = value;
-              draw();
-            });
-            return button;
-          };
-          levels.append(level("Du site", undefined), ...menu.power.levels.map(each => level(each.label, each.label)));
-          side.append(make("span", "who-label", "Puissance"), levels,
-            make("span", "who-note", chosen?.detail ?? (power ? "" : menu.power.current ? "Celle réglée sur le site : " + menu.power.current + "." : "Celle réglée sur le site.")));
+          const current = menu.power.current;
+          side.append(...powerSection(menu.power.levels, "Du site", current ? "Celle réglée sur le site : " + current + "." : "Celle réglée sur le site."));
         }
       }
     } else {
@@ -341,6 +353,9 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
         modelHead.append(make("span", "who-note", found.length === 1 ? "1 modèle" : found.length + " modèles"));
         models.append(...found.map(each => radio(each.label, each.detail, each.label === model, "model", () => chooseModel(each.label))));
       }
+      // How hard it thinks, sent with the question; a model that does not think refuses it.
+      const powers = apiPowers(engine);
+      if (powers.length) side.append(...powerSection(powers, "Par défaut", "Celle du modèle, sans rien demander."));
     }
 
     const sends = make("div", "who-sends");

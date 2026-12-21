@@ -1,5 +1,5 @@
 import type { RelayChoices } from "../../capture/relay";
-import { isDirectApi, type Engine, type TokenUsage } from "../../engines/engine";
+import { apiPower, isDirectApi, type Engine, type TokenUsage } from "../../engines/engine";
 import { engineLedger, type UsageLedger } from "../../data/engine-usage";
 import { engineKey, missingKey } from "../../engines/keys";
 import { connectHost, type HostConnection } from "../../sync/central";
@@ -47,6 +47,8 @@ export function openAiUsage(usage: OpenAiUsage | null | undefined): TokenUsage |
 export const HOST_CHAT = 4;
 /** The local program's version that adds an API's key to what it relays. */
 export const HOST_KEY = 5;
+/** The local program that passes a model's power on (« reasoning_effort »). */
+export const HOST_POWER = 6;
 const POLL = 300;
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -95,6 +97,8 @@ export async function saidOf(response: Response): Promise<string> {
 export class OpenAiSession {
   /** A model chosen for this session, in place of the engine's own. */
   private model: string | undefined;
+  /** « reasoning_effort », when a power was chosen. */
+  private effort: string | undefined;
   private stopped = false;
   private abort: (() => void) | undefined;
   private busy = false;
@@ -171,9 +175,12 @@ export class OpenAiSession {
     return label;
   }
 
-  /** No power to set on such an engine. */
-  async choosePower(): Promise<string | undefined> {
-    return undefined;
+  /** How hard the model thinks (« reasoning_effort »), by its word; undefined: the model's own. */
+  async choosePower(label: string): Promise<string | undefined> {
+    const value = apiPower(this.engine, label);
+    if (!value) throw new Error("Puissance « " + label + " » inconnue pour « " + this.engine.name + " »");
+    this.effort = value;
+    return label;
   }
 
   reply(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[] = []): Promise<ChatOutcome> {
@@ -197,8 +204,11 @@ export class OpenAiSession {
       const messages = [...history, { role: "user", content: text }];
       const body = { ...(this.model ? { model: this.model } : {}), messages };
       const host = await this.via();
+      if (host && this.effort && host.version < HOST_POWER) {
+        throw new Error("La puissance d’un modèle passe par la base centrale, version " + HOST_POWER + " au moins : mettez-la à jour (Paramètres → Base centrale), ou laissez la puissance par défaut");
+      }
       if (host) {
-        const { chat } = await host.request<{ chat: string }>("chatStart", { url: this.engine.url, ...body, ...await this.hostKey(), ...(this.countAsked ? { includeUsage: true } : {}) });
+        const { chat } = await host.request<{ chat: string }>("chatStart", { url: this.engine.url, ...body, ...(this.effort ? { reasoningEffort: this.effort } : {}), ...await this.hostKey(), ...(this.countAsked ? { includeUsage: true } : {}) });
         this.abort = () => void host.request("chatStop", { chat }).catch(() => {});
         progress({ phase: "waiting" });
         for (;;) {
@@ -219,7 +229,7 @@ export class OpenAiSession {
         try {
           response = await this.fetchImpl(this.engine.url + "/chat/completions", {
             method: "POST", signal: controller.signal, headers: { "content-type": "application/json", ...headers },
-            body: JSON.stringify({ ...body, stream: true, ...(this.countAsked ? { stream_options: { include_usage: true } } : {}) })
+            body: JSON.stringify({ ...body, ...(this.effort ? { reasoning_effort: this.effort } : {}), stream: true, ...(this.countAsked ? { stream_options: { include_usage: true } } : {}) })
           });
         } catch (error) {
           if (this.stopped) return { status: "stopped" };

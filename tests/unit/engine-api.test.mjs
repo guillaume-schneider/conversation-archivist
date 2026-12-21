@@ -179,3 +179,51 @@ test("the local program asks for the count when told to, and gives it", async ()
   assert.deepEqual(body.stream_options, { include_usage: true });
   assert.deepEqual(read.usage, { input: 3, output: 1 });
 });
+
+test("the power chosen for an API goes with the question: Anthropic's effort, an OpenAI-compatible reasoning_effort, through the local program from version 6", async () => {
+  const bodies = [];
+  const fetch = async (url, init = {}) => {
+    bodies.push(JSON.parse(init.body));
+    return url.endsWith("/messages")
+      ? sse([["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Oui" } }], ["message_stop", { type: "message_stop" }]])
+      : new Response("data: " + JSON.stringify({ choices: [{ delta: { content: "Oui" } }] }) + "\n\n");
+  };
+  const session = new anthropic.AnthropicSession(claude, fetch, async () => "sk", ledger(0));
+  assert.equal((await session.reply("?", () => {})).status, "done");
+  assert.equal(bodies.at(-1).output_config, undefined, "no power chosen: the model's own");
+  assert.equal(await session.choosePower("Très haute", 0), "Très haute");
+  await session.reply("?", () => {});
+  assert.deepEqual(bodies.at(-1).output_config, { effort: "xhigh" });
+  await assert.rejects(session.choosePower("Turbo", 0), /inconnue/);
+
+  const api = { id: "own:o", name: "OpenAI", kind: "openai", url: "https://api.openai.com/v1", model: "gpt", usesKey: true };
+  const direct = new openai.OpenAiSession(api, async () => undefined, fetch, async () => "sk", ledger(0));
+  await direct.choosePower("Haute", 0);
+  await direct.reply("?", () => {});
+  assert.equal(bodies.at(-1).reasoning_effort, "high");
+
+  const local = { id: "own:q", name: "Qwen", kind: "openai", url: "http://localhost:11434/v1", model: "qwen3:4b" };
+  const started = [];
+  const host = version => ({ version, request: async (op, fields) => {
+    if (op === "chatStart") { started.push(fields.reasoningEffort); return { chat: "1" }; }
+    return { text: "Oui", done: true };
+  } });
+  const through = new openai.OpenAiSession(local, async () => host(6), fetch, async () => undefined, ledger(0));
+  await through.choosePower("Basse", 0);
+  assert.equal((await through.reply("?", () => {})).status, "done");
+  assert.deepEqual(started, ["low"]);
+  const old = new openai.OpenAiSession(local, async () => host(5), fetch, async () => undefined, ledger(0));
+  await old.choosePower("Basse", 0);
+  assert.match((await old.reply("?", () => {})).reason, /version 6 au moins/);
+
+  const { chatStart } = await import("../../host/archivist-host.mjs");
+  const relayed = [];
+  for (const reasoningEffort of ["medium", "extreme"]) {
+    chatStart({ url: "http://localhost:11434/v1", reasoningEffort, messages: [{ role: "user", content: "?" }] }, async (url, init) => {
+      relayed.push(JSON.parse(init.body).reasoning_effort);
+      return new Response("");
+    });
+  }
+  await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual(relayed, ["medium", undefined], "only a known level is passed on");
+});

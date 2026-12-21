@@ -13,8 +13,8 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** 2: places, setRoot, browse and copies. 3: agentSessions and agentRead. 4: chatModels, chatStart, chatRead and chatStop. */
-export const VERSION = 5;
+/** 2: places, setRoot, browse and copies. 3: agentSessions and agentRead. 4: chatModels, chatStart, chatRead and chatStop. 6: chatStart's reasoningEffort. */
+export const VERSION = 6;
 export const FOLDER_NAME = "Conversation Archivist";
 const CHUNK = 600 * 1024; // 800 KB once in base64: under the 1 MB reply limit.
 
@@ -284,6 +284,9 @@ export function streamDeltas(buffer, onEvent) {
   return rest;
 }
 
+/** How hard a model thinks, as OpenAI-compatible APIs and Ollama take it: nothing else is passed on. */
+const EFFORTS = new Set(["low", "medium", "high"]);
+
 export function chatStart(request, fetchImpl = fetch) {
   const url = engineUrl(request.url) + "/chat/completions";
   if (!Array.isArray(request.messages) || !request.messages.length) throw new Error("Aucun message à envoyer");
@@ -297,6 +300,7 @@ export function chatStart(request, fetchImpl = fetch) {
       const response = await fetchImpl(url, {
         method: "POST", signal: job.controller.signal, headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify({ ...(request.model ? { model: request.model } : {}), messages: request.messages, stream: true,
+          ...(EFFORTS.has(request.reasoningEffort) ? { reasoning_effort: request.reasoningEffort } : {}),
           ...(request.includeUsage === true ? { stream_options: { include_usage: true } } : {}) })
       });
       if (!response.ok) throw new Error("Le moteur répond " + response.status + " : " + (await response.text().catch(() => "")).slice(0, 300));

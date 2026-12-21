@@ -891,15 +891,19 @@ test("a new conversation with a local moteur: held here, the whole conversation 
   assert.match(byId(doc, "relay-model").textContent, /^Maison/, "not before « Utiliser »");
   await until(() => [...who.querySelectorAll(`[data-kind="model"]`)].length === 2, "its models read");
   [...who.querySelectorAll(`[data-kind="model"]`)].find(item => /qwen/.test(item.textContent)).click();
+  // A local model's power too: sent with the question.
+  [...who.querySelectorAll(`[data-kind="level"]`)].find(item => item.textContent === "Haute").click();
+  assert.equal(who.querySelector(`[data-kind="level"][aria-checked="true"]`).textContent, "Haute");
   await until(() => /Reçoit toute la conversation/.test(who.querySelector(".who-sends")?.textContent ?? ""), "what will leave, said");
   who.querySelector(`[data-kind="use"]`).click();
   assert.equal(who.hidden, true);
-  assert.match(byId(doc, "relay-model").textContent, /^Atelier · qwen/);
+  assert.match(byId(doc, "relay-model").textContent, /^Atelier · qwen · Haute/);
   byId(doc, "relay-text").value = "Et 2 + 2 ?";
   press(page, byId(doc, "relay-text"));
   await until(() => /Réponse ajoutée/.test(byId(doc, "relay-status")?.textContent ?? ""), () => "added: " + byId(doc, "relay-status")?.textContent);
   assert.equal(sent[1].url, "http://127.0.0.1:1234/v1/chat/completions");
   assert.equal(sent[1].body.model, "qwen");
+  assert.equal(sent[1].body.reasoning_effort, "high");
   assert.deepEqual(sent[1].body.messages.map(each => each.role + ": " + each.content),
     ["user: 1 + 1 ?", "assistant: Deux, **bien sûr**.", "user: Et 2 + 2 ?"]);
   archive = await other.eval(bundles["data/store"] + ";store").readArchive(key);

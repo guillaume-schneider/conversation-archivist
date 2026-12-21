@@ -1,5 +1,5 @@
 import type { RelayChoices } from "../../capture/relay";
-import { isDirectApi, type Engine, type TokenUsage } from "../../engines/engine";
+import { apiPower, isDirectApi, type Engine, type TokenUsage } from "../../engines/engine";
 import { engineLedger, type UsageLedger } from "../../data/engine-usage";
 import { engineKey, missingKey } from "../../engines/keys";
 import { counted, refusal, saidOf, streamDeltas, type ChatMessage, type ChatOutcome } from "./openai-session";
@@ -30,6 +30,8 @@ const inputOf = (count: Count) => tokens(count.input_tokens) + tokens(count.cach
 
 export class AnthropicSession {
   private model: string | undefined;
+  /** « output_config.effort », when a power was chosen; otherwise the model's own. */
+  private effort: string | undefined;
   private stopped = false;
   private abort: (() => void) | undefined;
   private busy = false;
@@ -76,8 +78,12 @@ export class AnthropicSession {
     return label;
   }
 
-  async choosePower(): Promise<string | undefined> {
-    return undefined;
+  /** How hard the model thinks (« output_config.effort »), by its word. */
+  async choosePower(label: string): Promise<string | undefined> {
+    const value = apiPower(this.engine, label);
+    if (!value) throw new Error("Puissance « " + label + " » inconnue pour « " + this.engine.name + " »");
+    this.effort = value;
+    return label;
   }
 
   reply(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[] = []): Promise<ChatOutcome> {
@@ -111,7 +117,7 @@ export class AnthropicSession {
       try {
         response = await this.fetchImpl(this.engine.url + "/messages", {
           method: "POST", signal: controller.signal, headers: { "content-type": "application/json", ...headers },
-          body: JSON.stringify({ model: this.model, max_tokens: MAX_TOKENS, ...(system ? { system } : {}), messages, stream: true })
+          body: JSON.stringify({ model: this.model, max_tokens: MAX_TOKENS, ...(system ? { system } : {}), messages, ...(this.effort ? { output_config: { effort: this.effort } } : {}), stream: true })
         });
       } catch (error) {
         if (this.stopped) return { status: "stopped" };

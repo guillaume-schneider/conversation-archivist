@@ -3050,7 +3050,11 @@ async function sendTalk(): Promise<void> {
       const model = state.model ?? engine.model;
       const power = state.power ?? engine.power;
       if (model || power) await prepareEngine(session, model, power);
-    } else if (state.model) await session.chooseModel(state.model);
+    } else {
+      // A local model or an API: its model and power go with the request itself.
+      if (state.model) await session.chooseModel(state.model);
+      if (state.power) await session.choosePower(state.power, 0);
+    }
     const outcome = await session.reply(sent, step => {
       if (!here()) return;
       if (step.phase === "writing") {
@@ -3074,7 +3078,7 @@ async function sendTalk(): Promise<void> {
       const saved = "update" in outcome && outcome.update.status === "updated" ? outcome.update.update.summary : undefined;
       const siteKey = saved?.key ?? (session instanceof RelaySession ? session.archive.key : undefined);
       const siteUrl = saved?.url ?? (session instanceof RelaySession ? session.archive.url : "");
-      const power = site ? state.power ?? engine.power : undefined;
+      const power = state.power ?? (site ? engine.power : undefined);
       const exchange = { question: text, askedAt, answer: { markdown: outcome.markdown, engine: engineRef(engine), ...(model ? { model } : {}), ...(power ? { power } : {}),
         ...("usage" in outcome && outcome.usage ? { usage: outcome.usage } : {}), answeredAt: new Date().toISOString() } };
       // Read again: the folder, tags or brins may have changed while the engine wrote.

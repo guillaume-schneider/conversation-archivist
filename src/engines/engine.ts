@@ -29,6 +29,42 @@ export interface Engine {
   monthlyTokens?: number;
 }
 
+/** A level of power an API takes: the word shown, the value sent. */
+export interface ApiPower {
+  label: string;
+  detail: string;
+  value: string;
+}
+
+/**
+ * How hard an API's model thinks, as its request says it: OpenAI-compatible APIs and Ollama take
+ * « reasoning_effort », Anthropic's « output_config.effort ». A model that does not think refuses it.
+ */
+export const API_POWERS: Record<"openai" | "anthropic", ApiPower[]> = {
+  openai: [
+    { label: "Basse", detail: "Répond vite, réfléchit peu", value: "low" },
+    { label: "Moyenne", detail: "L’équilibre", value: "medium" },
+    { label: "Haute", detail: "Réfléchit longuement", value: "high" }
+  ],
+  anthropic: [
+    { label: "Basse", detail: "Répond vite, réfléchit peu", value: "low" },
+    { label: "Moyenne", detail: "L’équilibre", value: "medium" },
+    { label: "Haute", detail: "Réfléchit davantage", value: "high" },
+    { label: "Très haute", detail: "Pour le code et les longues tâches", value: "xhigh" },
+    { label: "Max", detail: "Sans compter le temps ni les jetons", value: "max" }
+  ]
+};
+
+/** The levels of power this moteur takes from here: an API's; a site's are read on the site. */
+export function apiPowers(engine: Engine): ApiPower[] {
+  return engine.kind === "relay" ? [] : API_POWERS[engine.kind];
+}
+
+/** The value to send for a level chosen by its word, if the moteur takes it. */
+export function apiPower(engine: Engine, label: string | undefined): string | undefined {
+  return label ? apiPowers(engine).find(each => each.label === label)?.value : undefined;
+}
+
 /** The tokens an answer took, as the API counted them: the question with what preceded it, and the reply. */
 export interface TokenUsage {
   input: number;
