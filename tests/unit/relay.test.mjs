@@ -24,6 +24,11 @@ before(async () => {
     build: { write: false, minify: false, rollupOptions: { input: "src/data/engines.ts", preserveEntrySignatures: "strict", output: { format: "iife", name: "engines" } } }
   });
   bundles["data/engines"] = engines.output.find(entry => entry.type === "chunk").code;
+  const store = await build({
+    configFile: false, logLevel: "silent",
+    build: { write: false, minify: false, rollupOptions: { input: "src/data/store.ts", preserveEntrySignatures: "strict", output: { format: "iife", name: "store" } } }
+  });
+  bundles["data/store"] = store.output.find(entry => entry.type === "chunk").code;
 });
 
 /**
@@ -830,6 +835,70 @@ test("a new conversation with the person's engine: its model, then its power, se
   assert.deepEqual(asked, ["model Opus", "power High 1", "send"]);
   await until(() => /Conversation archivée/.test(byId(doc, "relay-status")?.textContent ?? ""), "archived");
   assert.equal(page.localStorage.getItem("archivist.relay.site"), engine.id, "chosen again next time");
+});
+
+test("a new conversation with a local moteur: held here, the whole conversation given at each message, the moteur chosen for each", async t => {
+  const setup = setUp(t, { site: "claude", turns: [], reply: "", address: "?tag=x" });
+  const other = new JSDOM("", { runScripts: "outside-only" }).window;
+  t.after(() => other.close());
+  const page = setup.open();
+  Object.assign(other, { indexedDB: page.indexedDB, IDBKeyRange, structuredClone });
+  other.navigator.locks = { request: (_, options, callback) => callback({}) };
+  const store = other.eval(bundles["data/engines"] + ";engines");
+  const home = await store.saveEngine({ name: "Maison", kind: "openai", url: "http://localhost:11434/v1", model: "llama" });
+  await store.saveEngine({ name: "Atelier", kind: "openai", url: "http://127.0.0.1:1234/v1" });
+  // Two OpenAI-compatible servers, as Ollama and LM Studio answer: what each was sent is noted.
+  const sent = [];
+  const stream = (...parts) => new Response(parts.map(part => "data: " + JSON.stringify({ model: "m", choices: [{ delta: { content: part } }] }) + "\n\n").join("") + "data: [DONE]\n\n");
+  Object.assign(page, { TextDecoder, fetch: async (url, init) => {
+    if (url.endsWith("/models")) return Response.json({ data: [{ id: "llama" }, { id: "qwen" }] });
+    const body = JSON.parse(init.body);
+    sent.push({ url, body });
+    return url.startsWith("http://localhost") ? stream("Deux", ", **bien sûr**.") : stream("Quatre.");
+  } });
+  const doc = page.document;
+  await until(() => !doc.getElementById("list-view").hidden, "list shown");
+  doc.getElementById("new-conversation").click();
+  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector(`main.composing [data-engine="${home.id}"]`), "the local moteur offered");
+  const root = doc.getElementById("reader-content").shadowRoot;
+  root.querySelector(`[data-engine="${home.id}"]`).click();
+  await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Maison ?", "moteur chosen");
+  assert.match(root.querySelector(".heading p").textContent, /tenue ici, dans Brinfolio : Maison répond sur cette machine avec llama/);
+  byId(doc, "relay-text").value = "1 + 1 ?";
+  press(page, byId(doc, "relay-text"));
+  await until(() => /Conversation gardée ici/.test(byId(doc, "relay-status")?.textContent ?? ""), () => "kept: " + byId(doc, "relay-status")?.textContent);
+  assert.equal(setup.windows.length, 0, "no site opened");
+  assert.deepEqual(sent[0].body.messages, [{ role: "user", content: "1 + 1 ?" }]);
+  assert.equal(sent[0].body.model, "llama");
+  assert.match(page.location.search, /^\?key=brinfolio%3A/);
+  const key = decodeURIComponent(page.location.search.slice(5));
+  let archive = await other.eval(bundles["data/store"] + ";store").readArchive(key);
+  assert.equal(archive.provider, "brinfolio");
+  assert.deepEqual(archive.tags, ["x"], "filed where the list was");
+  assert.equal(archive.messages[1].markdown, "Deux, **bien sûr**.");
+  assert.equal(archive.messages[1].engine.name, "Maison");
+  assert.match(root.querySelector("article.message.assistant").textContent, /Deux, bien sûr/);
+
+  // The next message to the other moteur, its model chosen: it is given the whole conversation.
+  assert.match(byId(doc, "relay-model").textContent, /Maison · llama/);
+  byId(doc, "relay-model").click();
+  await until(() => byId(doc, "relay-models").querySelector(`[data-kind="engine"]`), "the moteurs offered");
+  [...byId(doc, "relay-models").querySelectorAll(`[data-kind="engine"]`)].find(item => /Atelier/.test(item.textContent)).click();
+  assert.match(byId(doc, "relay-model").textContent, /Atelier/);
+  byId(doc, "relay-model").click();
+  await until(() => [...byId(doc, "relay-models").querySelectorAll(`[data-kind="model"]`)].length === 2, "its models read");
+  [...byId(doc, "relay-models").querySelectorAll(`[data-kind="model"]`)].find(item => /qwen/.test(item.textContent)).click();
+  assert.match(byId(doc, "relay-model").textContent, /Atelier · qwen/);
+  byId(doc, "relay-text").value = "Et 2 + 2 ?";
+  press(page, byId(doc, "relay-text"));
+  await until(() => /Réponse ajoutée/.test(byId(doc, "relay-status")?.textContent ?? ""), () => "added: " + byId(doc, "relay-status")?.textContent);
+  assert.equal(sent[1].url, "http://127.0.0.1:1234/v1/chat/completions");
+  assert.equal(sent[1].body.model, "qwen");
+  assert.deepEqual(sent[1].body.messages.map(each => each.role + ": " + each.content),
+    ["user: 1 + 1 ?", "assistant: Deux, **bien sûr**.", "user: Et 2 + 2 ?"]);
+  archive = await other.eval(bundles["data/store"] + ";store").readArchive(key);
+  assert.deepEqual(archive.messages.map(each => each.engine?.name ?? "Vous"), ["Vous", "Maison", "Vous", "Atelier"]);
+  assert.deepEqual(archive.tags, ["x"], "kept on the second reply");
 });
 
 test("the first question's page switches site without losing what was typed or where it goes", async t => {

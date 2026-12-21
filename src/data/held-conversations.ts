@@ -96,3 +96,8 @@ export function withExchange(archive: StoredArchive, exchange: Exchange, doc: Do
 export function heldHistory(archive: StoredArchive): { role: "user" | "assistant"; content: string }[] {
   return archive.messages.flatMap(each => each.role === "user" || each.role === "assistant" ? [{ role: each.role, content: each.markdown }] : []);
 }
+
+/** The moteur that wrote the conversation's last reply, to answer the next one unless another is chosen. */
+export function lastEngineId(archive: StoredArchive): string | undefined {
+  return [...archive.messages].reverse().find(each => each.role === "assistant" && each.engine)?.engine?.id;
+}
