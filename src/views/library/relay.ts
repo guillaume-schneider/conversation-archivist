@@ -96,6 +96,8 @@ export class RelaySession extends RefreshSession {
         const replyOnly = newGemini && before === 0 && !!state.conversationKey && state.messageCount === 1;
         const answered = (state.messageCount >= before + 2 || replyOnly) && state.last?.role === "assistant";
         if (!answered) {
+          // A site still thinking (its stop button showing) is waited for, as long as a reply may take.
+          if (state.streaming && Date.now() - started < REPLY_TIMEOUT) continue;
           if (Date.now() - started > FIRST_WORDS_TIMEOUT) return { status: "failed", reason:
             state.last?.role === "user" ? "Question visible, réponse non détectée. Vérifiez la conversation sur le site." :
             "Envoi non confirmé. Vérifiez le site avant de réessayer." };

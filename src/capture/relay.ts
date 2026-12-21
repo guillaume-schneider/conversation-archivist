@@ -119,6 +119,9 @@ const controls: Partial<Record<Provider, SiteControls>> = {
       "button.send-button.stop",
       "button[aria-label='Stop response']",
       "button[aria-label*='arrêter' i]",
+      // Its newer composer: « Interrompre la réponse », in place of the send button.
+      "button[aria-label*='interrompre' i]",
+      "button[aria-label*='stop response' i]",
       "model-response [aria-busy='true']"
     ],
     model: [
