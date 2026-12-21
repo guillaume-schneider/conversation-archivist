@@ -98,3 +98,15 @@ test("without the Analyste in backups: written raw, and a raw copy keeps the dia
   await api.setSetting(api.ANALYST_BACKUP, true);
   assert.equal((await api.keptOutOfBackups()).size, 0);
 });
+
+test("an answer kept here by a local engine is read back; one claiming a site or an archive is not", () => {
+  const engine = { id: "own:q", name: "Qwen local", kind: "openai" };
+  const row = answer => api.serializeConsultations([{ id: "loc", updatedAt: createdAt, turns: [{ createdAt, question: "Q", answers: [answer] }] }]);
+  const kept = { engine, state: "answered", markdown: "R", answeredModel: "qwen3:4b" };
+  assert.equal(api.parseConsultations(row(kept))[0].turns[0].answers[0].answeredModel, "qwen3:4b");
+  assert.throws(() => api.parseConsultations(row({ ...kept, site: "claude" })));
+  assert.throws(() => api.parseConsultations(row({ ...kept, state: "saved" })));
+  assert.throws(() => api.parseConsultations(row({ ...kept, source: turn.answers[0].source })));
+  assert.throws(() => api.parseConsultations(row({ state: "answered", markdown: "R", site: "claude" })), "a site's relay never answers in place");
+  assert.throws(() => api.parseConsultations(row({ markdown: "R", state: "saved" })), "no site, no engine");
+});

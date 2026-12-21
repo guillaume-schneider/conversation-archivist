@@ -1,6 +1,6 @@
 import { providerIcon } from "../../shared/provider-icons";
 import { action } from "./consultation-reader";
-import { availableModels, previous, type Consultation } from "./consultations";
+import { availableModels, continues, previous, type Consultation } from "./consultations";
 import type { Engine } from "../../engines/engine";
 
 /** Each switch controls the recipient: an engine. Opening a model menu never adds a recipient. */
@@ -163,7 +163,7 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
       dismiss();
       for (const c of choices) {
         const prior = previous(current(), c.engine.id);
-        c.box.checked = !!prior?.source;
+        c.box.checked = continues(prior);
         c.value = prior?.requestedModel && prior.requestedModel !== c.engine.model ? prior.requestedModel : "";
         c.items = [];
         c.loading = false;
@@ -177,9 +177,9 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
       all.hidden = choices.every(c => c.box.checked);
       for (const c of choices) {
         const name = c.engine.name;
-        const fresh = current().turns.length && !previous(current(), c.engine.id)?.source;
+        const fresh = current().turns.length && !continues(previous(current(), c.engine.id));
         c.box.disabled = busy;
-        c.label.title = fresh ? name + " · Nouveau fil" : name;
+        c.label.title = fresh ? name + " · Nouvelle conversation" : name;
         c.trigger.hidden = !c.box.checked;
         c.trigger.disabled = busy;
         const caption = c.value || c.engine.model || "Par défaut";

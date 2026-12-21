@@ -13,8 +13,8 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** 2: places, setRoot, browse and copies. 3: agentSessions and agentRead. */
-export const VERSION = 3;
+/** 2: places, setRoot, browse and copies. 3: agentSessions and agentRead. 4: chatModels, chatStart, chatRead and chatStop. */
+export const VERSION = 4;
 export const FOLDER_NAME = "Conversation Archivist";
 const CHUNK = 600 * 1024; // 800 KB once in base64: under the 1 MB reply limit.
 
@@ -241,6 +241,89 @@ export async function agentSessions(folder = claudeProjects()) {
   return { folder, sessions };
 }
 
+/**
+ * Moteurs (docs/moteurs.md): a model served on this computer, such as Ollama or LM Studio, through
+ * its OpenAI-compatible API. Asked from here, the request has no Origin, which Ollama refuses from an
+ * extension unless OLLAMA_ORIGINS says otherwise. A reply is started, then read as it is written:
+ * the host answers one request at a time, and a long reply must not hold the base's writes.
+ */
+const chats = new Map();
+let nextChat = 1;
+/** A reply nobody read for this long is forgotten (its page was closed). */
+const CHAT_IDLE = 10 * 60_000;
+
+export function engineUrl(url) {
+  const parsed = typeof url === "string" ? URL.parse(url) : null;
+  if (!parsed || !["http:", "https:"].includes(parsed.protocol)) throw new Error("Adresse du moteur refusée");
+  return parsed.href.replace(/\/$/, "");
+}
+
+export async function chatModels(request, fetchImpl = fetch) {
+  const response = await fetchImpl(engineUrl(request.url) + "/models", { signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error("Le moteur répond " + response.status + " à la liste des modèles");
+  const data = await response.json();
+  return { models: (Array.isArray(data?.data) ? data.data : []).map(model => String(model?.id ?? "")).filter(Boolean) };
+}
+
+/** The text an OpenAI-compatible stream adds, event by event (« data: {...} »). */
+export function streamDeltas(buffer, onEvent) {
+  const lines = buffer.split("\n");
+  const rest = lines.pop() ?? "";
+  for (const line of lines) {
+    const data = line.trim().startsWith("data:") ? line.trim().slice(5).trim() : "";
+    if (!data || data === "[DONE]") continue;
+    try { onEvent(JSON.parse(data)); } catch { /* a line cut by the network is joined to the next read */ }
+  }
+  return rest;
+}
+
+export function chatStart(request, fetchImpl = fetch) {
+  const url = engineUrl(request.url) + "/chat/completions";
+  if (!Array.isArray(request.messages) || !request.messages.length) throw new Error("Aucun message à envoyer");
+  for (const [id, job] of chats) if (Date.now() - job.touched > CHAT_IDLE) { job.controller.abort(); chats.delete(id); }
+  const job = { text: "", done: false, controller: new AbortController(), touched: Date.now() };
+  const id = String(nextChat++);
+  chats.set(id, job);
+  void (async () => {
+    try {
+      const response = await fetchImpl(url, {
+        method: "POST", signal: job.controller.signal, headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...(request.model ? { model: request.model } : {}), messages: request.messages, stream: true })
+      });
+      if (!response.ok) throw new Error("Le moteur répond " + response.status + " : " + (await response.text().catch(() => "")).slice(0, 300));
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for await (const chunk of response.body) {
+        buffer = streamDeltas(buffer + decoder.decode(chunk, { stream: true }), event => {
+          if (typeof event?.model === "string") job.model = event.model;
+          const delta = event?.choices?.[0]?.delta?.content;
+          if (typeof delta === "string") job.text += delta;
+        });
+      }
+    } catch (error) {
+      if (!job.controller.signal.aborted) job.error = error instanceof Error ? error.message : String(error);
+    } finally {
+      job.done = true;
+    }
+  })();
+  return { chat: id };
+}
+
+export function chatRead(request) {
+  const job = chats.get(String(request.chat));
+  if (!job) throw new Error("Réponse inconnue ou oubliée");
+  job.touched = Date.now();
+  if (job.done) chats.delete(String(request.chat));
+  return { text: job.text, done: job.done, ...(job.model ? { model: job.model } : {}), ...(job.error ? { failed: job.error } : {}) };
+}
+
+export function chatStop(request) {
+  const job = chats.get(String(request.chat));
+  job?.controller.abort();
+  chats.delete(String(request.chat));
+  return {};
+}
+
 /** One part of a file, in base64: replies may not exceed 1 MB. */
 async function readPart(path, offset) {
   const file = await open(path, "r");
@@ -316,6 +399,14 @@ export async function handle(root, request, config = CONFIG) {
       if (request.final) await replace(temporary, path);
       return {};
     }
+    case "chatModels":
+      return chatModels(request);
+    case "chatStart":
+      return chatStart(request);
+    case "chatRead":
+      return chatRead(request);
+    case "chatStop":
+      return chatStop(request);
     case "remove":
       if (!request.path) throw new Error("Chemin refusé");
       await rm(inside(root, request.path), { recursive: Boolean(request.recursive), force: true });

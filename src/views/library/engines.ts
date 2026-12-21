@@ -1,18 +1,39 @@
+import type { RelayChoices } from "../../capture/relay";
 import type { Answer } from "../../data/consultations";
 import type { Engine } from "../../engines/engine";
-import { RelaySession } from "./relay";
+import { OpenAiSession, type ChatMessage, type ChatOutcome } from "./openai-session";
+import { RelaySession, type RelayOutcome, type RelayProgress, type RelayTarget } from "./relay";
+
+export type { ChatMessage } from "./openai-session";
 
 /**
  * What the archives page asks of an engine: send a question and follow the answer, read and pick
- * its models, stop, close. Shaped on the relay, the only engine that runs yet: one that keeps no
- * dialogue of its own will be given the history when local models come (docs/moteurs.md, step 3).
+ * its models, stop, close. A relay answers in a conversation on its site, archived (`update`); an
+ * engine that keeps no dialogue is given the exchanges before (`history`) and answers in place.
  */
-export type EngineSession = Pick<RelaySession, "reply" | "stop" | "close" | "archive" | "chooseModel" | "choosePower" | "models">;
+export type EngineOutcome = RelayOutcome | ChatOutcome;
+
+export interface EngineSession {
+  reply(text: string, progress: (step: RelayProgress) => void, history?: ChatMessage[]): Promise<EngineOutcome>;
+  models(): Promise<RelayChoices>;
+  chooseModel(label: string): Promise<string | undefined>;
+  choosePower(label: string, index: number): Promise<string | undefined>;
+  stop(): void;
+  close(): Promise<void>;
+  /** The conversation on the site, for a relay. */
+  readonly archive?: RelayTarget | undefined;
+}
+
+/** Engines that can answer from here: the relays, and OpenAI-compatible ones (a local model). */
+export function canAnswer(engine: Engine): boolean {
+  return engine.kind === "relay" ? !!engine.site : engine.kind === "openai" && !!engine.url;
+}
 
 /** A session with this engine: in the answer's conversation when there is one, otherwise a new one. */
 export function openEngine(engine: Engine, source?: Answer["source"]): EngineSession {
-  if (engine.kind !== "relay" || !engine.site) throw new Error("« " + engine.name + " » ne peut pas encore répondre d’ici.");
-  return source ? new RelaySession({ ...source, provider: engine.site }) : RelaySession.fresh(engine.site);
+  if (!canAnswer(engine)) throw new Error("« " + engine.name + " » ne peut pas encore répondre d’ici.");
+  if (engine.kind === "openai") return new OpenAiSession(engine);
+  return source ? new RelaySession({ ...source, provider: engine.site! }) : RelaySession.fresh(engine.site!);
 }
 
 /**

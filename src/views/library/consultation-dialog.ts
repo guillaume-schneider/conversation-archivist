@@ -16,12 +16,14 @@ import "../export/reader-controls.css";
 import "./consultation-reply.css";
 import { answerEngine, answerName } from "../../engines/engine";
 import { listEngines } from "../../data/engines";
-import { ConsultationRun, forget, hasAnalyst, withoutAnalyst, listConsultations, previous, save, sites,
+import { ConsultationRun, continues, forget, hasAnalyst, withoutAnalyst, listConsultations, previous, save, sites,
   type Answer, type Consultation, type Turn } from "./consultations";
 import { newConversationUrls, type RelayProgress } from "./relay";
 
 const phases = { opening: "Connexion…", sending: "Envoi…", waiting: "En attente…", writing: "Rédaction…", saving: "Archivage…" };
-const states = { saved: "Archivée", unsaved: "Archive non mise à jour", pending: "Suivi interrompu", failed: "Échec", stopped: "Suivi arrêté" };
+const states = { saved: "Archivée", answered: "Gardée ici", unsaved: "Archive non mise à jour", pending: "Suivi interrompu", failed: "Échec", stopped: "Suivi arrêté" };
+/** Answered as it should: archived on its site, or kept here by an engine that has no site. */
+const done = (answer: Answer) => answer.state === "saved" || answer.state === "answered";
 
 export async function openConsultations(initialId = "", selectedRow?: (id: string) => void, signal?: AbortSignal,
   analystEnabled = false, exportZip?: (row: Consultation, button: HTMLButtonElement) => Promise<void>) {
@@ -180,11 +182,11 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       models.update(busy);
       insert.hidden = !row.turns.length;
       insert.disabled = busy;
-      const newSites = targets.filter(engine => !previous(row, engine.id)?.source).map(engine => engine.name);
+      const newSites = targets.filter(engine => !continues(previous(row, engine.id))).map(engine => engine.name);
       note.textContent = run ? "Gardez cet onglet ouvert." : models.pending ? "Lecture des modèles en cours…" :
         !enough ? (row.turns.length ? "Choisissez un destinataire." : "Choisissez au moins deux sites.") :
         !row.turns.length ? "Seuls les sites sélectionnés recevront votre question." :
-        newSites.length ? "Nouveau fil pour " + newSites.join(", ") :
+        newSites.length ? "Nouvelle conversation pour " + newSites.join(", ") :
         targets.length === 1 ? "Répondre uniquement à " + targets[0]!.name :
         "Chaque site conserve son propre historique.";
     }
@@ -291,12 +293,12 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
         target.type = "button";
         target.disabled = !!run;
         target.onclick = () => {
-          const retry = answer.state !== "saved";
+          const retry = !done(answer);
           if (retry && input.value.trim() && input.value !== turn.question && !confirm("Remplacer le brouillon par la question précédente ?")) return;
           for (const { engine, box } of choices) box.checked = engine.id === answerEngine(answer).id;
           if (retry) input.value = turn.question;
           update();
-          if (retry) note.textContent = "Vérifiez sur " + sites[answer.site] + " si la question est déjà partie avant de renvoyer.";
+          if (retry) note.textContent = answer.site ? "Vérifiez sur " + sites[answer.site] + " si la question est déjà partie avant de renvoyer." : "";
           collapse(false);
           input.focus();
         };
@@ -316,20 +318,20 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
         card.append(footer);
         const render = streamAnswer(body, answer, measure);
         const draw = (step?: RelayProgress) => {
-          status.textContent = step ? phases[step.phase] : answer.state === "saved" ? "" :
+          status.textContent = step ? phases[step.phase] : done(answer) ? "" :
             [states[answer.state], answer.reason].filter(Boolean).join(" · ");
-          error.hidden = !!step || answer.state === "saved" || turn.answers.length < 3;
+          error.hidden = !!step || done(answer) || turn.answers.length < 3;
           ask.hidden = !answer.markdown;
           ask.disabled = !!run;
           render(step);
           target.hidden = !!step;
           if (!step && answer.state === "saved") footer.insertBefore(answerActions(answer, body), analystEnabled ? ask : target);
-          target.textContent = answer.state === "saved" ? "Répondre à " + sites[answer.site] : "Préparer une relance";
-          card.classList.toggle("issue", !step && answer.state !== "saved");
+          target.textContent = done(answer) ? "Répondre à " + answerName(answer) : "Préparer une relance";
+          card.classList.toggle("issue", !step && !done(answer));
           if (answer.source) {
             link.href = "?key=" + encodeURIComponent(answer.source.key);
             link.hidden = false;
-          } else if (!step) {
+          } else if (!step && answer.site) {
             const home = newConversationUrls[answer.site]!;
             const url = URL.parse(answer.siteUrl ?? "");
             link.href = url?.origin === new URL(home).origin ? url.href : home;

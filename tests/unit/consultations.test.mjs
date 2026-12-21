@@ -170,7 +170,27 @@ test("an engine's own model and power are set on the site and confirmed; each en
   assert.deepEqual(calls.filter(c => c[1] === "reply").map(c => [c[0], c[2]]).sort(), [["own:high", "own:high"], ["relay:claude", "relay:claude"]]);
   await new ConsultationRun(open(["Low"])).send(row, "Sans puissance", [high], noop, noop);
   assert.match(row.turns[2].answers[0].reason, /Puissance « High » introuvable/);
-  await assert.rejects(new ConsultationRun(open([])).send(row, "Local", [{ id: "own:q", name: "Qwen local", kind: "openai", url: "http://localhost:11434/v1" }], noop, noop), /pas encore répondre/);
+  await assert.rejects(new ConsultationRun(open([])).send(row, "Clé", [{ id: "own:a", name: "Sonnet API", kind: "anthropic", url: "https://api.anthropic.com" }], noop, noop), /pas encore répondre/);
+});
+
+test("a local engine answers in place: kept here, given its own earlier exchanges, its model noted", async () => {
+  const row = { id: "local", turns: [] };
+  const qwen = { id: "own:q", name: "Qwen local", kind: "openai", url: "http://localhost:11434/v1" };
+  const given = [];
+  const open = ({ id }, source) => ({
+    async reply(text, draw, history = []) {
+      given.push([id, source, history.map(m => m.role + ":" + m.content)]);
+      if (id === "own:q") { draw({ phase: "writing", markdown: "Loc", html: "" }); return { status: "done", markdown: "Local " + text, model: "qwen3:4b" }; }
+      return done(id);
+    },
+    async close() {}
+  });
+  await new ConsultationRun(open).send(row, "Un", [qwen, relay("claude")], noop, noop);
+  const [local, site] = row.turns[0].answers;
+  assert.deepEqual([local.site, local.state, local.answeredModel, local.markdown, local.source], [undefined, "answered", "qwen3:4b", "Local Un", undefined]);
+  assert.equal(site.state, "saved");
+  await new ConsultationRun(open).send(row, "Deux", [qwen], noop, noop);
+  assert.deepEqual(given.at(-1), ["own:q", undefined, ["user:Un", "assistant:Local Un"]], "its own exchanges, not the site's");
 });
 
 test("the Analyste's model is chosen on its own thread, and confirmed before sending", async () => {

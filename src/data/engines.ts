@@ -61,7 +61,7 @@ export function cleanEngine(engine: Partial<Engine>): Engine | undefined {
   }
   const model = text(engine.model), power = text(engine.power);
   if (model) clean.model = model;
-  if (power) clean.power = power;
+  if (power && clean.kind === "relay") clean.power = power;
   const tokens = engine.contextTokens;
   if (typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens > 0) clean.contextTokens = tokens;
   return clean;
@@ -70,7 +70,7 @@ export function cleanEngine(engine: Partial<Engine>): Engine | undefined {
 /** Creates (no id) or changes an engine; a site's relay renamed is kept under the site's id. */
 export async function saveEngine(engine: Omit<Engine, "id"> & { id?: string }): Promise<Engine> {
   const clean = cleanEngine({ ...engine, id: engine.id ?? "own:" + crypto.randomUUID() });
-  if (!clean) throw new Error("Vérifiez le nom et le site de ce moteur.");
+  if (!clean) throw new Error(engine.kind === "relay" ? "Vérifiez le nom et le site de ce moteur." : "Vérifiez le nom et l’adresse de ce moteur (http://… ou https://…).");
   await updateSetting<EngineRecord[]>(KEY, records => {
     const list = records ?? [];
     const before = list.find(record => record.id === clean.id);

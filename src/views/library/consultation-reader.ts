@@ -94,7 +94,8 @@ export function comparison(turn: Turn, grid: HTMLElement, tools: HTMLElement, nu
   if (cards.length > 2) tools.append(toggle);
   const picks = cards.map((card, i) => {
     const heading = card.querySelector("strong")!;
-    heading.innerHTML = providerIcon(turn.answers[i]!.site);
+    const site = turn.answers[i]!.site;
+    heading.innerHTML = site ? providerIcon(site) : "";
     const select = document.createElement("select");
     select.setAttribute("aria-label", "Réponse à comparer");
     names.forEach((name, j) => select.add(new Option(name, String(j))));

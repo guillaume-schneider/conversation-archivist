@@ -12,7 +12,7 @@ function draft(turn: Turn, replies: Turn["answers"]) {
 
 /** The Analyste on one turn of a consultation: its dialogue is kept in the turn's `analysis`. */
 export function discuss(row: Consultation, turn: Turn, dialog: HTMLElement, passage?: string, composition = "", signal?: AbortSignal, disable = () => {}) {
-  const replies = turn.answers.filter(a => a.markdown && (a.state === "saved" || a.state === "unsaved"));
+  const replies = turn.answers.filter(a => a.markdown && (a.state === "saved" || a.state === "unsaved" || a.state === "answered"));
   return openAnalystPanel(dialog, {
     label: "Analyste de la consultation",
     topic: turn.question,

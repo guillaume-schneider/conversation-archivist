@@ -3,7 +3,7 @@ import { moveArchive } from "../../data/folders";
 import type { StoredArchive } from "../../data/schema";
 import { listEngines } from "../../data/engines";
 import type { Engine } from "../../engines/engine";
-import { openEngine, prepareEngine } from "./engines";
+import { canAnswer, openEngine, prepareEngine } from "./engines";
 import { inFolder } from "./fil-view";
 import { makeProposals, parseProposals, proposalRequest } from "./fil-proposals";
 import { relayProviders, type RelayProgress } from "./relay";
@@ -48,7 +48,7 @@ export const relaySend: Send = async (engine, text, progress, signal) => {
     if (signal.aborted) return { stopped: true };
     const outcome = await session.reply(text, step => progress(step.phase));
     if (outcome.status === "done") {
-      return { markdown: outcome.markdown, ...(outcome.update.status === "updated" ? { key: outcome.update.update.summary.key } : {}) };
+      return { markdown: outcome.markdown, ...("update" in outcome && outcome.update.status === "updated" ? { key: outcome.update.update.summary.key } : {}) };
     }
     if (outcome.status === "stopped") return { stopped: true, ...(outcome.markdown ? { markdown: outcome.markdown } : {}) };
     return { failed: outcome.reason, ...(outcome.markdown ? { markdown: outcome.markdown } : {}) };
@@ -61,8 +61,8 @@ export async function openFilProposals(hooks: ProposalHooks): Promise<void> {
   const { archive } = hooks;
   const folder = archive.folderId ?? "none";
   const given = (await listFils()).filter(fil => inFolder(fil, folder) && contextStatuses.includes(fil.status));
-  // The engines that can open a conversation from here; the one chosen last (before engines: a site, read as its relay).
-  const engines = (await listEngines()).filter(engine => engine.kind === "relay" && engine.site && relayProviders.has(engine.site));
+  // The engines that can answer from here; the one chosen last (before engines: a site, read as its relay).
+  const engines = (await listEngines()).filter(engine => canAnswer(engine) && (engine.kind !== "relay" || relayProviders.has(engine.site!)));
   if (!engines.length) throw new Error("Aucun site ne permet encore d’ouvrir une conversation d’ici.");
   const stored = localStorage.getItem(SITE) ?? "";
   const last = stored.includes(":") ? stored : stored && "relay:" + stored;

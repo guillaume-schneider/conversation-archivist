@@ -2,7 +2,7 @@ import { readArchive } from "../../data/store";
 import { messageRevision, save, type Answer, type Consultation, type Turn } from "../../data/consultations";
 export * from "../../data/consultations";
 import { answerEngine, engineRef, type Engine } from "../../engines/engine";
-import { openEngine, prepareEngine, type EngineSession } from "./engines";
+import { canAnswer, openEngine, prepareEngine, type ChatMessage, type EngineSession } from "./engines";
 import type { RelayProgress } from "./relay";
 
 /** The last answer this engine gave in the consultation: its conversation is where the next question goes. */
@@ -11,6 +11,11 @@ export function previous(row: Consultation, engineId: string) {
     const answer = turn.answers.find(item => answerEngine(item).id === engineId);
     if (answer) return answer;
   }
+}
+
+/** The engine has its conversation going: archived on its site, or kept here by an engine that has none. */
+export function continues(answer: Answer | undefined): boolean {
+  return !!answer && (!!answer.source || answer.state === "answered");
 }
 
 export async function availableModels(row: Consultation, engine: Engine) {
@@ -51,7 +56,7 @@ export class ConsultationRun {
     started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void, model?: string) {
     const analyst = turns.at(-1)?.answers[0];
     if (recipients.length !== 1) throw new Error("Choisissez un analyste pour cette question.");
-    if (analyst?.source && answerEngine(analyst).id !== recipients[0]!.id) throw new Error("Ce dialogue appartient à un autre moteur.");
+    if (continues(analyst) && answerEngine(analyst!).id !== recipients[0]!.id) throw new Error("Ce dialogue appartient à un autre moteur.");
     return this.relay({ turns, persist, source: () => analyst?.source }, question, recipients, started, progress,
       model ? { [recipients[0]!.id]: model } : {});
   }
@@ -61,7 +66,7 @@ export class ConsultationRun {
     progress: (answer: Answer, step?: RelayProgress) => void, models: Record<string, string> = {}) {
     const targets = unique(recipients);
     if (!question.trim() || !targets.length || targets.length !== recipients.length) throw new Error("Vérifiez la question et les destinataires.");
-    const silent = targets.find(engine => engine.kind !== "relay" || !engine.site);
+    const silent = targets.find(engine => !canAnswer(engine));
     if (silent) throw new Error("« " + silent.name + " » ne peut pas encore répondre d’ici.");
     const { turns } = log;
     const engines = new Map<Answer, Engine>();
@@ -70,7 +75,7 @@ export class ConsultationRun {
       answers: targets.map(engine => {
         const source = log.source(engine);
         const requestedModel = models[engine.id] || engine.model;
-        const answer: Answer = { site: engine.site!, engine: engineRef(engine), state: "pending", markdown: "",
+        const answer: Answer = { ...(engine.kind === "relay" ? { site: engine.site! } : {}), engine: engineRef(engine), state: "pending", markdown: "",
           ...(source ? { source: { key: source.key, url: source.url } } : {}), ...(requestedModel ? { requestedModel } : {}) };
         engines.set(answer, engine);
         return answer;
@@ -102,9 +107,13 @@ export class ConsultationRun {
         const result = await session.reply(turn.question, step => {
           if (step.phase === "writing") answer.markdown = step.markdown;
           progress(answer, step);
-        });
+        }, history(turns.slice(0, -1), engine.id));
         answer.markdown = result.markdown ?? answer.markdown;
-        if (result.status === "done") {
+        if (result.status === "done" && !("update" in result)) {
+          // Kept here: the engine has no conversation of its own to archive.
+          answer.state = "answered";
+          if (result.model) answer.answeredModel = result.model;
+        } else if (result.status === "done") {
           if (result.update.status === "updated") {
             const { key, url } = result.update.update.summary;
             answer.source = { key, url };
@@ -141,6 +150,19 @@ export class ConsultationRun {
     const failed = results.find(item => item.status === "rejected");
     if (failed) throw failed.reason;
   }
+}
+
+/**
+ * What an engine that keeps no dialogue is given before the question: its own earlier exchanges in
+ * this consultation or dialogue, as the conversation it would have kept.
+ */
+export function history(turns: Turn[], engineId: string): ChatMessage[] {
+  return turns.flatMap(turn => {
+    const answer = turn.answers.find(each => answerEngine(each).id === engineId);
+    return answer?.state === "answered" && answer.markdown.trim()
+      ? [{ role: "user" as const, content: turn.question }, { role: "assistant" as const, content: answer.markdown }]
+      : [];
+  });
 }
 
 /** Each engine once: two copies of one engine would write in the same conversation. */

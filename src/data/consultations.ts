@@ -7,12 +7,19 @@ import { later } from "./records";
 export const sites = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
 export type Site = keyof typeof sites;
 export interface Answer {
-  site: Site;
+  /** The site a relay wrote on; none for an engine that answers in place, such as a local model. */
+  site?: Site;
   /** Who answered (docs/moteurs.md). Absent from answers given before engines: their site's relay. */
   engine?: EngineRef;
-  state: "pending" | "saved" | "failed" | "stopped" | "unsaved";
+  /**
+   * saved: archived as a conversation on the site (a relay); unsaved: answered there, archive not
+   * brought up to date; answered: kept here, the engine having no conversation of its own to archive.
+   */
+  state: "pending" | "saved" | "failed" | "stopped" | "unsaved" | "answered";
   markdown: string;
   requestedModel?: string;
+  /** The model the engine says answered, when it says so. */
+  answeredModel?: string;
   siteUrl?: string;
   reason?: string;
   source?: { key: string; url: string; messageId?: string; revision?: number; capturedAt?: string };

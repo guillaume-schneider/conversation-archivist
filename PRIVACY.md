@@ -22,13 +22,14 @@ Dans le lecteur d’une conversation, « ✧ Analyste » fonctionne de même : l
 - **Vos réglages** : dossiers et tags de vos archives, choix de la base, préférences de synchronisation.
 - **Les sessions de Claude Code que vous importez** : les fichiers que vous choisissez, lus dans le navigateur, ou, si vous activez « Archiver mes sessions Claude Code », celles des projets cochés, que le programme de la base centrale lit dans `~/.claude/projects` (et nulle part ailleurs) à chaque synchronisation. Ce qu’ils contiennent (vos demandes, les réponses de l’agent, les commandes lancées et ce qu’elles ont rendu, raccourci) est gardé comme une archive, avec le nom du dossier de travail et sa branche git.
 - **Les messages que vous envoyez depuis l’extension** (« Répondre », « Nouvelle conversation ») : ils sont transmis au site que vous avez choisi (ChatGPT, Claude ou Gemini), dans une fenêtre de ce site, exactement comme si vous les tapiez sur sa page. « Tirer les fils » envoie de même, au site choisi, une conversation archivée et les fils validés ou à vérifier de son dossier : le texte entier est montré, et modifiable, avant de partir.
+- **Les moteurs que vous déclarez** (« Paramètres → Moteurs ») : leur nom, leur genre, leur site ou leur adresse, leur modèle, gardés et copiés dans `moteurs.json` avec vos sauvegardes. Un moteur « modèle local » (Ollama, LM Studio…) reçoit ce que vous lui envoyez, à l’adresse que vous avez indiquée, par exemple `http://localhost:11434/v1` : sur cette adresse, rien ne quitte votre ordinateur. Ses réponses sont gardées dans votre navigateur avec la consultation ou le dialogue de l’Analyste. Si la base centrale est installée, c’est elle qui transmet la demande à cette adresse, et à aucune autre.
 
 ## Où sont gardées les données
 
 - **Dans votre navigateur**, dans le stockage de l’extension (IndexedDB), sur votre ordinateur.
 - **Selon votre choix**, une copie va aussi :
   - dans un dossier de votre ordinateur que vous avez choisi, ou dans `Téléchargements/Conversation Archivist` ;
-  - dans la base centrale, un programme installé sur votre ordinateur qui n’écrit que dans son dossier et ne communique avec aucun serveur ;
+  - dans la base centrale, un programme installé sur votre ordinateur qui n’écrit que dans son dossier et ne communique avec aucun serveur, sauf, à votre demande, avec l’adresse d’un moteur que vous avez déclaré ;
   - dans votre Google Drive, si vous vous y connectez (voir ci-dessous).
 
 Supprimer l’extension efface les archives gardées dans le navigateur ; les copies que vous avez choisies restent là où elles sont.

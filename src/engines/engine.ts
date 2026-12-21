@@ -75,11 +75,14 @@ export function engineRef(engine: Engine): EngineRef {
 }
 
 /** Who wrote an answer: its engine, or, for an answer from before engines, its site's relay. */
-export function answerEngine(answer: { site: Site; engine?: EngineRef }): EngineRef {
-  return answer.engine ?? engineRef(relayEngine(answer.site));
+type Authored = { site?: Site | undefined; engine?: EngineRef | undefined };
+
+/** Who wrote an answer: its engine, or, for an answer from before engines, its site's relay (a valid record has one or the other). */
+export function answerEngine(answer: Authored): EngineRef {
+  return answer.engine ?? engineRef(relayEngine(answer.site ?? "claude"));
 }
 
-export function answerName(answer: { site: Site; engine?: EngineRef }): string {
+export function answerName(answer: Authored): string {
   return answerEngine(answer).name;
 }
 

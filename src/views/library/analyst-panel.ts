@@ -1,6 +1,6 @@
 import { streamAnswer } from "./consultation-stream";
 import type { RelayProgress } from "./relay";
-import { ConsultationRun, type Answer, type Turn } from "./consultations";
+import { ConsultationRun, continues, type Answer, type Turn } from "./consultations";
 import { openEngine } from "./engines";
 import { answerEngine, answerName, type Engine } from "../../engines/engine";
 import { listEngines } from "../../data/engines";
@@ -95,8 +95,8 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     engines = list;
     for (const engine of list) select.add(new Option(engine.name, engine.id));
     const last = source.history()?.at(-1)?.answers[0];
-    if (last?.source && !list.some(engine => engine.id === answerEngine(last).id)) {
-      const gone = new Option(answerName(last) + " (supprimé)", answerEngine(last).id);
+    if (continues(last) && !list.some(engine => engine.id === answerEngine(last!).id)) {
+      const gone = new Option(answerName(last!) + " (supprimé)", answerEngine(last!).id);
       gone.disabled = true;
       select.add(gone);
     }
@@ -160,7 +160,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   // A request speaks of « the joined conversation »: at a dialogue's start, it joins it if nothing is.
   // Later questions go on the same thread, where the site already has it.
   ideas.append(...source.requests.map(request => action(request.label, () => {
-    const fresh = !source.history()?.at(-1)?.answers[0]?.source;
+    const fresh = !continues(source.history()?.at(-1)?.answers[0]);
     const about = fresh && !joined && request.context ? source.contexts.find(each => each.id === request.context)?.text() : "";
     if (about) joined = true;
     insert(...(about ? [about] : []), request.text);
@@ -236,8 +236,8 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   function update() {
     off.disabled = !!run || saving;
     const last = source.history()?.at(-1)?.answers[0];
-    if (last?.source) select.value = answerEngine(last).id;
-    select.disabled = !!run || !!last?.source;
+    if (continues(last)) select.value = answerEngine(last!).id;
+    select.disabled = !!run || continues(last);
     close.disabled = field.disabled = context.disabled = memory.disabled = !!run || saving;
     for (const button of ideas.querySelectorAll("button")) button.disabled = !!run || saving;
     stop.hidden = !run;
@@ -247,10 +247,14 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     }
     model.disabled = !!run || saving || !chosen();
     model.options[0]!.text = chosen()?.model ? "Modèle du moteur : " + chosen()!.model : "Modèle par défaut";
+    // Measured against the engine's context when it says it (a local model), otherwise against what sites take.
     const tokens = estimateTokens(field.value);
+    const room = chosen()?.contextTokens;
+    const long = tokens > (room ?? 60000);
     volume.textContent = field.value.trim() ? "≈ " + tokens.toLocaleString("fr-FR") + " tokens" +
-      (tokens > 60000 ? " · long : certains sites coupent ou refusent un tel volume. Rien n’est retiré sans vous ; réduisez la portée au besoin." : "") : "";
-    volume.classList.toggle("long", tokens > 60000);
+      (!long ? "" : room ? " · plus que la taille de contexte de « " + chosen()!.name + " » (" + room.toLocaleString("fr-FR") + ") : le début ou la fin sera perdu. Rien n’est retiré sans vous ; réduisez la portée au besoin."
+        : " · long : certains sites coupent ou refusent un tel volume. Rien n’est retiré sans vous ; réduisez la portée au besoin.") : "";
+    volume.classList.toggle("long", long);
     send.disabled = !!run || saving || !chosen() || !field.value.trim();
     send.textContent = chosen() ? "Envoyer à " + chosen()!.name : "Envoyer";
   }
@@ -274,7 +278,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     const draw = (step?: RelayProgress) => {
       render(step);
       status.textContent = answerName(reply) + " · " + (reply.reason ?? ({
-        saved: "Archivée", pending: run ? "En cours…" : "Suivi interrompu",
+        saved: "Archivée", answered: "Gardée ici", pending: run ? "En cours…" : "Suivi interrompu",
         unsaved: "Non archivée", stopped: "Suivi arrêté", failed: "Échec"
       })[reply.state]);
       if (reply.state === "saved" && !step && !kept) { kept = true; footer.append(answerActions(reply, body)); }
@@ -283,10 +287,10 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     return draw;
   }
   source.history()?.forEach(append);
-  if (!source.history()?.at(-1)?.answers[0]?.source) {
+  if (!continues(source.history()?.at(-1)?.answers[0])) {
     const notice = document.createElement("div");
     notice.className = "analysis-preview";
-    notice.textContent = "Le site choisi recevra ce brouillon dans un nouveau fil, avec le modèle choisi. Retirez les passages que vous ne souhaitez pas partager.";
+    notice.textContent = "Le moteur choisi recevra ce brouillon dans une nouvelle conversation, avec le modèle choisi. Retirez les passages que vous ne souhaitez pas partager.";
     history.append(notice);
     const topic = document.createElement("h3");
     topic.textContent = source.topic;

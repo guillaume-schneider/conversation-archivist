@@ -15,14 +15,19 @@ export function validTurn(turn: Turn, analysis = false): boolean {
   return !!turn && typeof turn.question === "string" && validDate(turn.createdAt) &&
     (turn.archiveVersion === undefined || (analysis && validDate(turn.archiveVersion))) &&
     Array.isArray(turn.answers) && turn.answers.length > 0 && turn.answers.every(a => {
-      if (!a || !Object.hasOwn(sites, a.site) || typeof a.markdown !== "string" ||
-          !["pending","stopped","failed","unsaved","saved"].includes(a.state) ||
-          ![a.requestedModel,a.reason,a.siteUrl].every(x => x === undefined || typeof x === "string") ||
+      if (!a || typeof a.markdown !== "string" ||
+          ![a.requestedModel,a.answeredModel,a.reason,a.siteUrl].every(x => x === undefined || typeof x === "string") ||
           (a.engine !== undefined && !validEngineRef(a.engine))) return false;
+      // An engine with no site (a local model) answers here: no site, no archive.
+      if (a.engine && a.engine.kind !== "relay") {
+        return a.site === undefined && a.source === undefined && ["pending","stopped","failed","answered"].includes(a.state);
+      }
+      if (!a.site || !Object.hasOwn(sites, a.site) || !["pending","stopped","failed","unsaved","saved"].includes(a.state)) return false;
       if (!a.source) return a.state !== "saved";
+      const site = a.site;
       const {key,url,messageId,revision,capturedAt} = a.source;
-      return typeof key === "string" && key.startsWith(a.site + ":") && /^[a-z]+:[\w-]+$/.test(key) &&
-        typeof url === "string" && URL.parse(url)?.origin === origins[a.site] && conversationKey(a.site, url) === key &&
+      return typeof key === "string" && key.startsWith(site + ":") && /^[a-z]+:[\w-]+$/.test(key) &&
+        typeof url === "string" && URL.parse(url)?.origin === origins[site] && conversationKey(site, url) === key &&
         (revision === undefined || (Number.isSafeInteger(revision) && revision >= 0 && !!messageId)) &&
         (messageId === undefined || typeof messageId === "string") && (capturedAt === undefined || validDate(capturedAt));
     }) && (turn.analysis === undefined || (!analysis && Array.isArray(turn.analysis) && turn.analysis.every(t => validTurn(t, true))));

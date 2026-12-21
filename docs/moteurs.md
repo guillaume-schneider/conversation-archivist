@@ -8,7 +8,7 @@ Les docs produit prévoient déjà « trois modes d'exécution » : le [moteur l
 |---|---|---|
 | 1 | Le moteur, et le relais comme premier moteur | Fait |
 | 2 | Choisir un moteur partout où l'on choisit un site | Fait |
-| 3 | Moteur local, par le programme local | À faire |
+| 3 | Moteur local, par le programme local | Fait |
 | 4 | Conversations tenues dans Brinfolio, avec n'importe quel moteur | À faire |
 | 5 | Moteurs à clé d'API | À faire |
 | 6 | Usages automatiques | À faire |
@@ -78,19 +78,29 @@ Partout où l'on choisissait un site, on choisit un moteur. Les sites restent l�
 - **Le réglage du modèle et de la puissance** est commun à tous ces usages : `prepareEngine` ([engines.ts](../src/views/library/engines.ts)).
 - **Un moteur par défaut par usage.** Chaque fenêtre retient déjà son dernier choix. Un réglage par usage dans Paramètres n'est pas fait : il ne sera utile qu'avec les usages automatiques (étape 6).
 
-**Reporté à l'étape 3**, faute de moteur concerné avant :
+**Reporté à l’étape 3**, faute de moteur concerné avant (ce qui en est fait y est dit) :
 - **Le filtrage par capacités.** Les listes de destinataires ne montrent que les moteurs compatibles avec l'usage et grisent les autres, avec la raison (« ne garantit pas une réponse JSON », « envoie hors de la machine »).
 - **Le volume.** La ligne « ≈ N tokens » compare la taille à `contextTokens` du moteur, au lieu du seuil unique de 60 000. Pour un moteur payant, elle ajoute une estimation du coût.
 - **Le modèle qui a répondu.** Le relais garde « non confirmé ». Une API dit quel modèle a répondu, et c'est ce nom qui est noté.
 
 ## Étape 3 — Moteur local, par le programme local
 
-Le premier moteur qui n'est pas un relais. Le genre `openai` parle à `/v1/chat/completions`, qu'Ollama, LM Studio, llama.cpp et vLLM servent tous.
+Le premier moteur qui n'est pas un relais. Le genre `openai` parle à `/v1/chat/completions`, qu'Ollama, LM Studio, llama.cpp et vLLM servent tous. Fait, sans essai sur un vrai modèle : les tests utilisent un faux serveur qui répond comme Ollama.
 
-- **Par le [programme local](../host/archivist-host.mjs)** : une demande de plus, qui relaie l'appel et renvoie la réponse au fil de son écriture. Ollama refuse par défaut les requêtes venant d'une extension tant que `OLLAMA_ORIGINS` n'est pas réglé, alors que le programme local n'a pas ce problème.
-- **Sans le programme local**, le service worker appelle directement l'adresse, avec la permission d'hôte demandée à la création du moteur. La fiche explique comment régler `OLLAMA_ORIGINS` si l'appel est refusé.
-- **Premiers usages** : Tirer les fils (avec une sortie JSON imposée, que `parseProposals` n'a plus à deviner), puis le [pilote d'annotation locale](produit/annotation-locale.md), qui attend précisément ce moteur.
-- **Une réponse, une archive** : voir l'étape 4. Pour les lots de l'annotation, une trace légère (moteur, consigne, passages, réponse) gardée à côté, comme les dialogues de l'Analyste.
+- **Par le [programme local](../host/archivist-host.mjs)**, version 4, à réinstaller avec `install.ps1`. `chatStart` lance la demande et rend aussitôt la main. `chatRead` rend le texte déjà écrit, et `chatStop` arrête la demande. Le programme répond à une demande à la fois : une réponse longue ne bloque donc pas les écritures de la base. Ses demandes n'ont pas d'en-tête d'origine, et Ollama les accepte. Par défaut, il refuse celles d'une extension (`chrome-extension://` n'est pas dans ses origines admises). `chatModels` lit la liste des modèles. Une réponse que personne ne relit pendant 10 minutes est oubliée.
+- **Sans le programme local**, ou avec une version plus ancienne, la page appelle directement l'adresse. La politique de contenu de l'extension autorise `http://localhost:*` et `http://127.0.0.1:*`, et aucune permission nouvelle n'est demandée. Si Ollama refuse, le message dit de le lancer avec `OLLAMA_ORIGINS=chrome-extension://*` ou d'installer la base centrale. S'il ne répond pas, le message demande s'il est lancé.
+- **La session** ([openai-session.ts](../src/views/library/openai-session.ts)) suit la même interface `EngineSession` que le relais ([engines.ts](../src/views/library/engines.ts)). `reply` reçoit en plus l'historique. La réponse s'affiche au fil de son écriture, et le modèle qui a répondu est noté. `canAnswer` dit quels moteurs peuvent répondre d'ici : les relais et les moteurs compatibles OpenAI.
+- **Une réponse gardée ici.** Un moteur local n'a pas de conversation à archiver. Sa réponse prend l'état `answered` (« Gardée ici ») : sans site, sans archive, avec `answeredModel`. La lecture de `consultations.json` et `analyses.json` l'accepte seulement pour un moteur qui n'est pas un relais. Attention : une version plus ancienne de Brinfolio refuse ces fichiers dès qu'ils contiennent une telle réponse. Il faut donc mettre à jour tous les navigateurs synchronisés.
+- **L'historique.** À chaque question, un moteur local reçoit ses propres échanges précédents de la consultation ou du dialogue, mais pas ceux des autres moteurs (`history` dans [consultations.ts](../src/views/library/consultations.ts)). Un dialogue de l'Analyste reste attaché à son moteur dès la première réponse, archivée ou gardée ici (`continues`).
+- **Paramètres → Moteurs** crée un « modèle local ». Ses champs sont le nom, l'adresse (par défaut `http://localhost:11434/v1`), le modèle (proposé par « Lire les modèles du moteur ») et la taille de contexte. La liste dit s'il reste « sur cette machine » ou part « hors de cette machine ».
+- **Usages.** Le moteur local répond dans les consultations, à l'Analyste et à « Tirer les fils ». « Nouvelle conversation » ne le propose pas encore : c'est l'étape 4.
+- **Le volume.** Dans l'Analyste, la ligne « ≈ N tokens » se compare à la taille de contexte du moteur quand elle est indiquée, sinon au seuil de 60 000.
+
+**Pas fait, à reprendre :**
+- **La sortie JSON imposée pour Tirer les fils.** `parseProposals` lit toujours son format texte, demandé dans la consigne. Imposer un schéma (`response_format`) demanderait un second lecteur.
+- **La trace légère des appels par lots**, pour le [pilote d'annotation locale](produit/annotation-locale.md), qui n'est pas encore construit.
+- **Retenir un brin dans une réponse gardée ici.** Un brin s'ancre dans une archive : ce sera possible à l'étape 4, quand ces échanges seront des archives.
+- **Le filtrage par usage** se limite à `canAnswer`. Aucun usage n'exige encore de rester sur la machine : ce sera l'étape 6.
 
 ## Étape 4 — Conversations tenues dans Brinfolio, avec n'importe quel moteur
 

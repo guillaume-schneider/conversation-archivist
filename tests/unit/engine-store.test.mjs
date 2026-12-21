@@ -84,14 +84,32 @@ test("Paramètres → Moteurs: a new engine is created from the form", async () 
   await ui.renderEngineSettings(card);
   const names = () => [...card.querySelectorAll(".engine-name")].map(n => n.textContent);
   assert.ok(names().includes("ChatGPT") && names().includes("Gemini rapide"));
-  [...card.querySelectorAll("button")].find(b => b.textContent === "Nouveau moteur").click();
-  const [name, model, power] = [...card.querySelectorAll("input")];
-  name.value = "Sonnet sur Claude";
-  model.value = "Sonnet 5.5";
-  card.querySelector("select").value = "claude";
-  card.querySelector("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
-  for (let i = 0; i < 50 && !names().includes("Sonnet sur Claude"); i++) await new Promise(r => setTimeout(r, 10));
+  const open = () => [...card.querySelectorAll("button")].find(b => b.textContent === "Nouveau moteur").click();
+  const control = label => [...card.querySelectorAll("label")].find(l => l.firstChild.textContent === label).querySelector("input, select");
+  const shown = label => !control(label).closest("label").hidden;
+  const submit = async name => {
+    card.querySelector("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+    for (let i = 0; i < 50 && !names().includes(name); i++) await new Promise(r => setTimeout(r, 10));
+  };
+  open();
+  assert.deepEqual(["Site", "Puissance", "Adresse", "Taille de contexte (tokens)"].map(shown), [true, true, false, false], "a relay by default");
+  control("Nom").value = "Sonnet sur Claude";
+  control("Modèle").value = "Sonnet 5.5";
+  control("Site").value = "claude";
+  await submit("Sonnet sur Claude");
   assert.ok(names().includes("Sonnet sur Claude"));
   assert.match(card.textContent, /Relais · Claude · Sonnet 5\.5/);
-  assert.equal(power.value, "");
+
+  // A model installed on this computer.
+  open();
+  const kind = control("Genre");
+  kind.value = "openai";
+  kind.dispatchEvent(new w.Event("change"));
+  assert.deepEqual(["Site", "Puissance", "Adresse", "Taille de contexte (tokens)"].map(shown), [false, false, true, true]);
+  assert.equal(control("Adresse").value, "http://localhost:11434/v1");
+  control("Nom").value = "Qwen3 4B local";
+  control("Modèle").value = "qwen3:4b";
+  control("Taille de contexte (tokens)").value = "8192";
+  await submit("Qwen3 4B local");
+  assert.match(card.textContent, /Compatible OpenAI · http:\/\/localhost:11434\/v1 · qwen3:4b · 8\s192 tokens · sur cette machine/);
 });

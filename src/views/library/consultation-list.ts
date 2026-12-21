@@ -34,7 +34,7 @@ export function libraryItems(archives: ArchiveSummary[], consultations: Consulta
     if (!members.length && !includeUnfiled) continue;
     items.push({
       consultation, title: consultation.title || first.question.slice(0, 110), provider: "Consultation",
-      participants: [...new Set(consultation.turns.flatMap(t => t.answers.map(a => a.site)))],
+      participants: [...new Set(consultation.turns.flatMap(t => t.answers.flatMap(a => a.site ? [a.site] : [])))],
       sources: members, sizeBytes: members.reduce((sum, a) => sum + a.sizeBytes, 0),
       createdAt: first.createdAt,
       updatedAt: [consultation.updatedAt ?? "", ...turns.map(t => t.createdAt), ...members.map(a => a.updatedAt)].sort().at(-1)!
