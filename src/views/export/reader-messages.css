@@ -10,5 +10,9 @@
 :where(.thread, .compare-question, .compare-body) :not(pre) > code { background: color-mix(in oklab, var(--text) 8%, transparent); padding: 2px 4px; border-radius: 4px; }
 /* A heading is bold already: a strong inside it would render in the black weight. */
 :where(.thread, .compare-question, .compare-body) :is(h1, h2, h3, h4, h5, h6) :is(strong, b) { font-weight: inherit; }
+/* A rule is a pause, not a line: models put one between every section, which their headings mark already.
+   One pixel tall, it keeps the gaps on each side apart: twice a paragraph's gap. Before a heading, nothing. */
+:where(.thread, .compare-question, .compare-body) hr { height: 1px; margin: 0; border: 0; background: none; }
+:where(.thread, .compare-question, .compare-body) hr:has(+ :is(h1, h2, h3, h4, h5, h6)) { display: none; }
 
 :where(.thread, .compare-question, .compare-body) blockquote { border-left: 3px solid var(--accent-line); margin-left: 0; padding-left: 18px; }
