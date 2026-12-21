@@ -2,7 +2,7 @@ import { answerName, engineRef, implicitEngines, isLocalUrl, type Engine } from 
 import { listEngines } from "../../data/engines";
 import { canAnswer, openEngine, prepareEngine, type EngineSession } from "./engines";
 import { knownChoices } from "./site-models";
-import { choiceLabel, drawWho, engineGroup, engineTone, rememberRecent, type WhoChoice, type WhoPreview } from "./who-answers";
+import { choiceLabel, drawWho, engineGroup, engineIcon, engineTone, rememberRecent, type WhoChoice, type WhoPreview } from "./who-answers";
 import { costOf, monthOf, usageOf } from "../../data/engine-usage";
 import { catchUpMessage, CATCH_UP_LIMIT, continuedHistory, conversationLine, HELD, lastEngineId, newHeldConversation, siteThread, unseen, withExchange } from "../../data/held-conversations";
 import { CONSULTATIONS_FILE, serializeConsultations } from "../../sync/consultations";
@@ -3378,6 +3378,9 @@ function showModelLabel(): void {
   if (talk) {
     // Held here, the chip says who answers: its dot where the message goes, then the moteur, model and power.
     const engine = talkEngines().find(each => each.id === talk!.engineId);
+    const icon = relayForm.querySelector<HTMLElement>(".relay-model-icon")!;
+    icon.replaceChildren(...(engine ? [engineIcon(engine, 15)] : []));
+    icon.hidden = !engine;
     if (engine) button.dataset.tone = engineTone(engine);
     else delete button.dataset.tone;
     relayForm.querySelector(".relay-model-label")!.textContent = engine
@@ -3389,6 +3392,7 @@ function showModelLabel(): void {
     return;
   }
   delete button.dataset.tone;
+  relayForm.querySelector<HTMLElement>(".relay-model-icon")!.hidden = true;
   button.setAttribute("aria-haspopup", "menu");
   relayForm.querySelector<HTMLElement>("#relay-note")!.hidden = true;
   const choices = modelCache?.session === relay ? modelCache : undefined;

@@ -1,4 +1,5 @@
 import { isLocalUrl, type Engine } from "../../engines/engine";
+import { providerIcon } from "../../shared/provider-icons";
 
 /**
  * « Qui répond », in a conversation held here: a panel in two columns opened from the moteur's chip.
@@ -27,6 +28,42 @@ export function engineGroup(engine: Engine): EngineGroup {
 /** The colour of its dot: where the message goes, at a glance (relay.css, data-tone). */
 export function engineTone(engine: Engine): string {
   return engine.kind === "relay" ? engine.site ?? "site" : engineGroup(engine);
+}
+
+/** Stroked icons, 24 units square, in the current colour. */
+const strokes = {
+  local: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  api: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8.5-8.5M16 7l3 3M14 9l2 2"/>',
+  site: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>',
+  reread: '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>',
+  sends: '<path d="M4 12h13M13 6l6 6-6 6"/>',
+  warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>'
+};
+
+function svg(markup: string): Element {
+  // Markup written here, never from a page or a moteur.
+  const template = document.createElement("template");
+  template.innerHTML = markup;
+  return template.content.firstElementChild!;
+}
+
+export function strokeIcon(name: keyof typeof strokes, size = 16): Element {
+  return svg('<svg class="who-icon" viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + strokes[name] + "</svg>");
+}
+
+/** A moteur at a glance: its site's or its service's logo, else a screen (this machine) or a key (an API). */
+export function engineIcon(engine: Engine, size = 16): Element {
+  const logo = (provider: "claude" | "chatgpt" | "gemini") => {
+    const icon = svg(providerIcon(provider));
+    icon.setAttribute("width", String(size));
+    icon.setAttribute("height", String(size));
+    return icon;
+  };
+  if (engine.kind === "relay" && (engine.site === "claude" || engine.site === "chatgpt" || engine.site === "gemini")) return logo(engine.site);
+  if (engine.kind === "anthropic") return logo("claude");
+  if (engine.kind === "openai" && /(^|\.)openai\.com$/.test(hostOf(engine.url))) return logo("chatgpt");
+  if (engine.kind === "openai" && /(^|\.)googleapis\.com$/.test(hostOf(engine.url))) return logo("gemini");
+  return strokeIcon(engineGroup(engine) === "local" ? "local" : "api", size);
 }
 
 function hostOf(url: string | undefined): string {
@@ -146,12 +183,18 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     else delete draft.power;
     draw();
   };
-  const radio = (label: string, detail: string | undefined, checked: boolean, kind: string, choose: () => void) => {
+  const radio = (label: string, detail: string | undefined, checked: boolean, kind: string, choose: () => void, icon?: Element) => {
     const button = make("button", "who-option");
     button.type = "button";
     button.dataset.kind = kind;
     button.setAttribute("role", "radio");
     button.setAttribute("aria-checked", String(checked));
+    if (icon) {
+      const holder = make("span", "who-option-icon");
+      holder.append(icon);
+      button.append(holder);
+      button.classList.add("with-icon");
+    }
     button.append(make("span", "who-option-name", label));
     if (detail) button.append(make("span", "who-option-detail", detail));
     button.addEventListener("click", choose);
@@ -176,7 +219,8 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
       const row = make("div", "who-recents");
       row.append(make("span", "who-label", "Récents"));
       for (const { choice, engine: each } of recents) {
-        const chip = make("button", "who-recent", choiceLabel(each, choice));
+        const chip = make("button", "who-recent");
+        chip.append(engineIcon(each, 14), make("span", "", choiceLabel(each, choice)));
         chip.type = "button";
         chip.dataset.kind = "recent";
         chip.dataset.tone = engineTone(each);
@@ -196,9 +240,11 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     for (const group of ["local", "api", "site"] as EngineGroup[]) {
       const members = panel.engines.filter(each => engineGroup(each) === group);
       if (!members.length) continue;
-      list.append(make("span", "who-label", groupTitles[group]));
+      const title = make("span", "who-label who-group");
+      title.append(strokeIcon(group, 13), make("span", "", groupTitles[group]));
+      list.append(title);
       for (const each of members) {
-        const button = radio(each.name, engineSub(each), each.id === engine.id, "engine", () => { if (each.id !== draft.engineId) pickEngine(each); });
+        const button = radio(each.name, engineSub(each), each.id === engine.id, "engine", () => { if (each.id !== draft.engineId) pickEngine(each); }, engineIcon(each, 18));
         button.dataset.tone = engineTone(each);
         list.append(button);
       }
@@ -208,7 +254,12 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     // The chosen one: its model, its power, what will leave.
     const side = make("div", "who-side");
     const head = make("div", "who-head");
-    head.append(make("h3", "", engine.name), make("p", "who-where", engineWhere(engine)));
+    const badge = make("span", "who-badge");
+    badge.dataset.tone = engineTone(engine);
+    badge.append(engineIcon(engine, 22));
+    const names = make("div");
+    names.append(make("h3", "", engine.name), make("p", "who-where", engineWhere(engine)));
+    head.append(badge, names);
     side.append(head);
 
     const models = make("div", "who-models");
@@ -226,7 +277,8 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
 
     if (engine.kind === "relay") {
       const menu = panel.siteMenu(engine);
-      const reread = make("button", "who-link", reading ? "Lecture sur le site…" : menu ? "Relire sur le site" : "Lire les modèles sur le site");
+      const reread = make("button", "who-link");
+      reread.append(strokeIcon("reread", 12), make("span", "", reading ? "Lecture sur le site…" : menu ? "Relire sur le site" : "Lire les modèles sur le site"));
       reread.type = "button";
       reread.dataset.kind = "reread";
       reread.disabled = reading;
@@ -302,7 +354,7 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
       const text = make("p");
       text.append(make("strong", "", preview.title), " " + preview.text);
       sends.classList.toggle("warn", !!preview.warn);
-      sends.replaceChildren(text);
+      sends.replaceChildren(strokeIcon(preview.warn ? "warn" : "sends"), text);
     }, () => sends.remove());
 
     body.append(list, side);
