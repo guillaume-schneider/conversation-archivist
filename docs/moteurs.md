@@ -7,7 +7,7 @@ Les docs produit prévoient déjà « trois modes d'exécution » : le [moteur l
 | Étape | Contenu | État |
 |---|---|---|
 | 1 | Le moteur, et le relais comme premier moteur | Fait |
-| 2 | Choisir un moteur partout où l'on choisit un site | À faire |
+| 2 | Choisir un moteur partout où l'on choisit un site | En cours |
 | 3 | Moteur local, par le programme local | À faire |
 | 4 | Conversations tenues dans Brinfolio, avec n'importe quel moteur | À faire |
 | 5 | Moteurs à clé d'API | À faire |
@@ -70,8 +70,8 @@ interface Engine {
 
 Chaque usage déclare ce qu'il demande (tableau ci-dessus). Les listes de destinataires ne montrent que les moteurs compatibles et grisent les autres, avec la raison (« ne garantit pas une réponse JSON », « envoie hors de la machine »).
 
-- **Stockage et synchronisation.** Les moteurs créés par la personne sont gardés comme les folios et les fils : une liste dans les réglages, partagée par `moteurs.json` ([list-file.ts](../src/sync/list-file.ts)). La version la plus récente l'emporte. Les moteurs implicites ne sont pas stockés, sauf s'ils sont renommés.
-- **Paramètres → Moteurs** liste les moteurs, permet d'en créer, d'en renommer, de les tester (« Lire les modèles », un aller-retour court) et de les retirer.
+- **Stockage et synchronisation** (fait, [engines.ts](../src/data/engines.ts)). Les moteurs créés par la personne sont gardés comme les folios et les fils : une liste dans les réglages, partagée par `moteurs.json` avec la base centrale et le dossier de sauvegarde. La version la plus récente l'emporte, une suppression à date égale. Le moteur implicite d'un site n'est stocké que si la personne le modifie, sous l'identifiant du site. Le supprimer lui rend le nom du site.
+- **Paramètres → Moteurs** (fait, [engine-settings.ts](../src/views/library/engine-settings.ts)) liste les moteurs, avec leur genre, leur site, leur modèle et leur puissance. « Nouveau moteur » crée un relais avec un nom, un site, et si on le veut un modèle et une puissance. « Lire les modèles du site » remplit les suggestions à partir du menu du site. « Modifier » change un moteur, « Supprimer » retire un moteur créé, « Rétablir » rend son nom au moteur d'un site. Seuls les relais se créent à cette étape.
 - **Un moteur par défaut par usage** : Analyste, consultations, Tirer les fils, nouvelle conversation. Le choix fait dans une fenêtre reste proposé la fois suivante, comme aujourd'hui.
 - **Le volume.** La ligne « ≈ N tokens » compare la taille à `contextTokens` du moteur, au lieu du seuil unique de 60 000. Pour un moteur payant, elle ajoute une estimation du coût.
 - **Le modèle demandé est vérifié.** Le relais garde « non confirmé ». Une API dit quel modèle a répondu, et c'est ce nom qui est noté.

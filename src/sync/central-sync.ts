@@ -23,6 +23,7 @@ import { syncAnalyses } from "./analyses";
 import { keptOutOfBackups } from "../data/consultations";
 import { syncFolioList } from "../data/folios";
 import { syncFilList } from "../data/fils";
+import { syncEngineList } from "../data/engines";
 import { mergeArchive } from "../data/merge";
 import { noteSync } from "./sync-settings";
 import { syncAgentSessions } from "./agent-sessions";
@@ -94,6 +95,9 @@ export async function syncCentral(base: SharedBase, keys?: string[]): Promise<Sy
     });
     await syncFilList(root, base.id).catch(error => {
       report.failures.push("Fils — " + (error instanceof Error ? error.message : String(error)));
+    });
+    await syncEngineList(root, base.id).catch(error => {
+      report.failures.push("Moteurs — " + (error instanceof Error ? error.message : String(error)));
     });
     if (base.copies) await absorbCopies(base.copies, root, report).catch(error => {
       report.failures.push("Copies — " + (error instanceof Error ? error.message : String(error)));

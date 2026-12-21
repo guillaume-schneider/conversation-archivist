@@ -15,6 +15,7 @@ import { restoreAnalyses, syncAnalyses } from "./analyses";
 import { keptOutOfBackups } from "../data/consultations";
 import { syncFolioList } from "../data/folios";
 import { syncFilList } from "../data/fils";
+import { syncEngineList } from "../data/engines";
 import { RENDER_VERSION } from "../render/render";
 import { clearDownloadsIndex, downloadsAvailable, openDownloadsFolder } from "./downloads-folder";
 import { MemoryFolder } from "./memory-folder";
@@ -199,6 +200,9 @@ export async function syncFolder(interactive: boolean): Promise<SyncReport> {
   });
   await syncFilList(root, "folder:" + root.name).catch(error => {
     report.failures.push("Fils — " + (error instanceof Error ? error.message : String(error)));
+  });
+  await syncEngineList(root, "folder:" + root.name).catch(error => {
+    report.failures.push("Moteurs — " + (error instanceof Error ? error.message : String(error)));
   });
   const used = new Set((await listSyncRecords()).map(record => record.folder));
   const works = await pendingWork(true, backupVia() !== "downloads");

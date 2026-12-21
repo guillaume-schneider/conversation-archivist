@@ -1,0 +1,16 @@
+/* « Moteurs » in the settings. */
+.engine-list { margin: 10px 0 0; padding: 0; list-style: none; }
+.engine-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.engine-item:first-child { border-top: 0; }
+.engine-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.engine-name { display: inline-flex; align-items: center; gap: 6px; color: var(--text-strong); font-size: 14px; font-weight: 600; }
+.engine-detail { color: var(--text-muted); font-size: 13px; }
+.engine-actions { display: flex; flex-shrink: 0; gap: 6px; }
+.engine-add { margin-top: 10px; }
+.engine-status:empty { display: none; }
+.engine-form { display: grid; gap: 8px; max-width: 460px; }
+.engine-form-title { margin: 0 0 4px; color: var(--text-strong); font-size: 15px; }
+.engine-field { display: grid; gap: 3px; color: var(--text-muted); font-size: 13px; }
+.engine-field input, .engine-field select { padding: 5px 8px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 5px; font-size: 14px; }
+.engine-form > button { justify-self: start; }
+.engine-note:empty { display: none; }

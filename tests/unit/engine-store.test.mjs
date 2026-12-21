@@ -1,0 +1,97 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import "fake-indexeddb/auto";
+import { build } from "vite";
+import { JSDOM } from "jsdom";
+
+const bundle = await build({
+  configFile: false, logLevel: "silent",
+  plugins: [{
+    name: "engine-store",
+    resolveId(id) { if (id === "fixture") return id; },
+    load(id) { if (id === "fixture") return [
+      'export * from "/src/data/engines.ts";',
+      'export {getSetting,setSetting} from "/src/data/store.ts";',
+      'export {MemoryFolder} from "/src/sync/memory-folder.ts";'
+    ].join("\n"); }
+  }],
+  build: { write: false, rollupOptions: { input: "fixture", preserveEntrySignatures: "strict",
+    output: { format: "es", inlineDynamicImports: true } } }
+});
+const api = await import("data:text/javascript;base64," + Buffer.from(bundle.output[0].code).toString("base64"));
+
+test("each site's relay is there, renamed and set by the person, then restored", async () => {
+  assert.deepEqual((await api.listEngines()).map(e => e.id), ["relay:chatgpt", "relay:claude", "relay:gemini"]);
+  await api.saveEngine({ id: "relay:claude", name: "Claude perso", kind: "relay", site: "claude", model: "Opus 5.5" });
+  assert.equal((await api.siteEngine("claude")).name, "Claude perso");
+  assert.equal((await api.siteEngine("claude")).model, "Opus 5.5");
+  await assert.rejects(api.saveEngine({ id: "relay:claude", name: "Ailleurs", kind: "relay", site: "gemini" }));
+  await api.deleteEngine("relay:claude");
+  assert.deepEqual(await api.siteEngine("claude"), { id: "relay:claude", name: "Claude", kind: "relay", site: "claude" });
+});
+
+test("the person's engines: created, listed by name, changed, deleted as tombstones", async () => {
+  const high = await api.saveEngine({ name: "  Opus · High sur Claude ", kind: "relay", site: "claude", model: "Opus 5.5", power: "High" });
+  assert.match(high.id, /^own:/);
+  assert.equal(high.name, "Opus · High sur Claude");
+  await api.saveEngine({ name: "Gemini rapide", kind: "relay", site: "gemini", model: "Fast" });
+  assert.deepEqual((await api.listEngines()).slice(3).map(e => e.name), ["Gemini rapide", "Opus · High sur Claude"]);
+  await assert.rejects(api.saveEngine({ name: "", kind: "relay", site: "claude" }));
+  await assert.rejects(api.saveEngine({ name: "Sans site", kind: "relay" }));
+  await api.saveEngine({ ...high, power: "" });
+  assert.equal((await api.findEngine(high.id)).power, undefined);
+  await api.deleteEngine(high.id);
+  assert.equal(await api.findEngine(high.id), undefined);
+  assert.equal((await api.engineRecords()).find(r => r.id === high.id).deleted, true);
+});
+
+test("moteurs.json: written, read back, merged; anything odd dropped", async () => {
+  const folder = new api.MemoryFolder("sync");
+  await api.syncEngineList(folder, "test");
+  const text = await (await (await folder.getFileHandle(api.ENGINES_FILE)).getFile()).text();
+  const written = api.parseEngines(text);
+  assert.deepEqual(written.map(r => r.id).sort(), (await api.engineRecords()).map(r => r.id).sort());
+  assert.ok(!/key|secret/i.test(text));
+  const later = new Date(Date.now() + 60_000).toISOString();
+  const theirs = { id: "own:remote", name: "Venu d’ailleurs", kind: "relay", site: "chatgpt", updatedAt: later };
+  const odd = [{ id: "own:x", name: "Sans date", kind: "relay", site: "claude" }, { id: "own:y", name: "Genre", kind: "ftp", updatedAt: later },
+    { id: "own:z", name: "Local", kind: "openai", url: "file:///x", updatedAt: later }];
+  assert.deepEqual(api.parseEngines(JSON.stringify({ moteurs: [theirs, ...odd] })).map(r => r.id), ["own:remote"]);
+  assert.deepEqual(api.parseEngines("pas du JSON"), []);
+  const writable = await (await folder.getFileHandle(api.ENGINES_FILE)).createWritable();
+  await writable.write(api.serializeEngines([...written, theirs]));
+  await writable.close();
+  await api.syncEngineList(folder, "test");
+  assert.equal((await api.findEngine("own:remote")).name, "Venu d’ailleurs");
+});
+
+test("Paramètres → Moteurs: a new engine is created from the form", async () => {
+  const built = await build({
+    configFile: false, logLevel: "silent",
+    build: { write: false, rollupOptions: {
+      input: "src/views/library/engine-settings.ts", preserveEntrySignatures: "strict",
+      output: { format: "iife", name: "api", inlineDynamicImports: true }
+    } }
+  });
+  const w = new JSDOM("<body><div id=card></div></body>", { runScripts: "outside-only" }).window;
+  w.indexedDB = indexedDB;
+  w.IDBKeyRange = IDBKeyRange;
+  w.structuredClone = structuredClone;
+  w.navigator.locks = { request: (_, options, callback) => callback({}) };
+  w.confirm = () => true;
+  const ui = w.eval(built.output.find(item => item.type === "chunk").code + ";api");
+  const card = w.document.getElementById("card");
+  await ui.renderEngineSettings(card);
+  const names = () => [...card.querySelectorAll(".engine-name")].map(n => n.textContent);
+  assert.ok(names().includes("ChatGPT") && names().includes("Gemini rapide"));
+  [...card.querySelectorAll("button")].find(b => b.textContent === "Nouveau moteur").click();
+  const [name, model, power] = [...card.querySelectorAll("input")];
+  name.value = "Sonnet sur Claude";
+  model.value = "Sonnet 5.5";
+  card.querySelector("select").value = "claude";
+  card.querySelector("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  for (let i = 0; i < 50 && !names().includes("Sonnet sur Claude"); i++) await new Promise(r => setTimeout(r, 10));
+  assert.ok(names().includes("Sonnet sur Claude"));
+  assert.match(card.textContent, /Relais · Claude · Sonnet 5\.5/);
+  assert.equal(power.value, "");
+});
