@@ -13,6 +13,7 @@
 | Comment alimenter la base pendant une conversation ? | [Classement automatique et gestes dans la conversation](connaissance.md#alimenter-la-base-pendant-la-conversation) |
 | Comment reprendre un brin dans une autre IA ? | [La surcouche comme point d’entrée quotidien](connaissance.md#la-surcouche-comme-point-dentrée-quotidien) |
 | Comment poser une question à plusieurs modèles, puis approfondir une seule réponse ? | [Consultations](consultations.md) · [Maquette dans le lecteur](consultation-lecteur.html) · [Vue par question](consultation.html) |
+| Comment critiquer ou distiller une conversation sans encombrer le lecteur ? | [Analyste proposé d’emblée et désactivable, consultations, vérification et distillation](analyste.md) |
 | Comment composer mon document avec ou sans l’Analyste ? | [Composition manuelle, conseil et présélection de brins](composition-et-evaluation.md) |
 | Comment discuter d’un passage et retrouver mes décisions ? | [Dialogue et mémoire de l’Analyste](composition-et-evaluation.md#dialoguer-avec-lanalyste) · [Maquette interactive](consultation-lecteur.html) |
 | Comment les concurrents comparent-ils les réponses et que reprendre ? | [Comparatif des consultations multi-IA](composition-et-evaluation.md#pratiques-à-reprendre) |

@@ -2,7 +2,7 @@
 
 **Proposition produit.** Une personne consulte trois IA pour préparer un document. Elle souhaite prendre le diagnostic de la première, une réserve de la deuxième et le protocole de test de la troisième. Elle doit pouvoir justifier chaque choix lorsqu’elle rouvrira le document avec son équipe.
 
-Le lecteur actuel permet de retenir des [brins](../brins.md). Un [fil](../fils.md) formule une conclusion de l’auteur avec ses sources et son statut. Un folio gardé réunit des références à des brins et du texte libre. La [maquette du lecteur](consultation-lecteur.html) simule le panneau de composition et l’Analyste. Leur intégration à l’extension reste à développer.
+Le lecteur actuel permet de retenir des [brins](../brins.md). Un [fil](../fils.md) formule une conclusion de l’auteur avec ses sources et son statut. Un folio gardé réunit des références à des brins et du texte libre. La [maquette du lecteur](consultation-lecteur.html) simule le panneau de composition et l’Analyste. Le [lecteur intégré](../consultations.md) en propose une première version. La maquette illustre l’Analyste activé, comme dans le réglage par défaut.
 
 ## Essayer la maquette
 
@@ -16,7 +16,7 @@ Les avis du profil Documentation et les extraits proposés sont préécrits. L�
 
 ## Dialoguer avec l’Analyste
 
-L’Analyste reste facultatif. Il garde ses fonctions de conseil, de présélection, d’analyse des forces et limites et de préparation de relances. Le dialogue permet de demander pourquoi il recommande un passage, de préciser une contrainte ou de discuter une objection avant de retenir un brin. La personne peut aussi utiliser la composition, le conseil ou la présélection sans ouvrir le dialogue.
+L’Analyste est proposé par défaut et se désactive à tout moment. Il garde ses fonctions de conseil, de présélection, d’analyse des forces et limites et de préparation de relances. Le dialogue permet de demander pourquoi il recommande un passage, de préciser une contrainte ou de discuter une objection avant de retenir un brin. La personne peut aussi utiliser la composition, le conseil ou la présélection sans ouvrir le dialogue.
 
 ### Parcours à essayer
 
@@ -27,7 +27,7 @@ L’Analyste reste facultatif. Il garde ses fonctions de conseil, de présélect
 
 ### Contexte et mémoire
 
-Le panneau de droite alterne entre « Ma composition » et « Analyste ». Le contexte choisi reste visible au-dessus de la saisie et accompagne chaque réponse. Déplacer la lecture dans la page ne change pas la portée du dialogue. Le bouton ✧ sous une réponse cible la sélection ou, à défaut, cette réponse. La consultation commune exclut les apartés. Une sélection personnalisée permet de les inclure volontairement.
+Le panneau de droite alterne entre « Ma composition » et « Analyste ». Le contexte choisi reste visible au-dessus de la saisie et accompagne chaque réponse. Déplacer la lecture dans la page ne change pas la portée du dialogue. Dans la maquette, le bouton ✧ sous une réponse cible la sélection ou, à défaut, cette réponse. Dans la cible produit, cette commande rejoint le menu secondaire après activation. La consultation commune exclut les apartés. Une sélection personnalisée permet de les inclure volontairement.
 
 | Portée | Comportement attendu |
 |---|---|
@@ -39,14 +39,14 @@ Le panneau de droite alterne entre « Ma composition » et « Analyste ». Le co
 | Ce que l’Analyste conserve | Contrôle de la personne |
 |---|---|
 | Dialogue de travail | Les relances courtes reprennent les sources du dernier échange dans un même contexte. Changer de panneau conserve le dialogue et son brouillon. Effacer le dialogue retire ces messages et ce brouillon. |
-| Décisions de la consultation | Seule une confirmation enregistre la formulation choisie. Ces décisions accompagnent les questions suivantes de cette consultation. On peut les consulter, les modifier, les oublier ou les ajouter explicitement au folio. Les anciennes réponses et les copies déjà ajoutées au folio gardent leur formulation d’origine. |
+| Décisions de la consultation | Seule une confirmation enregistre la formulation choisie. Elles ne rejoignent les questions suivantes que si la personne les ajoute au [contexte commun](analyste.md#un-contexte-commun-épinglé), transmis alors à tous les destinataires. On peut les consulter, les modifier, les oublier ou les ajouter explicitement au folio. Les anciennes réponses et les copies déjà ajoutées au folio gardent leur formulation d’origine. |
 | Connaissance du projet | Une conclusion destinée au projet peut devenir un [fil](../fils.md) avec ses sources et son statut. À terme, proposer cette action après relecture. Une décision locale à la consultation ne valide aucun fil. |
 
 ### Actions et niveaux d’assistance
 
-En mode **désactivé**, préserver les gestes manuels et arrêter les analyses automatiques. **À la demande**, répondre dans le panneau ou produire un bilan ponctuel. En mode **proactif**, signaler discrètement les suggestions disponibles, par exemple « Trois passages à examiner » ou « Une décision antérieure à vérifier ». Le lecteur reste à sa place et le dialogue s’ouvre à l’initiative de la personne.
+Appliquer les [règles de visibilité communes](analyste.md#choisir-quand-le-voir). Par défaut, l’Analyste est actif : le lecteur montre sa commande et, à la fin de chaque tour, une ligne résumant le [bilan](analyste.md#le-bilan-de-fin-de-tour). Le conseil et la présélection s’affichent dans le panneau, sans changement de mise en page. Une fois l’Analyste désactivé, le lecteur ne montre aucune commande d’analyse.
 
-La personne peut demander une sélection de contraintes, une comparaison, un plan de folio ou une critique par un autre assistant. Présenter l’action, les sources et les destinataires avant exécution. Une réponse de l’Analyste reste un avis attribué. Seuls les passages originaux retenus deviennent des brins des fournisseurs. Le dialogue, les décisions et les apartés ne sont jamais joints automatiquement aux relances. Un modèle externe utilisé pour le dialogue lui-même nécessitera un aperçu distinct du contenu partagé, y compris les décisions, et un choix explicite du moteur.
+La personne peut demander une sélection de contraintes, une comparaison, un plan de folio ou une critique par un autre assistant. Présenter l’action, les sources et les destinataires avant exécution. Une réponse de l’Analyste reste un avis attribué. Seuls les passages originaux retenus deviennent des brins des fournisseurs. Le dialogue, les décisions et les apartés ne sont jamais joints automatiquement aux relances. Seul le contexte commun composé par la personne les accompagne. Un modèle externe utilisé pour le dialogue lui-même nécessitera un aperçu distinct du contenu partagé, y compris les décisions, et un choix explicite du moteur.
 
 **Limites de la maquette.** Les raccourcis et quelques formulations reconnues déclenchent des réponses préparées sur la documentation support. La démonstration rapproche notamment une priorité donnée aux incidents critiques de la proposition de tri par fréquence. Elle ne raisonne pas librement sur des décisions arbitraires. La bibliothèque est limitée aux brins de la page. La recherche dans d’autres dossiers, la création de fils, les plans automatiques et la détection générale de contradictions restent à développer. Le dialogue et le folio vivent en mémoire dans la page. Les décisions utilisent le stockage de session de l’onglet si le navigateur l’autorise. Aucun transfert vers un fournisseur ni aucune modification des archives réelles.
 
@@ -75,11 +75,11 @@ Le folio peut servir de plan, être exporté en Markdown, remis à Codex pour r�
 | Choix dans le lecteur | Ce que voit la personne | Ce qui est conservé |
 |---|---|---|
 | Sans Analyste | Les réponses, les commandes de comparaison et le folio en cours. | Uniquement les éléments qu’elle retient elle-même. Aucun appel d’analyse. |
-| Me conseiller | Un avis court sous la réponse ou le tour avec les passages à lire, une réserve et une relance possible. | Elle peut garder l’avis ou retenir un passage. La lecture du conseil ne crée aucun brin. |
+| Me conseiller | Un avis court dans le panneau de l’Analyste avec les passages à lire, une réserve et une relance possible. | Elle peut garder l’avis ou retenir un passage. La lecture du conseil ne crée aucun brin. |
 | Présélectionner des brins | Une liste « À examiner » dans le panneau de composition, classée selon l’objectif. | Les propositions restent à part tant qu’elle ne les accepte pas. |
 | Combiner les deux | Le conseil explique pourquoi chaque extrait a été proposé et ce qu’il faudrait encore vérifier. | Elle peut accepter une sélection, modifier un extrait ou écarter une suggestion. |
 
-**Réglage proposé pour le premier essai.** L’Analyste est désactivé par défaut. Une action ponctuelle vaut pour la sélection en cours. La personne peut ensuite activer un déclenchement automatique pour une consultation ou un dossier précis. Le moment de l’exécution et la nature de l’aide se règlent indépendamment. On peut ainsi demander un conseil une fois, présélectionner à chaque tour ou désactiver les deux. Couper l’automatisation annule les traitements en attente et laisse les brins retenus intacts.
+**Réglage par défaut.** L’Analyste est activé, et sa première ouverture explique comment le désactiver. Dans une consultation, la présélection s’exécute à chaque fin de tour et se coupe pour cette consultation ou pour toutes. Une action ponctuelle vaut pour la sélection en cours. Le moment de l’exécution et la nature de l’aide se règlent indépendamment. On peut ainsi demander un conseil une fois, présélectionner à chaque tour ou désactiver les deux. Couper l’automatisation annule les traitements en attente et laisse les brins retenus intacts.
 
 ### Exemple de présélection
 
