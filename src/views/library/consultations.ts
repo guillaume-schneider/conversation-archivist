@@ -1,7 +1,9 @@
 import { readArchive } from "../../data/store";
 import { messageRevision, save, sites, type Answer, type Consultation, type Site, type Turn } from "../../data/consultations";
 export * from "../../data/consultations";
-import { RelaySession, type RelayProgress } from "./relay";
+import { engineRef, relayEngine, type Engine } from "../../engines/engine";
+import { openEngine, type EngineSession } from "./engines";
+import type { RelayProgress } from "./relay";
 
 export function previous(row: Consultation, site: Site) {
   for (const turn of [...row.turns].reverse()) {
@@ -10,12 +12,9 @@ export function previous(row: Consultation, site: Site) {
   }
 }
 
-function connect(site: Site, source: Answer["source"]) {
-  return source ? new RelaySession({ ...source, provider: site }) : RelaySession.fresh(site);
-}
 
 export async function availableModels(row: Consultation, site: Site) {
-  const session = connect(site, previous(row, site)?.source);
+  const session = openEngine(relayEngine(site), previous(row, site)?.source);
   try {
     return (await session.models()).models;
   } finally {
@@ -23,11 +22,10 @@ export async function availableModels(row: Consultation, site: Site) {
   }
 }
 
-type Session = Pick<RelaySession, "reply" | "stop" | "close" | "archive" | "chooseModel" | "models">;
 export class ConsultationRun {
-  private sessions = new Set<Session>();
+  private sessions = new Set<EngineSession>();
   private stopped = false;
-  constructor(private open: (site: Site, source: Answer["source"]) => Session = connect) {}
+  constructor(private open: (engine: Engine, source: Answer["source"]) => EngineSession = openEngine) {}
 
   stop() {
     this.stopped = true;
@@ -69,7 +67,7 @@ export class ConsultationRun {
       answers: targets.map(site => {
         const source = log.source(site);
         const requestedModel = models[site];
-        return { site, state: "pending", markdown: "", ...(source ? { source: { key: source.key, url: source.url } } : {}),
+        return { site, engine: engineRef(relayEngine(site)), state: "pending", markdown: "", ...(source ? { source: { key: source.key, url: source.url } } : {}),
           ...(requestedModel ? { requestedModel } : {}) };
       })
     };
@@ -82,13 +80,13 @@ export class ConsultationRun {
     }
     started(turn);
     const results = await Promise.allSettled(turn.answers.map(async answer => {
-      let session: Session | undefined;
+      let session: EngineSession | undefined;
       try {
         if (this.stopped) {
           answer.state = "stopped";
           return;
         }
-        session = this.open(answer.site, answer.source);
+        session = this.open(relayEngine(answer.site), answer.source);
         this.sessions.add(session);
         if (answer.requestedModel) {
           await session.chooseModel(answer.requestedModel);

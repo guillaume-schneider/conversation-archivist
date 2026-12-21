@@ -2,6 +2,7 @@ import { conversationKey } from "../data/conversation-key";
 import { analystInBackups, consultationRecords, mergeConsultations, sites, withoutAnalyst, type ConsultationRecord, type Turn } from "../data/consultations";
 import { getSetting, setSetting } from "../data/store";
 import type { FolderHandle } from "./folder";
+import { validEngineRef } from "../engines/engine";
 
 export const CONSULTATIONS_FILE = "consultations.json";
 export function serializeConsultations(rows: ConsultationRecord[]) {
@@ -16,7 +17,8 @@ export function validTurn(turn: Turn, analysis = false): boolean {
     Array.isArray(turn.answers) && turn.answers.length > 0 && turn.answers.every(a => {
       if (!a || !Object.hasOwn(sites, a.site) || typeof a.markdown !== "string" ||
           !["pending","stopped","failed","unsaved","saved"].includes(a.state) ||
-          ![a.requestedModel,a.reason,a.siteUrl].every(x => x === undefined || typeof x === "string")) return false;
+          ![a.requestedModel,a.reason,a.siteUrl].every(x => x === undefined || typeof x === "string") ||
+          (a.engine !== undefined && !validEngineRef(a.engine))) return false;
       if (!a.source) return a.state !== "saved";
       const {key,url,messageId,revision,capturedAt} = a.source;
       return typeof key === "string" && key.startsWith(a.site + ":") && /^[a-z]+:[\w-]+$/.test(key) &&

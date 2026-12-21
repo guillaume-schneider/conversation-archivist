@@ -22,7 +22,7 @@ const done = site => ({
 test("parallel send, partial failure, independent follow-up after reload", async () => {
   const calls = [], closed = [];
   const gate = Promise.withResolvers();
-  const open = (site, source) => ({
+  const open = ({ site }, source) => ({
     async reply(text, draw) {
       calls.push([site, text, source?.key]);
       draw({ phase: "writing", markdown: "draft" });
@@ -44,6 +44,7 @@ test("parallel send, partial failure, independent follow-up after reload", async
   const [restored] = await listConsultations();
   assert.deepEqual(restored.turns[0].answers.map(a => a.state), ["saved", "failed", "saved"]);
   assert.equal(restored.turns[0].answers[1].markdown, "draft");
+  assert.deepEqual(restored.turns[0].answers.map(a => a.engine?.id), ["relay:gemini", "relay:claude", "relay:chatgpt"]);
   await new ConsultationRun(open).send(restored, "private", ["gemini"], noop, noop);
   await new ConsultationRun(open).send(restored, "group", ["gemini", "chatgpt"], noop, noop);
   assert.deepEqual(calls.slice(3), [
@@ -58,7 +59,7 @@ test("stop targets all sessions, save failure keeps the reply", async () => {
   const row = { id: "y", turns: [] };
   let stopped = 0;
   const started = Promise.withResolvers();
-  const run = new ConsultationRun(site => {
+  const run = new ConsultationRun(({ site }) => {
     const gate = Promise.withResolvers();
     return {
       async reply() {
@@ -85,7 +86,7 @@ test("stop targets all sessions, save failure keeps the reply", async () => {
 test("the analyst keeps a separate conversation even when using a participant's site", async () => {
   const row = { id: "discussion", turns: [] };
   const calls = [];
-  const send = (question, targets, turn) => new ConsultationRun((site, source) => ({
+  const send = (question, targets, turn) => new ConsultationRun(({ site }, source) => ({
     async reply(text) {
       calls.push([site, source?.key, text]);
       return done(turn ? "analyst" : site);
@@ -110,7 +111,7 @@ test("a conversation's dialogue with the Analyste: one site, one thread, kept wh
   const turns = [];
   const saved = [];
   const calls = [];
-  const ask = (question, site) => new ConsultationRun((to, source) => ({
+  const ask = (question, site) => new ConsultationRun(({ site: to }, source) => ({
     async reply(text) {
       calls.push([to, source?.key, text]);
       return done("bilan");
@@ -129,7 +130,7 @@ test("a conversation's dialogue with the Analyste: one site, one thread, kept wh
 test("only sends after the site confirms the requested model", async () => {
   const sent = [];
   const row = { id: "models", turns: [] };
-  const run = new ConsultationRun(site => ({
+  const run = new ConsultationRun(({ site }) => ({
     async chooseModel(label) { assert.equal(label, "Pro"); },
     async models() { return { models: [], current: site === "gemini" ? "Fast" : "Pro" }; },
     async reply() { sent.push(site); return done(site); },

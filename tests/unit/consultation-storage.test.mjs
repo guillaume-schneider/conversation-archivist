@@ -42,6 +42,9 @@ test("migration, incremental edits, ZIP recovery, remote changes and deletions",
   assert.deepEqual(rows[0].turns[299].analysis,[turn]);
   const manifest = api.serializeConsultations(rows);
   assert.throws(() => api.parseConsultations(manifest.replace("gemini.google.com","example.org")));
+  const withEngine = (engine) => api.serializeConsultations([{...rows[0], turns:[{...turn, answers:[{...turn.answers[0], engine}]}]}]);
+  assert.equal(api.parseConsultations(withEngine({id:"relay:gemini",name:"Gemini",kind:"relay"})).length,1);
+  assert.throws(() => api.parseConsultations(withEngine({id:"relay:gemini",name:"",kind:"relay"})));
   const zip = new File([api.writeStoredZip([api.textEntry("export/consultations.json",manifest)])],"test.zip");
   const remote = new api.MemoryFolder("sync");
   await api.syncConsultations(remote,"test");

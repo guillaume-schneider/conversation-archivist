@@ -1,7 +1,8 @@
 import { columnHandles } from "./consultation-columns";
 import { readerControls } from "../export/reader-runtime";
 import { providerIcon } from "../../shared/provider-icons";
-import { sites, type Turn } from "./consultations";
+import type { Turn } from "./consultations";
+import { answerName } from "../../engines/engine";
 
 export function action(text: string, handler: () => void, name = "") {
   const button = document.createElement("button");
@@ -85,7 +86,7 @@ export function summary(dialog: HTMLElement, history: HTMLElement) {
 
 export function comparison(turn: Turn, grid: HTMLElement, tools: HTMLElement, number: number) {
   const cards = Array.from(grid.querySelectorAll("article"));
-  const names = turn.answers.map(a => [sites[a.site], a.requestedModel].filter(Boolean).join(" · "));
+  const names = turn.answers.map(a => [answerName(a), a.requestedModel].filter(Boolean).join(" · "));
   const syncHandles = columnHandles(grid, cards);
   const order = cards.map((_, i) => i);
   let all = false;

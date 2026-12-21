@@ -14,6 +14,7 @@ import { readerSummary, widthPicker } from "../export/reader-controls";
 import "./reply-box.css";
 import "../export/reader-controls.css";
 import "./consultation-reply.css";
+import { answerName } from "../../engines/engine";
 import { ConsultationRun, forget, hasAnalyst, withoutAnalyst, listConsultations, previous, save, sites,
   type Answer, type Consultation, type Turn } from "./consultations";
 import { newConversationUrls, type RelayProgress } from "./relay";
@@ -227,7 +228,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       question.className = "compare-question";
       question.innerHTML = "<b>Vous</b><span></span><section></section>";
       question.querySelector("span")!.textContent = "№ " + (++number) + "   ·   " +
-        (turn.answers.length === 1 ? sites[turn.answers[0]!.site] + " uniquement" : turn.answers.length + " sites");
+        (turn.answers.length === 1 ? answerName(turn.answers[0]!) + " uniquement" : turn.answers.length + " sites");
       mountQuestion(question, turn.question);
       const grid = document.createElement("div");
       grid.className = "compare-grid";
@@ -274,13 +275,13 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
           <a target="_blank" rel="noopener" hidden>Ouvrir le fil</a>`;
         const status = card.querySelector("small")!;
         const body = card.querySelector<HTMLElement>(".compare-body")!;
-        body.setAttribute("aria-label", "Réponse de " + sites[answer.site]);
-        const error = action(sites[answer.site] + " · à vérifier", () => {
+        body.setAttribute("aria-label", "Réponse de " + answerName(answer));
+        const error = action(answerName(answer) + " · à vérifier", () => {
           reveal(index);
           target.focus();
         }, "compare-error");
         tools.append(error);
-        const measure = progressFor(body, sites[answer.site]);
+        const measure = progressFor(body, answerName(answer));
         measures.set(body, measure);
         observer?.observe(body);
         const link = card.querySelector("a")!;
@@ -304,7 +305,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
           const selection = window.getSelection();
           const excerpt = selection && body.contains(selection.anchorNode) && body.contains(selection.focusNode)
             ? selection.toString().trim() : "";
-          void openAnalyst(sites[answer.site] + "\n" + (excerpt || answer.markdown));
+          void openAnalyst(answerName(answer) + "\n" + (excerpt || answer.markdown));
         }, "compare-ask");
         ask.title = "Interroger l’analyste sur la sélection ou la réponse";
         ask.setAttribute("aria-label", ask.title);

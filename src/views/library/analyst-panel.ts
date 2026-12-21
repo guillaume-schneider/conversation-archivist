@@ -1,7 +1,8 @@
 import { streamAnswer } from "./consultation-stream";
 import type { RelayProgress } from "./relay";
 import { ConsultationRun, sites, type Answer, type Site, type Turn } from "./consultations";
-import { RelaySession } from "./relay";
+import { openEngine } from "./engines";
+import { answerName, relayEngine } from "../../engines/engine";
 import { estimateTokens } from "../export/ai-exporter";
 import { answerActions } from "./consultation-brins";
 import { action, adjustable } from "./consultation-reader";
@@ -171,7 +172,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     model.disabled = true;
     model.options[1]!.text = "Lecture des modèles…";
     const thread = source.history()?.at(-1)?.answers[0]?.source;
-    const session = thread ? new RelaySession({ ...thread, provider: site }) : RelaySession.fresh(site);
+    const session = openEngine(relayEngine(site), thread);
     try {
       const { models } = await session.models();
       for (const option of [...model.options].slice(2)) option.remove();
@@ -257,7 +258,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     const render = streamAnswer(body, reply);
     const draw = (step?: RelayProgress) => {
       render(step);
-      status.textContent = sites[reply.site] + " · " + (reply.reason ?? ({
+      status.textContent = answerName(reply) + " · " + (reply.reason ?? ({
         saved: "Archivée", pending: run ? "En cours…" : "Suivi interrompu",
         unsaved: "Non archivée", stopped: "Suivi arrêté", failed: "Échec"
       })[reply.state]);

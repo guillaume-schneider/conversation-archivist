@@ -1,4 +1,5 @@
 import type { StoredArchive } from "./schema";
+import type { EngineRef } from "../engines/engine";
 import { getSetting, transact } from "./store";
 import { analysisThreads, listAnalyses } from "./analyses";
 import { later } from "./records";
@@ -7,6 +8,8 @@ export const sites = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
 export type Site = keyof typeof sites;
 export interface Answer {
   site: Site;
+  /** Who answered (docs/moteurs.md). Absent from answers given before engines: their site's relay. */
+  engine?: EngineRef;
   state: "pending" | "saved" | "failed" | "stopped" | "unsaved";
   markdown: string;
   requestedModel?: string;

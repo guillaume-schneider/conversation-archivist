@@ -2,7 +2,8 @@ import { listBrins } from "./brins";
 import { createFolio, folioBrin, folioText, MAX_ITEMS, MAX_TEXT, MAX_TITLE } from "../../data/folios";
 import { renderMarkdown } from "../../shared/markdown-render";
 import { action, adjustable } from "./consultation-reader";
-import { save as saveDraft, sites, type Consultation } from "./consultations";
+import { save as saveDraft, type Consultation } from "./consultations";
+import { answerName } from "../../engines/engine";
 import type { Brin } from "../../data/schema";
 
 interface Passage { key: string; brin: Brin; name: string }
@@ -37,7 +38,7 @@ export function composition(drawer: HTMLElement, current: () => Consultation, bu
     const sources = new Map<string, string>();
     for (const turn of current().turns) {
       for (const answer of [turn, ...(turn.analysis ?? [])].flatMap(t => t.answers)) {
-        if (answer.source) sources.set(answer.source.key, sites[answer.site]);
+        if (answer.source) sources.set(answer.source.key, answerName(answer));
       }
     }
     const lists = await Promise.all([...sources].map(async ([key, name]) =>

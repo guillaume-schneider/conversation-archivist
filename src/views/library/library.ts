@@ -1,3 +1,4 @@
+import { answerName } from "../../engines/engine";
 import { CONSULTATIONS_FILE, serializeConsultations } from "../../sync/consultations";
 import { readerControls } from "../export/reader-runtime";
 import liveMotion from "./live-motion.css?raw";
@@ -2466,7 +2467,7 @@ function analystAppendix(dialogue: Analysis): string {
   const turns = dialogue.turns.map(turn => {
     const answer = turn.answers[0];
     return "### " + turn.question.split("\n")[0]!.slice(0, 120) + "\n\n" + turn.question + "\n\n" +
-      (answer ? "**Réponse de l’Analyste (" + providers[answer.site] + ")**\n\n" + (answer.markdown.trim() || "_(sans réponse)_") : "");
+      (answer ? "**Réponse de l’Analyste (" + answerName(answer) + ")**\n\n" + (answer.markdown.trim() || "_(sans réponse)_") : "");
   });
   const decisions = dialogue.decisions?.length ? ["### Décisions confirmées", "", ...dialogue.decisions.map(text => "- " + text)].join("\n") : "";
   return "\n\n---\n\n## Dialogue avec l’Analyste\n\n" + [...turns, decisions].filter(Boolean).join("\n\n") + "\n";
