@@ -561,7 +561,7 @@ export function activateContent(root: Document | ShadowRoot | HTMLElement, dialo
     if (hooks.bfAskAnalyst) {
       const ask = hooks.bfAskAnalyst;
       // The passage selected in this message, or the whole message.
-      row.append(action("analyst", "Demander à l’Analyste (la sélection, ou le message entier)", () => {
+      row.append(action("analyst", "Joindre à l’Analyste (la sélection, ou le message entier)", () => {
         const holder = article.getRootNode() as Document | (ShadowRoot & { getSelection?: () => Selection | null });
         const selection = holder.getSelection?.() ?? page2.getSelection();
         const chosen = selection && !selection.isCollapsed && selection.anchorNode && section.contains(selection.anchorNode)

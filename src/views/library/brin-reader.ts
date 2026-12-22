@@ -35,7 +35,7 @@ interface Pick {
 let shown: Shown | undefined;
 let pick: Pick | undefined;
 let keepButton: HTMLButtonElement | undefined;
-/** Above a selection: « Retenir », and, with the Analyste, « Joindre » and « ✧ Demander ». */
+/** Above a selection: « Retenir », and, with the Analyste, « ✧ Joindre ». */
 let bubble: HTMLElement | undefined;
 
 /** A part of a message in a selection, for the Analyste: which message, and the words selected in it. */
@@ -43,14 +43,14 @@ export interface PassagePart {
   messageId: string;
   text: string;
 }
-let passageActions: { join(parts: PassagePart[]): void; ask(parts: PassagePart[]): void } | undefined;
+let passageActions: { join(parts: PassagePart[]): void } | undefined;
 /** A selection dragged out of the reader carries its parts under this type, besides its plain text. */
 export const PASSAGE_TYPE = "application/x-brinfolio-passage";
 /** The selection's parts, while the bubble offers them to the Analyste. */
 let span: PassagePart[] | undefined;
 
 /** What the bubble offers the Analyste, in a conversation's reader; none: only « Retenir ». */
-export function setPassageActions(actions?: { join(parts: PassagePart[]): void; ask(parts: PassagePart[]): void }): void {
+export function setPassageActions(actions?: { join(parts: PassagePart[]): void }): void {
   passageActions = actions;
   hideKeep();
 }
@@ -265,7 +265,7 @@ function updateKeep(): void {
   const box = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : undefined;
   const host = article.getBoundingClientRect();
   if (box && host.width) {
-    const half = across ? 130 : 60;
+    const half = across ? 100 : 60;
     const left = Math.min(Math.max(box.left - host.left + box.width / 2, half), Math.max(host.width - half, half));
     holder.style.left = left + "px";
     // Over several messages, below where the selection ends, in the last one.
@@ -281,7 +281,7 @@ function bubbleElement(): HTMLElement {
   bubble.hidden = true;
   keepButton ??= keepButtonElement();
   bubble.append(keepButton);
-  const analyst = (className: string, text: string, title: string, act: "join" | "ask") => {
+  const analyst = (className: string, text: string, title: string) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "brin-analyst " + className;
@@ -295,14 +295,12 @@ function bubbleElement(): HTMLElement {
       const root = shown?.root as (ShadowRoot & { getSelection?: () => Selection | null }) | undefined;
       hideKeep();
       (root?.getSelection?.() ?? document.getSelection())?.removeAllRanges();
-      actions[act](parts);
+      actions.join(parts);
     });
     button.addEventListener("keydown", event => { if (event.key === "Escape") hideKeep(); });
     return button;
   };
-  bubble.append(
-    analyst("brin-join", "Joindre", "Joindre ce passage au brouillon de l’Analyste, sans rien envoyer", "join"),
-    analyst("brin-ask", "✧ Demander", "Ouvrir l’Analyste sur ce passage, avec une question à relire", "ask"));
+  bubble.append(analyst("brin-join", "✧ Joindre", "Joindre ce passage à l’Analyste, en bloc : rien ne part avant « Envoyer »"));
   return bubble;
 }
 

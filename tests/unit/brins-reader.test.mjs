@@ -208,7 +208,7 @@ test("each message offers « Retenir », which says how or keeps it whole, and a
   const root = host.shadowRoot;
   const article = root.getElementById("a1");
   assert.equal(root.querySelectorAll('article .bf-message-tools button[aria-label^="Retenir"]').length, 2);
-  assert.deepEqual(Array.from(article.querySelectorAll(".bf-message-tools button"), button => button.getAttribute("aria-label")), ["Copier la réponse", "Copier en Markdown", "Retenir (la sélection, ou le message entier)", "Demander à l’Analyste (la sélection, ou le message entier)"]);
+  assert.deepEqual(Array.from(article.querySelectorAll(".bf-message-tools button"), button => button.getAttribute("aria-label")), ["Copier la réponse", "Copier en Markdown", "Retenir (la sélection, ou le message entier)", "Joindre à l’Analyste (la sélection, ou le message entier)"]);
   const hint = root.querySelector(".brin-hint");
   assert.ok(hint, "the hint, before the first message");
   assert.equal(hint.nextElementSibling, root.querySelector("article"));
@@ -290,7 +290,7 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   page.history.replaceState(null, "", "?key=" + encodeURIComponent(key));
   start();
   const host = doc.getElementById("reader-content");
-  await until(() => host.shadowRoot?.querySelector('#a1 .bf-message-tools button[aria-label^="Demander"]'), "✧ under each message");
+  await until(() => host.shadowRoot?.querySelector('#a1 .bf-message-tools button[aria-label^="Joindre à"]'), "✧ under each message");
   await until(() => doc.querySelector(".reader-analyst-open:not([hidden])"), "« ✧ Analyste » in the reader's bar");
   const open = doc.querySelector(".reader-analyst-open");
   const panel = doc.getElementById("reader-analyst");
@@ -373,7 +373,7 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   blocks()[1].querySelector(".analyst-block-head").click();
   assert.match(panel.querySelector(".analyst-block-text").value, /Extrait : messages 2 à 2 sur 2\./);
   assert.doesNotMatch(panel.querySelector(".analyst-block-text").value, /Quelle offre/);
-  // A selection over two messages: « Joindre » and « ✧ Demander » above it, no « Retenir » (one message per brin).
+  // A selection over two messages: « ✧ Joindre » above it, no « Retenir » (one message per brin).
   const shadow = host.shadowRoot;
   select(page, shadow, textNode(shadow.getElementById("u1"), "Quelle offre"), 0, textNode(shadow.getElementById("a1"), "L’offre gratuite"), "L’offre gratuite".length);
   await until(() => shadow.querySelector(".brin-bubble:not([hidden]) .brin-join:not([hidden])"), "« Joindre » above the selection");
@@ -383,6 +383,16 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   blocks().at(-1).querySelector(".analyst-block-head").click();
   assert.match(blocks().at(-1).querySelector(".analyst-block-text").value, /Message 1 · Vous :\nQuelle offre \?\n\nMessage 2 · Réponse :\nL’offre gratuite$/);
   assert.equal(field.value, "", "« Joindre » writes no question");
+  // Questions about it are offered above the empty field: chosen with a click, gone once something is written.
+  const suggest = panel.querySelector(".analyst-suggest");
+  assert.equal(suggest.hidden, false);
+  assert.deepEqual([...suggest.querySelectorAll("button")].map(chip => chip.textContent), ["Critiquer", "Vérifier", "Expliquer", "Reformuler"]);
+  [...suggest.querySelectorAll("button")].find(chip => chip.textContent === "Vérifier").click();
+  assert.match(field.value, /^Ce passage est-il exact \?/);
+  assert.equal(suggest.hidden, true, "a question written: nothing more offered");
+  field.value = "";
+  field.dispatchEvent(new page.Event("input"));
+  assert.equal(suggest.hidden, false);
   blocks().at(-1).querySelector(".analyst-block-remove").click();
   // « Choisir des messages… »: ticked in the conversation itself, Maj+clic for those between.
   blocks()[0].querySelector(".analyst-block-remove").click(); // The whole conversation: the same text as both its messages.
@@ -438,7 +448,7 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   assert.equal(panel.querySelector("[type=submit]").textContent, "Envoyer");
   assert.equal(panel.querySelector("[type=submit]").disabled, false);
   // ✧ under a message, panel open: its passage joins the draft as a block.
-  host.shadowRoot.querySelector('#a1 .bf-message-tools button[aria-label^="Demander"]').click();
+  host.shadowRoot.querySelector('#a1 .bf-message-tools button[aria-label^="Joindre à"]').click();
   assert.equal(names().at(-1), "Passage d’une réponse");
   assert.match(blocks().at(-1).querySelector(".analyst-block-excerpt").textContent, /^L’offre gratuite/);
   panel.querySelector("[data-dismiss]").click();
@@ -462,7 +472,7 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   panel.querySelector(".analyst-off").click();
   await until(() => panel.hidden && doc.querySelector(".reader-analyst-open")?.hidden, "switched off");
   await until(() => host.shadowRoot?.querySelector("#a1 .bf-message-tools"), "reader shown again");
-  assert.equal(host.shadowRoot.querySelector('#a1 .bf-message-tools button[aria-label^="Demander"]'), null);
+  assert.equal(host.shadowRoot.querySelector('#a1 .bf-message-tools button[aria-label^="Joindre à"]'), null);
   // One setting for both readers, under Paramètres → Analyste: it says it is off, and turns it back on.
   doc.getElementById("open-settings").dispatchEvent(new page.MouseEvent("click", { bubbles: true, cancelable: true }));
   await until(() => !doc.getElementById("settings-view").hidden, "settings opened");

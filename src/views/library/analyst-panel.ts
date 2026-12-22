@@ -27,6 +27,8 @@ export async function analystEnabled() {
 export interface ContextBlock {
   label: string;
   text: string;
+  /** A passage: questions about it are offered while the field is empty. */
+  suggest?: boolean;
 }
 
 /** What the Analyste talks about: a consultation's turn, or one conversation. */
@@ -44,6 +46,11 @@ export interface AnalystSource {
   contexts: AnalystContext[];
   /** Said at the foot of « Contexte », such as where a passage comes from. */
   attachHint?: string;
+  /**
+   * Questions offered above the empty field while a passage is joined: one click writes it, to read
+   * again. `{passage}` says « ce passage » or « ces passages », `{Passage}` the same capitalised.
+   */
+  suggestions?: { label: string; text: string }[];
   /** A selection dragged from the reader, as `brin-reader` carries it: its block; none if it is not this source's. */
   dropped?(parts: unknown): ContextBlock | undefined;
   /**
@@ -120,6 +127,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
         <div class="who-panel analyst-who-panel" role="dialog" aria-label="Qui répond" hidden></div>
         <div class="analyst-attach-menu" role="menu" aria-label="Joindre au brouillon" hidden></div>
         <ul class="analyst-blocks" aria-label="Contexte joint"></ul>
+        <div class="analyst-suggest" role="group" aria-label="Questions proposées" hidden></div>
         <label class="analyst-field"><span class="analyst-field-label">Texte transmis à l’analyste uniquement</span>
           <textarea rows="2"></textarea>
         </label>
@@ -148,6 +156,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
   const memory = form.querySelector<HTMLButtonElement>("[data-decisions]")!;
   const decisions = form.querySelector<HTMLElement>(".decision-list")!;
   const blockList = form.querySelector<HTMLElement>(".analyst-blocks")!;
+  const suggest = form.querySelector<HTMLElement>(".analyst-suggest")!;
   const volume = form.querySelector<HTMLElement>(".analyst-volume")!;
   const whoButton = form.querySelector<HTMLButtonElement>(".analyst-who")!;
   const whoBox = form.querySelector<HTMLElement>(".analyst-who-panel")!;
@@ -637,6 +646,28 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     if (source.tool) source.tool.disabled = !!run || saving;
     for (const button of ideas.querySelectorAll("button")) button.disabled = !!run || saving;
     for (const button of blockList.querySelectorAll("button")) button.disabled = !!run || saving;
+    // Questions about the passages joined, while nothing is written: chosen, or ignored by typing.
+    const passages = blocks.filter(block => block.suggest).length;
+    const offered = !!source.suggestions?.length && !!passages && !field.value.trim() && !run && !saving;
+    if (offered && suggest.dataset.count !== String(passages)) {
+      suggest.dataset.count = String(passages);
+      const said = passages > 1 ? "ces passages" : "ce passage";
+      suggest.replaceChildren(...source.suggestions!.map(({ label, text }) => {
+        const chip = make("button", "analyst-suggest-chip", label);
+        chip.type = "button";
+        const question = text.replaceAll("{passage}", said).replaceAll("{Passage}", said[0]!.toUpperCase() + said.slice(1));
+        chip.title = question;
+        chip.onclick = () => {
+          field.value = question;
+          grow();
+          update();
+          field.focus();
+          field.setSelectionRange(question.length, question.length);
+        };
+        return chip;
+      }));
+    }
+    suggest.hidden = !offered;
     stop.hidden = !run;
     // The chip: the moteur's logo, then moteur · model · power, as under a conversation.
     const icon = whoButton.querySelector<HTMLElement>(".analyst-who-icon")!;

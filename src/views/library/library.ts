@@ -4303,9 +4303,9 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     // The Analyste and « Mémoire » share the column beside the reading, with two tabs.
     const panels: ReaderPanel[] = withAnalyst ? ["analyst", "memory"] : ["memory"];
     const showPanel = (panel: ReaderPanel) => panel === "memory" ? openMemory() : askAnalyst();
-    const askAnalyst = (passage?: string, selection?: { parts: PassagePart[]; ask: boolean }) => { closeMemoryPanel(); void openReaderAnalyst(byId("reader-analyst"), root, archive, {
+    const askAnalyst = (passage?: string, parts?: PassagePart[]) => { closeMemoryPanel(); void openReaderAnalyst(byId("reader-analyst"), root, archive, {
       ...(passage ? { passage } : {}),
-      ...(selection ? { parts: selection.parts, ask: selection.ask } : {}),
+      ...(parts ? { parts } : {}),
       disable: () => void openReader(key, "", "", { keepPlace: true }),
       tabs: panelTabs("analyst", panels, showPanel),
       changed: () => void backgroundSync()
@@ -4318,11 +4318,8 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       ? (article, passage) => askAnalyst((article.classList.contains("user") ? "Question" : "Réponse") + "\n" + passage) : undefined;
     activateReader(root, readerControls, activateContent, evaluateDilExpression);
     showBrins(root, archive);
-    // A selection, over one message or several: « Joindre » or « ✧ Demander » beside « Retenir ».
-    setPassageActions(withAnalyst ? {
-      join: parts => askAnalyst(undefined, { parts, ask: false }),
-      ask: parts => askAnalyst(undefined, { parts, ask: true })
-    } : undefined);
+    // A selection, over one message or several: « ✧ Joindre » beside « Retenir ».
+    setPassageActions(withAnalyst ? { join: parts => askAnalyst(undefined, parts) } : undefined);
     setUpRelay(archive); // At once: on a refresh in place, the field must not blink out.
     previousUrls.forEach(url => URL.revokeObjectURL(url));
     const heading = root.querySelector<HTMLElement>(".heading h1");
