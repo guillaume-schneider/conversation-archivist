@@ -78,7 +78,7 @@ test("the « Brins » view lists the brins shown, by label and search, and opens
   const tabs = doc.getElementById("view-tabs");
   await until(() => !tabs.hidden && doc.querySelectorAll(".archive").length === 2, "tabs shown once brins exist");
   assert.deepEqual([...tabs.querySelectorAll("button")].map(tab => [tab.textContent.trim().replace(/\s+/g, " "), tab.getAttribute("aria-selected")]),
-    [["Conversations 2", "true"], ["Brins 4", "false"], ["Fils 0", "false"], ["Folios 0", "false"]]);
+    [["Conversations 2", "true"], ["Aperçu", "false"], ["Brins 4", "false"], ["Fils 0", "false"], ["Folios 0", "false"]]);
 
   doc.getElementById("view-brins").click();
   const rows = () => [...doc.querySelectorAll("#brin-list .brin-row")];
@@ -176,8 +176,8 @@ test("the bar at the left goes from the conversations to « Connaissances », an
   assert.equal(doc.getElementById("space-title").textContent, "Mes archives");
 
   doc.getElementById("space-knowledge").click();
-  await until(() => space() === "connaissances" && !doc.getElementById("brins-empty").hidden, "in « Connaissances », on the brins");
-  assert.equal(new URL(page.location.href).searchParams.get("view"), "brins");
+  await until(() => space() === "connaissances" && doc.querySelector("#knowledge-home .home-figures"), "in « Connaissances », on its overview");
+  assert.equal(new URL(page.location.href).searchParams.get("view"), "apercu");
   assert.equal(doc.getElementById("space-title").textContent, "Mes connaissances");
   assert.equal(doc.getElementById("space-knowledge").getAttribute("aria-current"), "page");
 
@@ -188,4 +188,31 @@ test("the bar at the left goes from the conversations to « Connaissances », an
   assert.equal(new URL(page.location.href).searchParams.get("view"), null);
   doc.getElementById("space-knowledge").click();
   await until(() => new URL(page.location.href).searchParams.get("view") === "fils", "back on the fils, where it was left");
+});
+
+test("« Aperçu » shows the figures, the latest brins and the labels, each opening where it is worked on", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  const save = async archive => assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive, dropped: [] })).error, undefined);
+  await save(archiveOf("claude:home", { brins: [
+    brin("h1", "a1", "100 Go par mois", "2026-12-18T11:00:00.000Z", { labels: ["contrainte"], note: "Assez pour nous" }),
+    brin("h2", "a1", "1 To par mois", "2026-12-18T12:00:00.000Z", { labels: ["Contrainte", "idée"] })
+  ] }));
+  start();
+  await until(() => doc.querySelectorAll(".archive").length === 1, "listed");
+  doc.getElementById("space-knowledge").click();
+  const home = doc.getElementById("knowledge-home");
+  await until(() => home.querySelectorAll(".home-brin").length === 2, "the latest brins");
+  assert.deepEqual([...home.querySelectorAll(".home-figure")].map(tile => tile.dataset.view + " " + tile.querySelector("strong").textContent), ["fils 0", "brins 2", "folios 0"]);
+  assert.deepEqual([...home.querySelectorAll(".home-brin")].map(card => card.dataset.brin), ["h2", "h1"], "newest first");
+  assert.match(home.querySelector(".home-fils .home-empty").textContent, /En faire un fil/);
+  assert.deepEqual([...home.querySelectorAll(".home-labels-cloud .label-chip")].map(chip => chip.textContent), ["contrainte2", "idée1"], "the most used first");
+
+  home.querySelector(".home-labels-cloud .label-chip").click();
+  await until(() => new URL(page.location.href).searchParams.get("view") === "brins" && doc.querySelectorAll("#brin-list .brin-row").length === 2, "the brins with that label");
+  assert.equal(new URL(page.location.href).searchParams.get("label"), "contrainte");
+  doc.getElementById("view-overview").click();
+  await until(() => home.querySelectorAll(".home-brin").length === 2 && !home.hidden, "the overview again");
+  home.querySelector(".home-brin").click();
+  await until(() => !doc.getElementById("reader").hidden, "the brin opened in its conversation");
+  assert.equal(new URL(page.location.href).searchParams.get("brin"), "h2");
 });

@@ -59,8 +59,9 @@ import { endBrins, flashBrin, prepareReader, showBrins } from "./brin-reader";
 import { setUpPicker } from "./brin-picker";
 import { openGather } from "./gather-dialog";
 import { folioEntry, keepComposed, renderFolios } from "./folio-view";
-import { listFolios } from "../../data/folios";
-import { filsOf, listFils } from "../../data/fils";
+import { listFolios, type SavedFolio } from "../../data/folios";
+import { renderKnowledgeHome } from "./knowledge-home";
+import { filsOf, listFils, type Fil } from "../../data/fils";
 import { inFolder, isFilFilter, renderFils } from "./fil-view";
 import { openFilProposals } from "./fil-proposals-dialog";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
@@ -866,7 +867,7 @@ function showSpace(space: Space): void {
 function knowledgeView(): View {
   let last = "";
   try { last = localStorage.getItem(KNOWLEDGE_VIEW) ?? ""; } catch { /* none */ }
-  return views.includes(last as View) && last ? last as View : "brins";
+  return views.includes(last as View) && last ? last as View : "apercu";
 }
 
 byId("space-conversations").addEventListener("click", event => {
@@ -944,6 +945,7 @@ async function renderList(): Promise<void> {
   byId("brin-list").hidden = view !== "brins";
   byId("fil-view").hidden = view !== "fils";
   byId("folio-view").hidden = view !== "folios";
+  byId("knowledge-home").hidden = view !== "apercu";
   byId("label-filter").hidden = byId("brins-empty").hidden = true;
   // « Format IA » sits with the exports: in the folder's heading, on the tag's line without one,
   // over the list for all the conversations.
@@ -951,6 +953,7 @@ async function renderList(): Promise<void> {
   shownBrins = [];
   showGather();
   showSelection();
+  if (view === "apercu") return renderHome(archives, fils.filter(fil => inFolder(fil, shown)), folios, current);
   if (view === "folios") return renderFolioView();
   if (view === "fils") return renderFilView(folder?.name ?? "");
   if (view === "brins") return renderBrinView(archives, folder ? "« " + folder.name + " »" : shown === "none" ? "les archives sans dossier" : "");
@@ -1099,8 +1102,8 @@ function shorten(text: string, length: number): string {
 
 /* The « Brins » view: the brins of the archives shown, filtered by a label. See brin-list.ts. */
 
-type View = "brins" | "fils" | "folios" | "";
-const views: View[] = ["", "brins", "fils", "folios"];
+type View = "apercu" | "brins" | "fils" | "folios" | "";
+const views: View[] = ["", "apercu", "brins", "fils", "folios"];
 
 /** The view shown: "brins", "fils", "folios", or "" for the conversations. */
 function shownView(): View {
@@ -1118,13 +1121,16 @@ function showView(view: View, label = ""): void {
 }
 
 byId("view-archives").addEventListener("click", () => showView(""));
+byId("view-overview").addEventListener("click", () => showView("apercu"));
 byId("view-brins").addEventListener("click", () => showView("brins"));
 byId("view-fils").addEventListener("click", () => showView("fils"));
 byId("view-folios").addEventListener("click", () => showView("folios"));
 byId("view-tabs").addEventListener("keydown", event => {
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-  const tabs = ["view-archives", "view-brins", "view-fils", "view-folios"];
-  const at = views.indexOf(shownView());
+  // Within the space: the conversations alone, or « Aperçu », « Brins », « Fils », « Folios ».
+  const tabs = ["view-overview", "view-brins", "view-fils", "view-folios"];
+  const at = Math.max(0, views.indexOf(shownView()) - 1);
+  if (!shownView()) return;
   const other = tabs[(at + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]!;
   byId(other).click();
   byId(other).focus();
@@ -1134,12 +1140,38 @@ byId("view-tabs").addEventListener("keydown", event => {
 function renderTabs(view: View, archives: number, brins: number, fils: number, folios: number): void {
   // Always there once something is archived: the « Brins » tab says what brins are, even empty.
   byId("view-tabs").hidden = !allArchives.length && view === "";
-  for (const [id, value, count] of [["view-archives", "", archives], ["view-brins", "brins", brins], ["view-fils", "fils", fils], ["view-folios", "folios", folios]] as const) {
+  for (const [id, value, count] of [["view-archives", "", archives], ["view-overview", "apercu", -1], ["view-brins", "brins", brins], ["view-fils", "fils", fils], ["view-folios", "folios", folios]] as const) {
     const tab = byId(id);
     tab.setAttribute("aria-selected", String(view === value));
     tab.tabIndex = view === value ? 0 : -1;
-    tab.querySelector(".count")!.textContent = String(count);
+    const shown = tab.querySelector(".count");
+    if (shown) shown.textContent = String(count);
   }
+}
+
+/* « Aperçu », the home of « Connaissances » (see knowledge-home.ts). */
+
+async function renderHome(archives: ArchiveSummary[], fils: Fil[], folios: SavedFolio[], current: number): Promise<void> {
+  byId("folder-empty").hidden = true;
+  search.parentElement!.hidden = true;
+  byId("search-count").textContent = "";
+  let brins: BrinRow[];
+  try {
+    brins = await collectBrins(archives);
+  } catch (error) {
+    status.textContent = "Brins illisibles : " + (error instanceof Error ? error.message : String(error));
+    brins = [];
+  }
+  if (current !== listRender || shownView() !== "apercu") return;
+  renderKnowledgeHome(byId("knowledge-home"), {
+    brins, fils, folios,
+    folderNames: new Map(folders.map(folder => [folder.id, folder.name])),
+    openFil: id => void openFil(id),
+    openBrin,
+    showLabel: label => showView("brins", label),
+    openFolio: showFolio,
+    showView: view => showView(view)
+  });
 }
 
 /* The « Folios » view: the folios kept, and the page of one (see folio-view.ts). They come from

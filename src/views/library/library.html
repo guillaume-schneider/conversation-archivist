@@ -57,6 +57,7 @@
           <p id="tag-filter" hidden>Archives avec <span class="tag-filter-name"></span> <button id="tag-clear" type="button">Retirer le filtre</button> <button id="tag-ai" type="button" class="ai-export" title="Les conversations affichées en un seul texte qu’une IA lit bien : à copier, enregistrer ou donner à une nouvelle conversation">Format IA</button></p>
           <div id="view-tabs" class="view-tabs" role="tablist" aria-label="Afficher" hidden>
             <button id="view-archives" type="button" role="tab" aria-controls="archives">Conversations <span class="count"></span></button>
+            <button id="view-overview" type="button" role="tab" aria-controls="knowledge-home">Aperçu</button>
             <button id="view-brins" type="button" role="tab" aria-controls="brin-list">Brins <span class="count"></span></button>
             <button id="view-fils" type="button" role="tab" aria-controls="fil-view">Fils <span class="count"></span></button>
             <button id="view-folios" type="button" role="tab" aria-controls="folio-view">Folios <span class="count"></span></button>
@@ -82,6 +83,7 @@
             </span>
           </div>
           <ul id="archives"></ul>
+          <div id="knowledge-home" class="knowledge-home" hidden></div>
           <ul id="brin-list" class="brin-list" hidden></ul>
           <p id="brins-empty" hidden></p>
           <div id="fil-view" class="fil-view" hidden></div>
