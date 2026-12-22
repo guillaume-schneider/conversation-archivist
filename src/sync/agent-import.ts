@@ -66,6 +66,7 @@ function keepDecisions(existing: StoredArchive, read: StoredArchive, now: string
     ...(existing.folderId ? { folderId: existing.folderId } : {}),
     ...(existing.tags?.length ? { tags: existing.tags } : {}),
     ...(existing.brins ? { brins: existing.brins } : {}),
+    ...(existing.memory ? { memory: existing.memory } : {}),
     createdAt: existing.createdAt,
     updatedAt: now > existing.updatedAt ? now : new Date(Date.parse(existing.updatedAt) + 1).toISOString(),
     revisions: existing.revisions ?? []

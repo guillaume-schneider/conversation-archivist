@@ -10,6 +10,7 @@ import type {
   StoredArchive
 } from "./schema";
 import { mergeBrins } from "./brins";
+import { mergeMemory } from "./memory";
 import { compareCapture, isOutdated } from "../capture/capture-version";
 import { stableId } from "../shared/utils";
 import { SCHEMA_VERSION } from "./schema";
@@ -239,6 +240,7 @@ export function mergeArchive(
   const messages = out.map(({ message }, index) => ({ ...message, index }));
   // Kept by the person, not by the site: a capture carries none, another stored version may.
   const brins = mergeBrins(previous?.brins, (capture as Partial<StoredArchive>).brins);
+  const memory = mergeMemory(previous?.memory, (capture as Partial<StoredArchive>).memory);
   // Site icons: those kept before, and those a capture brings (the same address, the same icon).
   const icons = { ...previous?.icons, ...capture.icons };
   const archive: Omit<StoredArchive, "diagnostics"> = {
@@ -257,7 +259,8 @@ export function mergeArchive(
     // Filed and tagged by the user, not by the site: a capture keeps the folder and the tags.
     ...(previous?.folderId ? { folderId: previous.folderId } : {}),
     ...(previous?.tags?.length ? { tags: previous.tags } : {}),
-    ...(brins ? { brins } : {})
+    ...(brins ? { brins } : {}),
+    ...(memory ? { memory } : {})
   };
   const kept = new Set(archive.attachments.map(item => item.id));
   const dropped = (previous?.attachments ?? []).filter(item => !kept.has(item.id)).map(item => item.id);

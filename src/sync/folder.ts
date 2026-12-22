@@ -7,6 +7,7 @@ import { exportMarkdown } from "../views/export/markdown-exporter";
 import { offlineHtml } from "../views/export/offline-assets";
 import { sanitizeHtml } from "../render/html-sanitizer";
 import { parseBrins } from "../data/brins";
+import { parseMemory } from "../data/memory";
 import { remoteBase } from "./base";
 import { connectCentral } from "./central";
 import { DRIVE_FOLDER, driveSignedIn } from "./gdrive";
@@ -417,6 +418,9 @@ export async function restoreArchive(dir: FolderHandle, archive: StoredArchive):
   const brins = parseBrins(archive.brins);
   if (brins) archive.brins = brins;
   else delete archive.brins;
+  const memory = parseMemory(archive.memory);
+  if (memory) archive.memory = memory;
+  else delete archive.memory;
   const assets = await dir.getDirectoryHandle("assets").catch(() => undefined);
   for (const item of archive.attachments) {
     if (item.status !== "downloaded" || !item.localPath?.startsWith("assets/")) continue;

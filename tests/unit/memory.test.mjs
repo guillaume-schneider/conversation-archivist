@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import { before, test } from "node:test";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { build } from "vite";
+
+const modules = {};
+const bundle = async name => {
+  const result = await build({
+    configFile: false, logLevel: "silent",
+    build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
+  });
+  return result.output.find(entry => entry.type === "chunk").code;
+};
+before(async () => {
+  globalThis.indexedDB = new IDBFactory();
+  globalThis.IDBKeyRange = IDBKeyRange;
+  for (const name of ["data/memory", "data/store", "data/merge"]) {
+    modules[name] = await import("data:text/javascript;base64," + Buffer.from(await bundle(name)).toString("base64"));
+  }
+});
+
+const at = "2026-12-22T10:00:00.000Z";
+/** A conversation of `count` exchanges, each question and answer about `size` characters. */
+const lineOf = (count, size = 700) => Array.from({ length: count * 2 }, (_, index) => ({
+  id: "m" + (index + 1), role: index % 2 ? "assistant" : "user",
+  content: (index % 2 ? "Réponse " : "Question ") + (index + 1) + " " + "x".repeat(size)
+}));
+
+test("a conversation that fits goes whole, as before", () => {
+  const { planSend } = modules["data/memory"];
+  const line = lineOf(3);
+  const plan = planSend({ line, question: "Et ensuite ?", budget: 100_000 });
+  assert.equal(plan.cut, 0);
+  assert.equal(plan.uncovered, 0);
+  assert.equal(plan.memoryText, "");
+  assert.deepEqual(plan.history, line.map(({ role, content }) => ({ role, content })));
+});
+
+test("too long: the last exchanges go whole, the memory before them, and the cut is to be asked", () => {
+  const { planSend, newItem } = modules["data/memory"];
+  const line = lineOf(20);
+  const memory = { items: [newItem({ kind: "contrainte", text: "Budget de 5 000 €" })], proposals: [], updatedAt: at };
+  const brins = [{ id: "b1", messageId: "m2", quote: { exact: "Réponse 2", prefix: "", suffix: "" }, markdown: "Réponse 2, retenue", createdAt: at, updatedAt: at }];
+  const plan = planSend({ line, question: "Et ensuite ?", memory, brins, budget: 2_000 });
+  assert.ok(plan.fits);
+  assert.ok(plan.cut > 0 && plan.kept > 0);
+  assert.equal(plan.kept % 2, 0, "whole exchanges only");
+  assert.equal(plan.uncovered, plan.cut);
+  assert.ok(plan.tokens <= 2_000);
+  assert.equal(plan.history[0].role, "system");
+  assert.match(plan.history[0].content, /Contrainte : Budget de 5 000 €/);
+  assert.match(plan.history[0].content, /\(message 2\) Réponse 2, retenue/);
+  assert.equal(plan.history[1].content, line[plan.cut].content);
+  assert.equal(plan.history.at(-1).content, line.at(-1).content);
+});
+
+test("what the memory covers is left out without asking", () => {
+  const { planSend } = modules["data/memory"];
+  const line = lineOf(20);
+  const memory = { items: [], proposals: [], distilledUpTo: "m36", updatedAt: at };
+  const plan = planSend({ line, question: "Et ensuite ?", memory, budget: 2_000 });
+  assert.ok(plan.cut > 0 && plan.cut <= 36, String(plan.cut));
+  assert.equal(plan.uncovered, 0);
+});
+
+test("a question that names an old passage gets it back word for word", () => {
+  const { planSend } = modules["data/memory"];
+  const line = lineOf(20);
+  line[2].content = "Le serveur Hetzner coûte 40 euros par mois avec sauvegardes.";
+  const plan = planSend({ line, question: "Combien coûtait le serveur Hetzner par mois ?", budget: 2_000 });
+  assert.equal(plan.recalled.length, 1);
+  assert.equal(plan.recalled[0].number, 3);
+  assert.match(plan.memoryText, /\(message 3\) Le serveur Hetzner coûte 40 euros/);
+});
+
+test("nothing fits: the plan says so", () => {
+  const { planSend } = modules["data/memory"];
+  const plan = planSend({ line: lineOf(2), question: "y".repeat(10_000), budget: 1_000 });
+  assert.equal(plan.fits, false);
+});
+
+test("budget: the moteur's size, less room for the answer", () => {
+  const { contextSize, sendBudget } = modules["data/memory"];
+  assert.equal(contextSize({ kind: "openai" }, true), 8_192);
+  assert.equal(contextSize({ kind: "anthropic" }, false), 200_000);
+  assert.equal(contextSize({ kind: "openai", contextTokens: 32_000 }, true), 32_000);
+  assert.equal(sendBudget(8_192), 6_144);
+  assert.equal(sendBudget(200_000), 191_808);
+});
+
+test("proposals are kept only on passages found word for word, and a refused one does not come back", () => {
+  const { parseMemoryReply, refuseProposal, acceptProposal, newItem } = modules["data/memory"];
+  const line = [
+    { id: "a", role: "user", content: "Mon budget est de 5 000 €." },
+    { id: "b", role: "assistant", content: "Entendu." },
+    { id: "c", role: "user", content: "Finalement, le budget passe à **8 000 €**." }
+  ];
+  const old = newItem({ kind: "contrainte", text: "Budget de 5 000 €", sources: ["a"] });
+  const memory = { items: [old], proposals: [], updatedAt: at };
+  const scope = { line, from: 2, memory, fils: [], crowded: false };
+  const reply = `
+<proposition op="mettre-a-jour" nature="contrainte" element="E1">
+<texte>Budget de 8 000 €</texte>
+<raison>Vous l’avez corrigé au message 3.</raison>
+<citation message="3">le budget passe à 8 000 €</citation>
+</proposition>
+<proposition op="ouvrir">
+<texte>Quel hébergeur ?</texte>
+<raison>Inventée.</raison>
+<citation message="2">Je propose Hetzner.</citation>
+</proposition>`;
+  const { proposals, unfound } = parseMemoryReply(reply, scope, "Qwen");
+  assert.equal(unfound, 1);
+  assert.equal(proposals.length, 1);
+  assert.equal(proposals[0].op, "update");
+  assert.equal(proposals[0].target, old.id);
+  assert.deepEqual(proposals[0].quotes.map(quote => quote.messageId), ["c"]);
+
+  // Refused: the same proposal, made again, is dropped.
+  memory.proposals.push(proposals[0]);
+  refuseProposal(memory, proposals[0].id);
+  assert.equal(parseMemoryReply(reply, scope).proposals.length, 0);
+
+  // Accepted (another copy): the old item is replaced, not lost.
+  const again = parseMemoryReply(reply, { ...scope, memory: { ...memory, proposals: [] } }).proposals[0];
+  memory.proposals.push(again);
+  acceptProposal(memory, again.id, line.map(message => message.id));
+  const replaced = memory.items.find(item => item.id === old.id);
+  const added = memory.items.find(item => item.text === "Budget de 8 000 €");
+  assert.equal(replaced.state, "replaced");
+  assert.equal(replaced.replacedBy, added.id);
+  assert.equal(added.by, "engine");
+  assert.deepEqual(added.sources, ["c"]);
+});
+
+test("distilling moves how far the memory covers the conversation", () => {
+  const { parseMemoryReply, acceptProposal } = modules["data/memory"];
+  const line = lineOf(3, 20);
+  line[0].content = "Nous choisissons Postgres pour la base.";
+  const memory = { items: [], proposals: [], updatedAt: at };
+  const reply = `<proposition op="distiller" nature="decision" jusqu-a="4"><texte>Base : Postgres</texte><raison>Décidé au début.</raison><citation message="1">Nous choisissons Postgres</citation></proposition>`;
+  const [proposal] = parseMemoryReply(reply, { line, from: 0, memory, fils: [], crowded: true }).proposals;
+  memory.proposals.push(proposal);
+  acceptProposal(memory, proposal.id, line.map(message => message.id), "Base de données : Postgres");
+  assert.equal(memory.distilledUpTo, "m4");
+  assert.equal(memory.items[0].text, "Base de données : Postgres");
+  assert.equal(memory.items[0].kind, "decision");
+});
+
+test("a memory read from a file drops what is malformed; two versions merge item by item", () => {
+  const { parseMemory, mergeMemory } = modules["data/memory"];
+  const item = (id, text, updatedAt) => ({ id, kind: "fait", text, state: "active", sources: [], by: "person", createdAt: at, updatedAt });
+  assert.equal(parseMemory({ items: [] }), undefined);
+  const parsed = parseMemory({ items: [item("i1", "Gardé", at), { id: "bad id!", kind: "fait", text: "x" }, { ...item("i2", "x", at), kind: "nope" }], proposals: [{ id: "p" }], updatedAt: at });
+  assert.deepEqual(parsed.items.map(each => each.id), ["i1"]);
+  assert.deepEqual(parsed.proposals, []);
+
+  const mine = { items: [item("i1", "Ancien", "2026-12-22T10:00:00.000Z"), item("i2", "À moi", at)], proposals: [], updatedAt: "2026-12-22T10:00:00.000Z" };
+  const theirs = { items: [item("i1", "Nouveau", "2026-12-22T11:00:00.000Z"), item("i3", "À l’autre", at)], proposals: [], links: ["f1"], updatedAt: "2026-12-22T11:00:00.000Z" };
+  const merged = mergeMemory(mine, theirs);
+  assert.deepEqual(merged.items.map(each => each.text).sort(), ["Nouveau", "À l’autre", "À moi"].sort());
+  assert.deepEqual(merged.links, ["f1"]);
+});
+
+test("saving an archive keeps a memory written meanwhile in another page", async () => {
+  const { saveArchive, readArchive } = modules["data/store"];
+  const archive = {
+    schemaVersion: "2.0.0", provider: "claude", key: "claude:mem1", createdAt: at, updatedAt: at, revisions: [],
+    conversation: { title: "Mémoire", url: "https://claude.ai/chat/mem1", exportedAt: at },
+    messages: [{ id: "m1", index: 0, role: "user", text: "Bonjour", markdown: "Bonjour", html: "<p>Bonjour</p>", sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] }],
+    sources: [], attachments: [], artifacts: [],
+    diagnostics: { status: "complete", provider: "claude", messageCount: 1, sourceCount: 0, attachmentCount: 0, artifactCount: 0, warnings: [] }
+  };
+  const memory = { items: [{ id: "i1", kind: "fait", text: "Gardé", state: "active", sources: [], by: "person", createdAt: at, updatedAt: at }], proposals: [], updatedAt: at };
+  await saveArchive({ ...structuredClone(archive), memory });
+  // An older reading of the archive, saved again without the memory: it stays.
+  await saveArchive(structuredClone(archive));
+  assert.equal((await readArchive("claude:mem1")).memory.items[0].text, "Gardé");
+});

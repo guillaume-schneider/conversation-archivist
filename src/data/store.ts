@@ -1,4 +1,5 @@
 import { liveBrins, mergeBrins, normalizeLabels } from "./brins";
+import { mergeMemory } from "./memory";
 import type { ArchiveSummary, StoredArchive } from "./schema";
 import { migrateArchive, writtenByNewer } from "./migrate";
 import { RENDER_VERSION } from "../render/version";
@@ -135,6 +136,8 @@ export function saveArchive(archive: StoredArchive, dropped: string[] = []): Pro
     request.onsuccess = () => {
       const brins = mergeBrins((request.result as StoredArchive | undefined)?.brins, archive.brins);
       if (brins) archive.brins = brins;
+      const memory = mergeMemory((request.result as StoredArchive | undefined)?.memory, archive.memory);
+      if (memory) archive.memory = memory;
       summary = summarize(archive);
       archives.put(archive);
       tx.objectStore("summaries").put(summary);

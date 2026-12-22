@@ -5,7 +5,7 @@ import { knownChoices } from "./site-models";
 import { addEngineLink, drawEngineSearch } from "./engine-search";
 import { choiceLabel, drawWho, engineGroup, engineIcon, engineTone, recentChoices, rememberRecent, type SiteMenu, type WhoChoice, type WhoPreview } from "./who-answers";
 import { costOf, monthOf, usageOf } from "../../data/engine-usage";
-import { catchUpMessage, CATCH_UP_LIMIT, continuedHistory, conversationLine, HELD, lastEngineId, newHeldConversation, siteThread, unseen, withExchange } from "../../data/held-conversations";
+import { catchUpMessage, CATCH_UP_LIMIT, conversationLine, HELD, lastEngineId, newHeldConversation, siteThread, unseen, withExchange } from "../../data/held-conversations";
 import { CONSULTATIONS_FILE, serializeConsultations } from "../../sync/consultations";
 import { readerControls } from "../export/reader-runtime";
 import liveMotion from "./live-motion.css?raw";
@@ -19,6 +19,7 @@ import { consultationRow, openOnRow, groupMatches, libraryItems, type Group } fr
 import { analysisRecords, analysisThreads, listAnalyses, readAnalysis, type Analysis } from "../../data/analyses";
 import { serializeAnalyses } from "../../sync/analyses";
 import { analystEnabled, closeReaderAnalyst, openReaderAnalyst } from "./reader-analyst";
+import { cutQuestion, planSummary, plannedSend, tokenCount as countTokens } from "./memory-send";
 import { ANALYST_BACKUP, analystInBackups, sourceKeys, listConsultations, updateConsultation, type Consultation } from "./consultations";
 import { archiveBaseName, safeFilename } from "../export/filename";
 import { activateReader, activateContent } from "../export/reader";
@@ -151,6 +152,8 @@ interface Talk {
   /** A suite not yet started: the archived conversation it goes on from, and where. */
   origin?: StoredArchive;
   continues?: { key: string; messageId?: string };
+  /** The person agreed, in this conversation, to send only its last messages to a moteur that cannot read it whole. */
+  cutAgreed?: true;
 }
 let talk: Talk | undefined;
 /** The captured conversation « Répondre » answers in: a suite with another engine can go on from it. */
@@ -3581,6 +3584,7 @@ async function sendTalk(): Promise<void> {
     const site = engine.kind === "relay" ? engine.site! : undefined;
     const thread = site ? siteThread(known, engine.id, site, before) : undefined;
     let sent = text;
+    let sendHistory: { role: "system" | "user" | "assistant"; content: string }[] | undefined;
     if (site && session instanceof RelaySession) {
       if (thread) Object.assign(session.archive, { url: thread.url, ...(thread.key ? { key: thread.key } : {}) });
       sent = catchUpMessage(unseen(conversationLine(known, before), thread), text, !thread);
@@ -3599,6 +3603,29 @@ async function sendTalk(): Promise<void> {
       const power = state.power ?? engine.power;
       if (model || power) await prepareEngine(session, model, power);
     } else {
+      // A local model or an API: what fits of the conversation, its memory before it (docs/memoire.md).
+      const plan = await plannedSend(engine, known, before, text);
+      const giveUp = (line: string) => {
+        if (!here()) return;
+        turn.remove();
+        relayText.value ||= text;
+        showRelayState(line, { failed: true });
+      };
+      if (!plan.fits) {
+        giveUp("Trop long pour « " + engine.name + " » : votre question" + (plan.memoryText ? " et la mémoire de la conversation" : "") +
+          " font environ " + countTokens(plan.tokens) + " tokens, il en lit " + countTokens(plan.budget) + ". Raccourcissez-la, ou choisissez un moteur plus grand.");
+        return;
+      }
+      const asked = state.cutAgreed ? undefined : cutQuestion(engine, plan);
+      if (asked) {
+        if (!await askUser(asked)) {
+          giveUp("Envoi annulé : rien n’est parti.");
+          return;
+        }
+        state.cutAgreed = true;
+      }
+      sendHistory = plan.history;
+      if (plan.cut) show("Envoi à " + engine.name + " : " + planSummary(plan) + "…", { busy: true });
       // A local model or an API: its model and power go with the request itself.
       if (state.model) await session.chooseModel(state.model);
       if (state.power) await session.choosePower(state.power, 0);
@@ -3614,7 +3641,7 @@ async function sendTalk(): Promise<void> {
         turn.state("réfléchit…");
         showRelayState(engine.name + " réfléchit…", { busy: true });
       }
-    }, continuedHistory(known, before));
+    }, sendHistory);
     if (outcome.status === "done") {
       if (here()) {
         turn.state("");

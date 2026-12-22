@@ -3,6 +3,7 @@ import { sha256Hex } from "../shared/utils";
 import { assetPath } from "../views/export/offline-assets";
 import { sanitizeHtml } from "../render/html-sanitizer";
 import { parseBrins } from "../data/brins";
+import { parseMemory } from "../data/memory";
 import type { ArchivedAttachment, ArchiveSummary, MessageRevision, StoredArchive } from "../data/schema";
 import { connectBase, type SharedBase } from "./base";
 import type { CentralEntry } from "./central";
@@ -272,6 +273,9 @@ async function mergeVersions(key: string, mine: StoredArchive, theirs: StoredArc
   const brins = parseBrins(theirs.brins);
   if (brins) theirs.brins = brins;
   else delete theirs.brins;
+  const memory = parseMemory(theirs.memory);
+  if (memory) theirs.memory = memory;
+  else delete theirs.memory;
   const [older, newer] = mine.updatedAt <= theirs.updatedAt ? [mine, theirs] : [theirs, mine];
   // Later than both versions, so that neither side reads the merge as older than what it has.
   const now = new Date(Math.max(Date.now(), Date.parse(newer.updatedAt) + 1, Date.parse(older.updatedAt) + 1)).toISOString();

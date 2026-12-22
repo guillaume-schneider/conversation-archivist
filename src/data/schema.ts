@@ -1,3 +1,5 @@
+import type { ConversationMemory } from "./memory";
+
 /** The data's format: raise its major when it changes, with a step in data/migrate.ts. */
 export const SCHEMA_VERSION = "2.0.0";
 
@@ -219,6 +221,8 @@ export interface StoredArchive extends ConversationArchive {
   tags?: string[];
   /** Passages the person kept from it, tombstones included (see data/brins.ts). */
   brins?: Brin[];
+  /** What Brinfolio knows of it, for the moteurs it is sent to (see data/memory.ts). */
+  memory?: ConversationMemory;
 }
 
 export interface ArchiveSummary {
