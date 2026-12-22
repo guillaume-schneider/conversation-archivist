@@ -6,6 +6,19 @@ export type ReaderPanel = "analyst" | "memory";
 
 const names: Record<ReaderPanel, string> = { analyst: "✧ Analyste", memory: "Mémoire" };
 
+/** Proposals waiting in a panel, on its tab: « Mémoire 3 ». Nothing when none. */
+export function markTab(tabs: HTMLElement | undefined, panel: ReaderPanel, waiting: number) {
+  const tab = tabs?.querySelector<HTMLElement>('[data-panel="' + panel + '"]');
+  if (!tab) return;
+  tab.querySelector(".panel-tab-count")?.remove();
+  if (!waiting) return tab.removeAttribute("title");
+  const count = document.createElement("span");
+  count.className = "panel-tab-count";
+  count.textContent = String(waiting);
+  tab.append(count);
+  tab.title = waiting + (waiting > 1 ? " propositions attendent" : " proposition attend") + " votre accord";
+}
+
 /** The tabs, `active` selected; `go` opens the other one. Without the Analyste, only the title. */
 export function panelTabs(active: ReaderPanel, panels: ReaderPanel[], go: (panel: ReaderPanel) => void): HTMLElement {
   if (panels.length < 2) {

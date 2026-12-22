@@ -1,5 +1,6 @@
 import { analysisRecords, mergeAnalyses, type AnalysisRecord } from "../data/analyses";
 import { analystInBackups } from "../data/consultations";
+import { parseMemory } from "../data/memory";
 import { getSetting, setSetting } from "../data/store";
 import { validDate, validTurn } from "./consultations";
 import type { FolderHandle } from "./folder";
@@ -21,6 +22,12 @@ export function parseAnalyses(text: string): AnalysisRecord[] {
         (row.deleted !== undefined ? row.deleted !== true || row.turns.length : !row.turns.every(t => validTurn(t, true))) ||
         (row.decisions !== undefined && (!Array.isArray(row.decisions) || !row.decisions.every(s => typeof s === "string")))) {
       throw new Error("Dialogue de l’Analyste invalide ou dupliqué.");
+    }
+    // The Analyste's memory: what is malformed in it is dropped, as in a conversation's.
+    if (row.memory !== undefined) {
+      const memory = row.deleted ? undefined : parseMemory(row.memory);
+      if (memory) row.memory = memory;
+      else delete row.memory;
     }
     keys.add(row.key);
   }

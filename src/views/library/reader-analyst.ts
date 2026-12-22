@@ -4,8 +4,10 @@ import { estimateTokens, exportForAi, numberList } from "../export/ai-exporter";
 import { pickMessages } from "./message-picker";
 import type { PassagePart } from "./brin-reader";
 import type { StoredArchive } from "../../data/schema";
-import { kindLabel, liveItems, newItem } from "../../data/memory";
+import { kindLabel, liveItems, newItem, openProposals } from "../../data/memory";
 import { memorySaver } from "./memory-panel";
+import { analystMemoryText, analystWaiting } from "./analyst-memory";
+import { markTab } from "./reader-panels";
 
 export { analystEnabled } from "./analyst-panel";
 
@@ -30,8 +32,10 @@ function readingPlace(root: ShadowRoot) {
  * Opened again on the same conversation, the panel only takes the new passage into its draft.
  */
 export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, archive: StoredArchive,
-  { passage, parts, disable, tabs, changed }: {
-    passage?: string; parts?: PassagePart[]; disable: () => void; tabs?: HTMLElement; changed?: () => void
+  { passage, parts, disable, tabs, changed, answered }: {
+    passage?: string; parts?: PassagePart[]; disable: () => void; tabs?: HTMLElement; changed?: () => void;
+    /** An answer was kept: the Analyste's memory may read what is new (analyst-memory.ts). */
+    answered?: () => Promise<void>;
   }) {
   // A passage from ✧, or a selection over one message or several: a block, and no question written for the
   // person: questions about it are offered above the field, to choose or to ignore.
@@ -61,9 +65,9 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     }
   }
   const items = () => liveItems(archive.memory).filter(item => item.state === "active");
-  // What the memory holds, on its tab: said only when there is something.
-  const memoryTab = tabs?.querySelector<HTMLElement>('[data-panel="memory"]');
-  if (memoryTab && items().length) memoryTab.textContent = "Mémoire · " + items().length;
+  // On the « Mémoire » tab: the proposals waiting in both memories, the conversation's and the Analyste's.
+  const markMemory = () => markTab(tabs, "memory", openProposals(archive.memory).length + analystWaiting(analysis));
+  markMemory();
   const persist = async () => {
     // The archive's version each question was asked about: an update since shows on it.
     for (const turn of analysis.turns) turn.archiveVersion ??= archive.updatedAt;
@@ -87,8 +91,16 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     topic: title,
     history: () => analysis.turns,
     // Each turn says what it was about: its blocks, and how many messages the conversation had then.
-    send: (run, question, engine, started, progress, model, context) => run.discuss(analysis.turns, persist, question, [engine], started, progress, model,
-      { ...(context ? { context } : {}), archiveMessages: archive.messages.length }),
+    send: async (run, question, engine, started, progress, model, context) => {
+      await run.discuss(analysis.turns, persist, question, [engine], started, progress, model,
+        { ...(context ? { context } : {}), archiveMessages: archive.messages.length });
+      // In the background: what the Analyste's memory proposes waits on the « Mémoire » tab.
+      void answered?.().then(async () => {
+        const { memory } = await readAnalysis(archive.key);
+        if (memory) analysis.memory = memory;
+        markMemory();
+      }).catch(() => {});
+    },
     requests: requests(),
     contexts: [
       ...scopes(archive),
@@ -112,7 +124,12 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
       { id: "memory", label: "Mémoire de la conversation", icon: "stack" as const,
         hint: () => items().length + (items().length > 1 ? " éléments actifs" : " élément actif"),
         empty: "Rien n’y est encore retenu : voir l’onglet « Mémoire »", text: () => items().length
-        ? "Mémoire de la conversation\n" + items().map(item => "- " + kindLabel(item.kind) + " : " + item.text).join("\n") : "" }
+        ? "Mémoire de la conversation\n" + items().map(item => "- " + kindLabel(item.kind) + " : " + item.text).join("\n") : "" },
+      { id: "analyst-memory", label: "Mémoire de l’Analyste", icon: "bookmark" as const,
+        hint: () => { const count = liveItems(analysis.memory).filter(item => item.state === "active").length; return count + (count > 1 ? " éléments actifs" : " élément actif"); },
+        available: () => liveItems(analysis.memory).some(item => item.state === "active"),
+        empty: "Ce que l’analyse établit y est gardé, une fois accepté : voir l’onglet « Mémoire », section Analyste",
+        text: () => analystMemoryText(analysis.memory, kindLabel) }
     ],
     ...(tabs ? { tabs } : {}),
     suggestions: [

@@ -13,7 +13,8 @@ const bundle = await build({
       'export * from "/src/sync/analyses.ts";',
       'export {ANALYST_BACKUP,keptOutOfBackups} from "/src/data/consultations.ts";',
       'export {setSetting} from "/src/data/store.ts";',
-      'export {MemoryFolder} from "/src/sync/memory-folder.ts";'
+      'export {MemoryFolder} from "/src/sync/memory-folder.ts";',
+      'export {memoryRequest,parseMemoryReply,acceptProposal,changedMemory} from "/src/data/memory.ts";'
     ].join("\n"); }
   }],
   build: {write:false, rollupOptions: {input:"fixture", preserveEntrySignatures:"strict",
@@ -71,6 +72,51 @@ test("one dialogue per conversation: saved, merged, forgotten", async () => {
   // A ZIP restores what was forgotten here.
   assert.equal(await api.mergeAnalyses([newer], true), 1);
   assert.equal((await api.readAnalysis("gemini:long")).turns.length, 2);
+});
+
+test("the Analyste's own memory: its dialogue as a line, dated items, kept apart from what a question saves", async () => {
+  const key = "claude:memoire";
+  const dialogue = await api.readAnalysis(key);
+  const ask = (question, archiveMessages, answer, context) => ({createdAt, question, archiveMessages, ...(context ? {context} : {}),
+    answers:[{state:"answered", markdown:answer, engine:{id:"m", name:"Maison", kind:"openai"}}]});
+  dialogue.turns.push(ask("Messages 1 et 2\nL’offre Pro.\n\nQu’en penses-tu ?", 2, "Le plafond de 1 To est le vrai risque.", [{label:"Messages 1 et 2", chars:"Messages 1 et 2\nL’offre Pro.".length}]),
+    ask("Et ensuite ?", 6, "Le plafond a été levé au message 5."));
+  // Born only when needed: no memory without a dialogue.
+  assert.equal(await api.changeAnalystMemory("claude:none", memory => { memory.items.push({}); }), undefined);
+  const line = api.analysisLine(dialogue);
+  assert.deepEqual(line.map(entry => [entry.id, entry.role]), [["t1q","user"],["t1a0","assistant"],["t2q","user"],["t2a0","assistant"]]);
+  // The person's words, with what they joined by name only, and what they were about.
+  assert.equal(line[0].content, "[Sur les messages 1 à 2 de la conversation]\n[Joint : Messages 1 et 2]\nQu’en penses-tu ?");
+  assert.equal(api.aboutOf(dialogue, ["t1a0"]), 2);
+  assert.equal(api.aboutOf(dialogue, ["t1q", "t2a0"]), 6);
+  // Its review: the Analyste's operations only, items dated, the conversation's size now.
+  const scope = {line, from:0, fils:[{id:"f1", statement:"Un fil"}], crowded:false, analyst:{messages:8}};
+  const request = api.memoryRequest(scope);
+  assert.match(request, /dialogue d’analyse/);
+  assert.match(request, /La conversation en compte 8 aujourd’hui/);
+  assert.doesNotMatch(request, /relier|consolider|separer/);
+  const reply = '<proposition op="distiller" nature="fait"><texte>Le plafond de 1 To est le vrai risque.</texte><raison>Établi par l’analyse.</raison><citation message="2">Le plafond de 1 To est le vrai risque.</citation></proposition>' +
+    '<proposition op="relier" fil="F1"><raison>Même sujet.</raison><citation message="2">Le plafond</citation></proposition>';
+  const { proposals } = api.parseMemoryReply(reply, scope, "Maison");
+  assert.deepEqual(proposals.map(p => p.op), ["distill"], "no fil from the Analyste's memory");
+  await api.saveAnalysis(dialogue);
+  const born = await api.changeAnalystMemory(key, memory => { memory.proposals.push(...proposals); memory.reviewedUpTo = "t2a0"; });
+  assert.equal(born.memory.proposals.length, 1);
+  await api.changeAnalystMemory(key, memory => { api.acceptProposal(memory, proposals[0].id, line.map(e => e.id), undefined, {about: api.aboutOf(dialogue, ["t1a0"])}); });
+  let stored = await api.readAnalysis(key);
+  assert.deepEqual(stored.memory.items.map(item => [item.text, item.about, item.sources]), [["Le plafond de 1 To est le vrai risque.", 2, ["t1a0"]]]);
+  // A question saved from an older copy of the dialogue keeps the memory as stored.
+  dialogue.turns.push(ask("Encore ?", 8, "Rien de neuf."));
+  await api.saveAnalysis(dialogue);
+  stored = await api.readAnalysis(key);
+  assert.equal(stored.turns.length, 3);
+  assert.equal(stored.memory.items.length, 1);
+  // Read from a copy: a malformed memory is dropped, a valid one kept.
+  const rows = api.parseAnalyses(api.serializeAnalyses([{...stored, memory:{...stored.memory, items:[...stored.memory.items, {id:"bad"}]}}, {...stored, key:"claude:autre", memory:{items:"no"}}]));
+  assert.equal(rows[0].memory.items.length, 1);
+  assert.equal(rows[0].memory.items[0].about, 2);
+  assert.equal(rows[1].memory, undefined);
+  await api.forgetAnalysis(key);
 });
 
 test("analyses.json: two ways, checked, and left out with the Analyste", async () => {

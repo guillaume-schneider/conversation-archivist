@@ -1416,7 +1416,7 @@ test("a held conversation too long for its local moteur: the cut asked with its 
 });
 
 /** A conversation held here, two messages, and a local moteur « Maison » whose requests are noted. */
-async function analystSetUp(t, replies = ["Analyse : solide."]) {
+async function analystSetUp(t, replies = ["Analyse : solide."], memoryReply = () => "") {
   const setup = setUp(t, { site: "claude", turns: [], reply: "" });
   const other = new JSDOM("", { runScripts: "outside-only" }).window;
   t.after(() => other.close());
@@ -1445,7 +1445,8 @@ async function analystSetUp(t, replies = ["Analyse : solide."]) {
     if (url.endsWith("/models")) return Response.json({ data: [{ id: "llama" }] });
     const body = JSON.parse(init.body);
     sent.push(body);
-    return stream(/Tu tiens la mémoire/.test(body.messages.at(-1).content) ? "" : replies[Math.min(next++, replies.length - 1)]);
+    const last = body.messages.at(-1).content;
+    return stream(/Tu tiens la mémoire/.test(last) ? memoryReply(last) : replies[Math.min(next++, replies.length - 1)]);
   } });
   page.localStorage.setItem("archivist.analyst.choice", JSON.stringify({ engineId: home.id }));
   const doc = page.document;
@@ -1525,4 +1526,58 @@ test("the Analyste is dated: each turn says what it was about, and the conversat
   await ask("Et maintenant ?");
   assert.equal([...panel.querySelectorAll(".analyst-scope")].at(-1).textContent, "Sur les messages 1 à 4");
   assert.equal(panel.querySelector(".analyst-moved").hidden, true, "up to date again");
+});
+
+test("the Analyste keeps its own memory: proposed from its exchanges, dated, apart from the conversation's", async t => {
+  const proposal = '<proposition op="distiller" nature="fait"><texte>Le plafond de 1 To est le vrai risque.</texte>' +
+    '<raison>L’analyse l’a établi.</raison><citation message="4">Le plafond de 1 To est le vrai risque.</citation></proposition>' +
+    '<proposition op="relier" fil="F1"><raison>Même sujet.</raison><citation message="4">Le plafond</citation></proposition>';
+  const asked = [];
+  const { page, doc, panel, store, archive, sent, open, ask } = await analystSetUp(t,
+    ["Analyse : solide.", "Le plafond de 1 To est le vrai risque.", "Oui, à vérifier."],
+    request => { asked.push(request); return /dialogue d’analyse/.test(request) ? proposal : ""; });
+  await open();
+  await ask("Qu’en penses-tu ?");
+  await ask("Et le plafond ?");
+  const tab = () => panel.querySelector('.panel-tabs [data-panel="memory"]') ?? doc.querySelector('#reader-memory .panel-tabs [data-panel="memory"]');
+  assert.equal(tab().querySelector(".panel-tab-count"), null, "two exchanges: nothing read yet");
+  await ask("À vérifier ?");
+  // Three exchanges: the Analyste's memory reads them, in the background.
+  await until(() => tab().querySelector(".panel-tab-count")?.textContent === "1", () => "one proposal on the tab: " + tab().textContent);
+  const request = asked.find(each => /dialogue d’analyse/.test(each));
+  assert.match(request, /La conversation en compte 2 aujourd’hui/);
+  assert.match(request, /\[Sur les messages 1 à 2 de la conversation\]\nEt le plafond \?/);
+  // « Mémoire »: the Analyste's part first, since only it waits.
+  tab().click();
+  const memory = doc.getElementById("reader-memory");
+  await until(() => !memory.hidden && memory.querySelector(".memory-switch"), "« Mémoire » with its two parts");
+  assert.equal(memory.querySelector(".memory-switch-analyst").getAttribute("aria-pressed"), "true");
+  assert.equal(memory.querySelector(".memory-switch-analyst .memory-switch-count").textContent, "1");
+  assert.equal(memory.querySelector(".memory-switch-conversation .memory-switch-count"), null);
+  const cards = memory.querySelectorAll(".memory-analyst .memory-proposal");
+  assert.equal(cards.length, 1, "no fil proposed from the Analyste's memory");
+  assert.equal(cards[0].querySelector(".memory-change").textContent, "Garder « Le plafond de 1 To est le vrai risque. » (fait établi)");
+  assert.equal(cards[0].querySelector(".memory-sources").textContent, "échange 2");
+  cards[0].querySelector(".memory-accept").click();
+  await until(() => memory.querySelector(".memory-analyst .memory-items .memory-item"), "the item kept");
+  const item = memory.querySelector(".memory-analyst .memory-items .memory-item");
+  assert.equal(item.querySelector(".memory-text").textContent, "Le plafond de 1 To est le vrai risque.");
+  assert.equal(item.querySelector(".memory-anchor").textContent, "sur les messages 1 à 2");
+  assert.equal(item.querySelector(".memory-anchor-old"), null);
+  assert.equal(tab().querySelector(".panel-tab-count"), null, "nothing waits any more");
+  // The conversation's memory is not the Analyste's: nothing written in it.
+  assert.equal((await store.readArchive(archive.key)).memory, undefined);
+  memory.querySelector(".memory-switch-conversation").click();
+  await until(() => memory.querySelector(".memory-switch-conversation[aria-pressed=true]") && memory.querySelector(".memory-conversation"), "the conversation's part");
+  // Back in the Analyste: its memory can be joined, dated.
+  memory.querySelector('.panel-tabs [data-panel="analyst"]').click();
+  await until(() => !panel.hidden && /Maison/.test(panel.querySelector(".analyst-who")?.textContent ?? ""), "the Analyste again, Maison chosen");
+  panel.querySelector(".analyst-attach").click();
+  panel.querySelector('.analyst-attach-menu [data-context="analyst-memory"]').click();
+  const block = [...panel.querySelectorAll(".analyst-block")].at(-1);
+  assert.match(block.querySelector(".analyst-block-name").textContent, /Mémoire de l’Analyste/);
+  const before = sent.length;
+  await ask("Et maintenant ?");
+  assert.match(sent.slice(before).map(body => body.messages.at(-1).content).join("\n"), /Mémoire de l’Analyste\n- Fait établi \(sur les messages 1 à 2\) : Le plafond de 1 To est le vrai risque\./);
+  void page;
 });

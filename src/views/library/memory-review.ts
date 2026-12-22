@@ -196,7 +196,7 @@ export function memoryExtras(context: MemoryReviewContext, root: ShadowRoot) {
       "Rien en attente. « " + found.engine.name + " » relit la conversation après vos échanges et propose ce qui change ; rien ne change sans votre accord."));
     review.append(say);
     const list = element("ul", "memory-list");
-    for (const proposal of proposals) list.append(proposalCard(proposal, items, fils, line, root, {
+    for (const proposal of proposals) list.append(proposalCard(proposal, items, fils, ids => sourceLinks(ids, line, root), {
       accept: async edited => {
         // Done in the page first when it needs more than the memory: a fil, a new conversation.
         let filId: string | undefined;
@@ -258,7 +258,8 @@ export async function filFromItem(archive: StoredArchive, item: MemoryItem, text
   });
 }
 
-function proposalCard(proposal: MemoryProposal, items: MemoryItem[], fils: Fil[], line: { id: string }[], root: ShadowRoot,
+/** A proposal, its reason and its passages (`from` says where each comes from), and Accepter / Modifier / Refuser. */
+export function proposalCard(proposal: MemoryProposal, items: MemoryItem[], fils: Fil[], from: (ids: string[]) => HTMLElement | undefined,
   act: { accept: (edited?: string) => Promise<void>; refuse: () => void }): HTMLElement {
   const card = element("li", "memory-item memory-proposal");
   card.dataset.op = proposal.op;
@@ -271,8 +272,8 @@ function proposalCard(proposal: MemoryProposal, items: MemoryItem[], fils: Fil[]
   const quotes = element("div", "memory-quotes");
   for (const quote of proposal.quotes) {
     const block = element("blockquote", "memory-quote", quote.text);
-    const from = sourceLinks([quote.messageId], line, root);
-    if (from) block.append(" ", from);
+    const said = from([quote.messageId]);
+    if (said) block.append(" ", said);
     quotes.append(block);
   }
   const actions = element("div", "memory-actions");

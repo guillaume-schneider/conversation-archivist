@@ -23,6 +23,7 @@ import { cutQuestion, planSummary, plannedSend, tokenCount as countTokens } from
 import { closeMemoryPanel, drawMemory, memoryPanelOpen, openMemoryPanel, type MemoryPanelContext } from "./memory-panel";
 import { filFromItem, memoryExtras, reviewAfterAnswer, splitDraft, type MemoryReviewContext } from "./memory-review";
 import { panelTabs, type ReaderPanel } from "./reader-panels";
+import { analystMemorySection, reviewAnalystAfterAnswer, type AnalystMemoryContext } from "./analyst-memory";
 import { ANALYST_BACKUP, analystInBackups, sourceKeys, listConsultations, updateConsultation, type Consultation } from "./consultations";
 import { archiveBaseName, safeFilename } from "../export/filename";
 import { activateReader, activateContent } from "../export/reader";
@@ -4304,7 +4305,8 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       ...(parts ? { parts } : {}),
       disable: () => void openReader(key, "", "", { keepPlace: true }),
       tabs: panelTabs("analyst", panels, showPanel),
-      changed: () => void backgroundSync()
+      changed: () => void backgroundSync(),
+      answered: () => reviewAnalystAfterAnswer(analystMemory(key))
     }); };
     const openMemory = () => {
       closeReaderAnalyst();
@@ -4408,6 +4410,7 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       }
     };
     memoryContext.extras = memoryExtras(memoryReview(key), root);
+    if (withAnalyst) memoryContext.analyst = redraw => analystMemorySection(analystMemory(key), redraw);
     memoryShown = memoryContext;
     const memoryButton = document.createElement("button");
     memoryButton.type = "button";
@@ -4458,6 +4461,11 @@ function memoryReview(key: string): MemoryReviewContext {
     },
     split: (draft, lead, folderId) => startConversation(draft, lead, { folder: folderId ?? "" })
   };
+}
+
+/** The Analyste's own memory for a conversation (analyst-memory.ts): redrawn with « Mémoire » when it is open. */
+function analystMemory(key: string): AnalystMemoryContext {
+  return { key, engines: () => engineList, changed: memoryReview(key).changed };
 }
 
 function closeReader(): void {

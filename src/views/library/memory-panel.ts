@@ -1,12 +1,13 @@
 import type { Engine } from "../../engines/engine";
 import { conversationLine } from "../../data/held-conversations";
 import {
-  changedMemory, covers, kindLabel, liveItems, MEMORY_KINDS, newItem, removeItem, touchItem,
+  changedMemory, covers, kindLabel, liveItems, MEMORY_KINDS, newItem, openProposals, removeItem, touchItem,
   type ConversationMemory, type MemoryItem, type MemoryKind
 } from "../../data/memory";
 import type { StoredArchive } from "../../data/schema";
 import { readArchive, updateArchive } from "../../data/store";
 import { plannedSend, tokenCount } from "./memory-send";
+import { markTab } from "./reader-panels";
 
 /**
  * « Mémoire » beside a conversation (docs/memoire.md): what Brinfolio knows of it, what a moteur
@@ -30,9 +31,17 @@ export interface MemoryPanelContext {
   tabs?: () => HTMLElement;
   /** Extra parts of the panel (proposals, fils), drawn after the items. */
   extras?: (archive: StoredArchive, line: { id: string }[], save: SaveMemory, redraw: () => void) => Promise<HTMLElement[]>;
+  /** The Analyste's own memory, its section beside the conversation's; none without a dialogue. */
+  analyst?: (redraw: () => void) => Promise<{ node: HTMLElement; waiting: number } | undefined>;
 }
 
+type MemoryPart = "conversation" | "analyst";
+/** The part shown, by conversation, while the page is open. */
+const parts = new Map<string, MemoryPart>();
+
 export type SaveMemory = (change: (memory: ConversationMemory, archive: StoredArchive) => void) => Promise<StoredArchive | undefined>;
+/** A change of either memory, the conversation's or the Analyste's, saved. */
+export type SaveItems = (change: (memory: ConversationMemory) => void) => Promise<unknown>;
 
 let open: { key: string; close: () => void } | undefined;
 
@@ -138,7 +147,8 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
   const others = items.filter(item => item.state !== "active");
 
   const head = element("header", "memory-head");
-  head.append(context.tabs?.() ?? element("strong", "panel-title", "Mémoire"), button("×", "memory-close panel-close", closeMemoryPanel, "Fermer"));
+  const tabs = context.tabs?.();
+  head.append(tabs ?? element("strong", "panel-title", "Mémoire"), button("×", "memory-close panel-close", closeMemoryPanel, "Fermer"));
   head.querySelector(".memory-close")!.setAttribute("aria-label", "Fermer");
 
   // Items: active first; the others folded; the form behind « + Ajouter ».
@@ -162,7 +172,8 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
     const filId = await context.itemFil!(item, archive);
     await save(memory => { touchItem(memory, item.id, { filId }); });
   });
-  for (const item of active) list.append(itemRow(item, line, context.root, save, toFil));
+  const from = (item: MemoryItem) => { const links = sourceLinks(item.sources, line, context.root); return links ? [links] : []; };
+  for (const item of active) list.append(itemRow(item, from, save, toFil));
   if (active.length) itemsBox.append(list);
   const covered = covers(memory, line);
   if (covered) itemsBox.append(element("p", "memory-covered", (covered > 1 ? "Couvre les messages 1 à " + covered + " : ils peuvent" : "Couvre le message 1 : il peut") +
@@ -171,7 +182,7 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
     const fold = element("details", "memory-others");
     fold.append(element("summary", "", "Remplacés, mis de côté, clos · " + others.length));
     const rest = element("ul", "memory-list");
-    for (const item of others) rest.append(itemRow(item, line, context.root, save));
+    for (const item of others) rest.append(itemRow(item, from, save));
     fold.append(rest);
     itemsBox.append(fold);
   }
@@ -179,16 +190,42 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
   // What waits for the person first, then what the memory holds, then what goes with it.
   const extras = context.extras ? await context.extras(archive, line, save, redraw) : [];
   const status = await sendSection(archive, origin, context.engine());
+  const analyst = context.analyst ? await context.analyst(redraw) : undefined;
   if (open?.key !== context.key) return;
   const body = element("div", "memory-body");
-  body.append(status, ...extras.filter(node => node.classList.contains("memory-review")), itemsBox, brinsSection(archive, line, context.root),
+  const conversation = element("div", "memory-conversation");
+  conversation.append(status, ...extras.filter(node => node.classList.contains("memory-review")), itemsBox, brinsSection(archive, line, context.root),
     ...extras.filter(node => !node.classList.contains("memory-review")));
   if (context.split && (active.length || (archive.brins ?? []).some(brin => !brin.deleted))) {
     const foot = element("p", "memory-foot");
     foot.append("Un nouveau sujet ? ", button("Ouvrir une conversation avec cette mémoire", "memory-split", () => context.split!(archive),
       "Une nouvelle conversation dont le premier message reprend les éléments actifs et les brins"));
-    body.append(foot);
+    conversation.append(foot);
   }
+  // Two memories, when the Analyste has a dialogue: the conversation's, and its own, one at a time.
+  const waiting = openProposals(memory).length;
+  markTab(tabs, "memory", waiting + (analyst?.waiting ?? 0));
+  if (analyst) {
+    // Opened on what waits; then it stays where the person is, an accepted proposal or not.
+    const shown = parts.get(context.key) ?? (!waiting && analyst.waiting ? "analyst" : "conversation");
+    parts.set(context.key, shown);
+    const switcher = element("div", "memory-switch");
+    switcher.setAttribute("role", "group");
+    switcher.setAttribute("aria-label", "Mémoire de");
+    const choice = (part: MemoryPart, label: string, count: number, title: string) => {
+      const node = button(label, "memory-switch-" + part, () => {
+        parts.set(context.key, part);
+        redraw();
+      }, title);
+      node.setAttribute("aria-pressed", String(part === shown));
+      if (count) node.append(element("span", "memory-switch-count", String(count)));
+      return node;
+    };
+    switcher.append(
+      choice("conversation", "Conversation", waiting, "Ce qui part avec la conversation, quel que soit le moteur"),
+      choice("analyst", "Analyste", analyst.waiting, "Ce que l’analyse a établi, dans son propre dialogue"));
+    body.append(switcher, shown === "analyst" ? analyst.node : conversation);
+  } else body.append(conversation);
   const scroll = panel.querySelector(".memory-body")?.scrollTop ?? 0;
   panel.replaceChildren(head, body);
   body.scrollTop = scroll;
@@ -196,7 +233,8 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
 
 const states: Record<string, string> = { replaced: "Remplacé", aside: "Mis de côté", closed: "Clos" };
 
-function itemRow(item: MemoryItem, line: { id: string }[], root: ShadowRoot, save: SaveMemory, toFil?: (item: MemoryItem) => Promise<void>): HTMLElement {
+/** An item, with what it comes from (`from`), and its gestures: no confirmation, they are the person's. */
+export function itemRow(item: MemoryItem, from: (item: MemoryItem) => Node[], save: SaveItems, toFil?: (item: MemoryItem) => Promise<void>): HTMLElement {
   const row = element("li", "memory-item");
   row.dataset.state = item.state;
   const top = element("div", "memory-item-top");
@@ -206,8 +244,7 @@ function itemRow(item: MemoryItem, line: { id: string }[], root: ShadowRoot, sav
   if (item.filId) top.append(element("span", "memory-by", "devenu un fil"));
   const text = element("p", "memory-text", item.text);
   const actions = element("div", "memory-actions");
-  const sources = sourceLinks(item.sources, line, root);
-  if (sources) top.append(sources);
+  top.append(...from(item));
   actions.append(button("Modifier", "memory-edit", () => {
     const field = element("textarea", "memory-field");
     field.value = item.text;
@@ -216,7 +253,7 @@ function itemRow(item: MemoryItem, line: { id: string }[], root: ShadowRoot, sav
     const done = button("Enregistrer", "memory-save primary", () => void save(memory => {
       touchItem(memory, item.id, { text: field.value, kind: kind.value as MemoryKind });
     }));
-    const cancel = button("Annuler", "memory-cancel", () => row.replaceWith(itemRow(item, line, root, save, toFil)));
+    const cancel = button("Annuler", "memory-cancel", () => row.replaceWith(itemRow(item, from, save, toFil)));
     const editing = element("div", "memory-editing");
     const buttons = element("div", "memory-actions");
     buttons.append(done, cancel);
@@ -230,7 +267,7 @@ function itemRow(item: MemoryItem, line: { id: string }[], root: ShadowRoot, sav
   if (item.state === "active") actions.append(button("Mettre de côté", "memory-aside", () => void save(memory => { touchItem(memory, item.id, { state: "aside" }); }),
     "Ne l’envoie plus ; il reste dans la mémoire"));
   else actions.append(button("Remettre", "memory-restore", () => void save(memory => { touchItem(memory, item.id, { state: "active" }); }),
-    "L’envoie de nouveau avec la conversation"));
+    "L’envoie de nouveau"));
   actions.append(button("Supprimer", "memory-remove", () => void save(memory => removeItem(memory, item.id))));
   row.append(top, text, actions);
   return row;
@@ -248,7 +285,7 @@ function kindSelect(selected: MemoryKind = "decision"): HTMLSelectElement {
   return select;
 }
 
-function addForm(save: SaveMemory): HTMLElement {
+export function addForm(save: SaveItems): HTMLElement {
   const form = element("form", "memory-add");
   const kind = kindSelect();
   const field = element("textarea", "memory-field");
