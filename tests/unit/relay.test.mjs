@@ -1494,3 +1494,35 @@ test("the Analyste of a conversation keeps each turn's blocks apart, and what th
   assert.equal(again.querySelector(".analyst-asked-block summary span").textContent, "Toute la conversation");
   assert.equal(doc.querySelectorAll("#reader-analyst .analyst-asked").length, 1);
 });
+
+test("the Analyste is dated: each turn says what it was about, and the conversation that went on since", async t => {
+  const { page, doc, panel, store, archive, open, ask } = await analystSetUp(t);
+  await open();
+  await ask("Qu’en penses-tu ?", ["conversation"]);
+  assert.equal(panel.querySelector(".analyst-scope").textContent, "Sur les messages 1 à 2");
+  assert.equal(panel.querySelector(".analyst-moved").hidden, true, "nothing new yet");
+  // Two more messages in the conversation; the reader shows it again.
+  const more = (id, index, role, text) => ({ ...archive.messages[index % 2], id, index, role, text, markdown: text, html: "<p>" + text + "</p>" });
+  await store.saveArchive({ ...archive, updatedAt: "2026-12-22T11:00:00.000Z",
+    messages: [...archive.messages, more("u2", 2, "user", "Et les sauvegardes ?"), more("a2", 3, "assistant", "Quotidiennes, incluses.")] });
+  panel.querySelector("[data-dismiss]").click();
+  await until(() => panel.hidden, "closed");
+  const before = doc.querySelector(".reader-analyst-open");
+  page.history.pushState(null, "", "?");
+  page.dispatchEvent(new page.PopStateEvent("popstate"));
+  await until(() => !doc.getElementById("list-view").hidden, "list again");
+  page.history.pushState(null, "", "?key=" + encodeURIComponent(archive.key));
+  page.dispatchEvent(new page.PopStateEvent("popstate"));
+  await until(() => doc.getElementById("reader-content").shadowRoot?.getElementById("a2"), "the new messages shown");
+  await until(() => doc.querySelector(".reader-analyst-open") !== before, "the reader's bar drawn again");
+  await open();
+  const moved = panel.querySelector(".analyst-moved");
+  assert.equal(moved.hidden, false);
+  assert.match(moved.textContent, /La conversation a 2 messages de plus depuis cette analyse \(messages 3 à 4\)\./);
+  moved.querySelector(".analyst-moved-join").click();
+  const blocks = [...panel.querySelectorAll(".analyst-block-name")].map(name => name.textContent);
+  assert.deepEqual(blocks, ["Messages 3 et 4"]);
+  await ask("Et maintenant ?");
+  assert.equal([...panel.querySelectorAll(".analyst-scope")].at(-1).textContent, "Sur les messages 1 à 4");
+  assert.equal(panel.querySelector(".analyst-moved").hidden, true, "up to date again");
+});

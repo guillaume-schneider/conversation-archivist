@@ -124,6 +124,22 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     ...(block ? { blocks: [block] } : {}),
     disable,
     placeholder: "Votre question sur cette conversation…",
+    scope: turn => turn.archiveMessages ? "Sur les messages 1 à " + turn.archiveMessages : undefined,
+    // The conversation went on since the last turn: said, and what is new can be joined.
+    moved: () => {
+      const then = analysis.turns.at(-1)?.archiveMessages;
+      const total = archive.messages.length;
+      if (!then || total <= then) return undefined;
+      const more = total - then;
+      return {
+        text: "La conversation a " + more + (more > 1 ? " messages" : " message") + " de plus depuis cette analyse (" +
+          (more > 1 ? "messages " + (then + 1) + " à " + total : "message " + total) + ").",
+        join: { label: "Joindre " + (more > 1 ? "ces messages" : "ce message"), block: () => {
+          const said = numberList(Array.from({ length: more }, (_, index) => then + 1 + index));
+          return { label: said[0]!.toUpperCase() + said.slice(1), text: exportForAi(archive, { from: then + 1, to: total }) };
+        } }
+      };
+    },
     attachHint: "Un passage précis : sélectionnez-le, puis « Joindre » ou glissez-le ici.",
     // Only parts of this conversation, by messages it has.
     dropped: parts => {

@@ -54,6 +54,13 @@ export interface AnalystSource {
    * again. `{passage}` says « ce passage » or « ces passages », `{Passage}` the same capitalised.
    */
   suggestions?: { label: string; text: string }[];
+  /** What a turn was about, said under it: « Sur les messages 1 à 12 ». */
+  scope?(turn: Turn): string | undefined;
+  /**
+   * What has changed in what is analysed since the last turn, said above the field: « La conversation
+   * a 8 messages de plus… », with a way to join what is new.
+   */
+  moved?(): { text: string; join?: { label: string; block(): ContextBlock } } | undefined;
   /** A selection dragged from the reader, as `brin-reader` carries it: its block; none if it is not this source's. */
   dropped?(parts: unknown): ContextBlock | undefined;
   /**
@@ -125,6 +132,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
       <button type="button" data-dismiss class="panel-close" aria-label="Fermer" title="Fermer">×</button></div>
     <div class="compare-history"></div>
     <form>
+      <div class="analyst-moved" role="status" hidden></div>
       <div class="decision-list" hidden></div>
       <div class="analyst-compose">
         <div class="who-panel analyst-who-panel" role="dialog" aria-label="Qui répond" hidden></div>
@@ -161,6 +169,24 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
   const decisions = form.querySelector<HTMLElement>(".decision-list")!;
   const blockList = form.querySelector<HTMLElement>(".analyst-blocks")!;
   const suggest = form.querySelector<HTMLElement>(".analyst-suggest")!;
+  const movedNote = form.querySelector<HTMLElement>(".analyst-moved")!;
+  // The analysis is dated: when what it is about has moved on since, it says so, and offers what is new.
+  function showMoved() {
+    const moved = source.moved?.();
+    movedNote.hidden = !moved;
+    if (!moved) return movedNote.replaceChildren();
+    const parts: Node[] = [make("span", "", moved.text)];
+    if (moved.join) {
+      const join = make("button", "analyst-moved-join", moved.join.label);
+      join.type = "button";
+      join.onclick = () => {
+        addBlock(moved.join!.block());
+        field.focus();
+      };
+      parts.push(join);
+    }
+    movedNote.replaceChildren(...parts);
+  }
   const volume = form.querySelector<HTMLElement>(".analyst-volume")!;
   const whoButton = form.querySelector<HTMLButtonElement>(".analyst-who")!;
   const whoBox = form.querySelector<HTMLElement>(".analyst-who-panel")!;
@@ -752,6 +778,8 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
       question.append(chips);
     }
     question.append(make("p", "", ask || (joinedBlocks.length ? "" : entry.question)));
+    const scope = source.scope?.(entry);
+    if (scope) question.append(make("small", "analyst-scope", scope));
     const body = document.createElement("div");
     body.className = "compare-body";
     const status = document.createElement("small");
@@ -778,6 +806,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     return draw;
   }
   source.history()?.forEach(append);
+  showMoved();
   if (!continues(last())) {
     // The first draft: what it is about, what the Analyste does, and ways to start.
     const notice = make("div", "analysis-preview");
@@ -834,6 +863,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     finally {
       run = undefined;
       update();
+      showMoved();
       if (signal?.aborted) leave();
       field.focus();
     }

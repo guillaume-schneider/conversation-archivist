@@ -92,7 +92,7 @@ Revenir à un moteur déjà utilisé reprend sa conversation, et ne lui envoie q
 | Étape | Contenu | État |
 |---|---|---|
 | A1 | Les blocs gardés à part dans chaque échange de l'Analyste, avec la version de la conversation | Fait : chaque échange garde le nom et la longueur de ses blocs (`context`, leur texte reste en tête de la question, une seule fois) et le nombre de messages de la conversation (`archiveMessages`) ; il s'affiche en question seule, ses blocs en puces qui s'ouvrent |
-| A2 | L'Analyste daté : « Sur les messages 1 à 12 », et la conversation qui a avancé depuis | À faire |
+| A2 | L'Analyste daté : « Sur les messages 1 à 12 », et la conversation qui a avancé depuis | Fait : chaque échange dit sur quels messages il portait ; quand la conversation en a de nouveaux, un bandeau le dit en haut du champ et « Joindre ces messages » en fait un bloc |
 | A3 | La mémoire généralisée à un dialogue ; celle de l'Analyste, éléments ancrés | À faire |
 | A4 | Deux sections dans l'onglet « Mémoire » : Conversation, Analyste | À faire |
 | A5 | Changer le moteur de l'Analyste en cours de dialogue, avec rattrapage et confirmation | À faire |
