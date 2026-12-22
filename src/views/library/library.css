@@ -187,11 +187,11 @@ main#list-view { max-width: none; padding-inline: var(--page-gutter); }
 @container archive-list (min-width: 900px) {
   .archive {
     display: grid;
-    grid-template-columns: [pick] auto [site] 138px [title] minmax(0, 1fr) [figures] minmax(150px, 210px) [dates] 172px [actions] auto;
+    grid-template-columns: [pick] auto [site] 160px [title] minmax(0, 1fr) [figures] minmax(150px, 210px) [dates] 172px [actions] auto;
     gap: 0 18px;
     align-items: baseline;
   }
-  #archives:not(.selecting) .archive { grid-template-columns: [site] 138px [title] minmax(0, 1fr) [figures] minmax(150px, 210px) [dates] 172px [actions] auto; }
+  #archives:not(.selecting) .archive { grid-template-columns: [site] 160px [title] minmax(0, 1fr) [figures] minmax(150px, 210px) [dates] 172px [actions] auto; }
   .archive > .archive-main { display: contents; }
   .archive > .pick { grid-column: pick; grid-row: 1 / span 2; align-self: center; }
   .archive-main > .provider { grid-column: site; grid-row: 1; justify-self: start; max-width: 100%; }
