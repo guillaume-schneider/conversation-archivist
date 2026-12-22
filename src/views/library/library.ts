@@ -2,7 +2,7 @@ import { answerName, engineRef, implicitEngines, isLocalUrl, relayEngine, type E
 import { listEngines } from "../../data/engines";
 import { canAnswer, openEngine, prepareEngine, type EngineSession } from "./engines";
 import { knownChoices } from "./site-models";
-import { addEngineLink, drawEngineSearch } from "./engine-search";
+import { addEngineLink, drawEngineSearch, knownModels } from "./engine-search";
 import { choiceLabel, drawWho, engineGroup, engineIcon, engineTone, recentChoices, rememberRecent, type SiteMenu, type WhoChoice, type WhoPreview } from "./who-answers";
 import { costOf, monthOf, usageOf } from "../../data/engine-usage";
 import { catchUpMessage, CATCH_UP_LIMIT, conversationLine, HELD, lastEngineId, newHeldConversation, siteThread, unseen, withExchange } from "../../data/held-conversations";
@@ -62,6 +62,7 @@ import { readerStyles } from "../export/reader-styles";
 import replyBoxStyles from "./reply-box.css?raw";
 import relayStyles from "./relay.css?raw";
 import whoStyles from "./who-answers.css?raw";
+import searchStyles from "./engine-search.css?raw";
 import { endBrins, flashBrin, prepareReader, setPassageActions, showBrins, type PassagePart } from "./brin-reader";
 import { setUpPicker } from "./brin-picker";
 import { openGather } from "./gather-dialog";
@@ -2919,12 +2920,6 @@ function listed(names: string[]): string {
   return names.length > 1 ? names.slice(0, -1).join(", ") + " et " + names.at(-1) : names[0] ?? "";
 }
 
-/** The models known for a moteur on this device, without asking it: a site's as last read, a moteur's own. */
-function knownModels(engine: Engine): string[] {
-  const read = engine.kind === "relay" ? knownMenu(engine)?.models.map(each => each.label) ?? [] : [];
-  const recent = recentChoices().filter(each => each.engineId === engine.id).flatMap(each => each.model ? [each.model] : []);
-  return [...new Set([...(engine.model ? [engine.model] : []), ...read, ...recent])];
-}
 
 /**
  * A moteur added: with the settings it was used with last. Already asked: the same settings would
@@ -3105,6 +3100,7 @@ function openEngineSearch(anchor: HTMLElement, replacing: number | undefined, re
   if (!box) {
     box = document.createElement("div");
     box.id = "engine-search";
+    box.className = "engine-search";
     box.setAttribute("role", "dialog");
     box.setAttribute("aria-label", "Ajouter un moteur");
     relayForm.querySelector(".relay-box")!.prepend(box);
@@ -3319,7 +3315,7 @@ function mountRelay(root: ShadowRoot, placeholder: string, hint: string, label: 
   if (!root.querySelector("style.relay")) {
     const style = document.createElement("style");
     style.className = "relay";
-    style.textContent = replyBoxStyles + "\n" + liveMotion + "\n" + whoStyles + "\n" + relayStyles;
+    style.textContent = replyBoxStyles + "\n" + liveMotion + "\n" + whoStyles + "\n" + searchStyles + "\n" + relayStyles;
     root.append(style);
   }
   thread.append(relayForm);

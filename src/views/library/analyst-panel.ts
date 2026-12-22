@@ -10,7 +10,8 @@ import { action, adjustable } from "./consultation-reader";
 import { getSetting, setSetting } from "../../data/store";
 import { knownChoices } from "./site-models";
 import { PASSAGE_TYPE } from "./brin-reader";
-import { choiceLabel, drawWho, engineIcon, engineTone, strokeIcon, type StrokeName, type WhoChoice } from "./who-answers";
+import { addEngineLink, drawEngineSearch, knownModels } from "./engine-search";
+import { choiceLabel, drawWho, engineIcon, engineTone, recentChoices, strokeIcon, type StrokeName, type WhoChoice } from "./who-answers";
 import components from "../export/components.css?raw";
 import "./analyst-panel.css";
 
@@ -125,6 +126,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
       <div class="decision-list" hidden></div>
       <div class="analyst-compose">
         <div class="who-panel analyst-who-panel" role="dialog" aria-label="Qui répond" hidden></div>
+        <div class="engine-search analyst-engine-search" role="dialog" aria-label="Changer de moteur" hidden></div>
         <div class="analyst-attach-menu" role="menu" aria-label="Joindre au brouillon" hidden></div>
         <ul class="analyst-blocks" aria-label="Contexte joint"></ul>
         <div class="analyst-suggest" role="group" aria-label="Questions proposées" hidden></div>
@@ -218,39 +220,85 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     }
     update();
   });
+  // Two steps, as on the first question's page: the chip opens « Qui répond » for the moteur chosen
+  // only (its model, its power); « Changer de moteur… » opens the search. Both stay small in a column.
+  const searchBox = form.querySelector<HTMLElement>(".analyst-engine-search")!;
+  const keep = (choice: WhoChoice) => {
+    who = choice;
+    if (!continues(last())) {
+      try {
+        localStorage.setItem(LAST_CHOICE, JSON.stringify(choice));
+      } catch {
+        // Storage refused: chosen again next time.
+      }
+    }
+    update();
+  };
   const closeWho = () => {
-    if (whoBox.hidden) return;
-    whoBox.hidden = true;
+    if (whoBox.hidden && searchBox.hidden) return;
+    whoBox.hidden = searchBox.hidden = true;
     whoBox.replaceChildren();
+    searchBox.replaceChildren();
     whoButton.setAttribute("aria-expanded", "false");
     removeEventListener("pointerdown", outside, true);
   };
   const outside = (event: Event) => {
     const path = event.composedPath();
-    if (!path.includes(whoBox) && !path.includes(whoButton)) closeWho();
+    if (!path.includes(whoBox) && !path.includes(searchBox) && !path.includes(whoButton)) closeWho();
   };
-  whoButton.onclick = () => {
-    if (!whoBox.hidden) return closeWho();
+  const opened = (box: HTMLElement) => {
+    closeWho();
     closeAttach();
-    // A dialogue goes on with the moteur it started with: only its model and power change.
-    const fixed = continues(last());
-    const offered = fixed ? engines.filter(engine => engine.id === who?.engineId) : engines;
-    whoBox.hidden = false;
+    box.hidden = false;
     whoButton.setAttribute("aria-expanded", "true");
     addEventListener("pointerdown", outside, true);
+  };
+  function openSearch() {
+    opened(searchBox);
+    drawEngineSearch(searchBox, {
+      engines,
+      known: knownModels,
+      add: addEngineLink(),
+      title: "Changer de moteur",
+      enter: "choisir",
+      // A moteur chosen without a model: the settings it was used with last.
+      choose: choice => {
+        const used = recentChoices().find(each => each.engineId === choice.engineId);
+        closeWho();
+        keep(choice.model || choice.power ? choice
+          : { engineId: choice.engineId, ...(used?.model ? { model: used.model } : {}), ...(used?.power ? { power: used.power } : {}) });
+        whoButton.focus();
+      },
+      cancel: () => {
+        closeWho();
+        whoButton.focus();
+      }
+    });
+  }
+  whoButton.onclick = () => {
+    if (!whoBox.hidden || !searchBox.hidden) return closeWho();
+    const engine = chosen();
+    if (!engine) return openSearch();
+    // A dialogue goes on with the moteur it started with: only its model and power change.
+    const fixed = continues(last());
+    opened(whoBox);
+    const change = make("button", "who-link analyst-change-engine", "Changer de moteur…");
+    change.type = "button";
+    change.onclick = openSearch;
     drawWho(whoBox, {
-      engines: offered,
-      choice: who ?? { engineId: offered[0]?.id ?? "" },
+      engines: [engine],
+      choice: who!,
       once: false,
       noOnce: true,
-      models: async engine => (await openEngine(engine).models()).models.map(({ label, detail }) => ({ label, ...(detail ? { detail } : {}) })),
-      siteMenu: engine => {
-        const known = knownChoices(engine.site!);
+      ...(fixed ? {} : { footLinks: [change] }),
+      models: async each => (await openEngine(each).models()).models.map(({ label, detail }) => ({ label, ...(detail ? { detail } : {}) })),
+      siteMenu: each => {
+        const known = knownChoices(each.site!);
         return known && { ...(known.current ? { current: known.current } : {}), models: known.models,
           ...(known.power ? { power: known.power } : {}), ...(known.readAt ? { readAt: known.readAt } : {}) };
       },
-      reread: async engine => {
-        const session = RelaySession.fresh(engine.site!);
+      reread: async each => {
+        const session = RelaySession.fresh(each.site!);
         try {
           await session.models();
         } finally {
@@ -260,16 +308,8 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
       preview: async () => ({ title: "Reçoit", text: (fullText() ? tokens(fullText()) + ", " : "votre texte, ") +
         (fixed ? "dans le dialogue déjà ouvert avec lui." : "dans un dialogue à part : la conversation lue n’est pas touchée.") }),
       use: choice => {
-        who = choice;
-        if (!fixed) {
-          try {
-            localStorage.setItem(LAST_CHOICE, JSON.stringify(choice));
-          } catch {
-            // Storage refused: chosen again next time.
-          }
-        }
         closeWho();
-        update();
+        keep(choice);
         whoButton.focus();
       },
       cancel: () => {
@@ -278,7 +318,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
       }
     });
   };
-  whoBox.addEventListener("keydown", event => {
+  for (const box of [whoBox, searchBox]) box.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
     event.stopPropagation();
     closeWho();

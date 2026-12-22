@@ -3,7 +3,7 @@
   color: var(--text);
 }
 /* « Qui répond », opened in the Analyste, keeps its own look (who-answers.css). */
-.comparison :is(button, select, textarea):where(:not(.who-panel *)) {
+.comparison :is(button, select, textarea):where(:not(.who-panel *, .engine-search *)) {
   font: inherit;
   color: inherit;
   background: var(--surface);
@@ -12,8 +12,8 @@
   padding: 6px 10px;
   max-width: 100%;
 }
-.comparison button:where(:not(.who-panel *)):hover { background: var(--hover); }
-.comparison button[type=submit]:where(:not(.who-panel *)) { background: var(--accent-solid); color: white; }
+.comparison button:where(:not(.who-panel *, .engine-search *)):hover { background: var(--hover); }
+.comparison button[type=submit]:where(:not(.who-panel *, .engine-search *)) { background: var(--accent-solid); color: white; }
 .comparison button:disabled { opacity: .55; cursor: default; }
 .comparison textarea { width: 100%; margin: 8px 0; resize: none; }
 .comparison small { color: var(--text-muted); }

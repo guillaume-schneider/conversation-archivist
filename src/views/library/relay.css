@@ -103,26 +103,6 @@ main.composing .heading h1 { margin-top: 10px; }
 .compose-voices button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .compose-hint { margin: 10px 6px 0; font-size: 13px; color: var(--text-muted); }
 
-/* « ＋ Ajouter »: a search, the recent choices, then every moteur by where it answers (engine-search.ts). */
-#engine-search { position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 10; display: flex; flex-direction: column; width: min(100%, 420px); max-height: min(480px, 70dvh, var(--who-room, 480px)); overflow: hidden; text-align: left; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 16px; box-shadow: 0 20px 48px color-mix(in oklch, var(--text) 18%, transparent); }
-#engine-search[hidden] { display: none; }
-@media (prefers-reduced-motion: no-preference) {
-  #engine-search:not([hidden]) { animation: who-rise .18s cubic-bezier(.2, .8, .2, 1); }
-}
-.engine-search-head { display: flex; align-items: center; gap: 9px; padding: 12px 14px; color: var(--text-muted); border-bottom: 1px solid var(--border); }
-.engine-search-head input { flex: 1; min-width: 0; padding: 0; font: inherit; font-size: 15px; color: var(--text); background: none; border: 0; outline: none; }
-.engine-search-list { min-height: 0; overflow: auto; padding: 6px; }
-.engine-search-group { display: flex; align-items: center; gap: 6px; margin: 10px 9px 4px; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint); }
-.engine-search-group:first-child { margin-top: 4px; }
-.engine-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 9px; font: inherit; text-align: left; color: var(--text); background: none; border: 0; border-radius: 9px; cursor: pointer; }
-.engine-row[aria-selected="true"] { background: var(--hover); }
-.engine-row-icon { display: grid; place-items: center; flex: none; width: 20px; height: 20px; color: var(--text-muted); }
-.engine-row-name { flex: none; font-size: 14px; font-weight: 600; color: var(--text-strong); }
-.engine-row-line { min-width: 0; margin-left: auto; overflow: hidden; font-size: 12px; color: var(--text-muted); white-space: nowrap; text-overflow: ellipsis; }
-.engine-row mark { color: inherit; background: var(--highlight); border-radius: 2px; }
-.engine-search-empty { margin: 0; padding: 16px; font-size: 14px; text-align: center; color: var(--text-muted); }
-.engine-search-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 14px; font-size: 12.5px; color: var(--text-muted); border-top: 1px solid var(--border); }
-.engine-add { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .compose-place { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 18px; margin: 16px 0 0; font-size: 14px; color: var(--text-muted); }
 .compose-place label { display: inline-flex; align-items: center; gap: 8px; }
 .compose-place select, .compose-place input { padding: 5px 9px; font: inherit; font-size: 14px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }

@@ -1,4 +1,6 @@
 import type { Engine } from "../../engines/engine";
+import { knownChoices } from "./site-models";
+import "./engine-search.css";
 import { choiceLabel, engineGroup, engineIcon, engineSub, groupTitles, recentChoices, strokeIcon, type EngineGroup, type WhoChoice } from "./who-answers";
 
 /**
@@ -16,6 +18,13 @@ export function engineLine(engine: Engine): string {
     if (set) return set;
   }
   return engineSub(engine);
+}
+
+/** The models known for a moteur on this device, without asking it: a site's as last read, a moteur's own. */
+export function knownModels(engine: Engine): string[] {
+  const read = engine.kind === "relay" && engine.site ? knownChoices(engine.site)?.models.map(each => each.label) ?? [] : [];
+  const recent = recentChoices().filter(each => each.engineId === engine.id).flatMap(each => each.model ? [each.model] : []);
+  return [...new Set([...(engine.model ? [engine.model] : []), ...read, ...recent])];
 }
 
 /** To the moteurs' settings, where one is added: a model on this machine, an API with its key. */
@@ -37,6 +46,8 @@ export interface EngineSearch {
   /** At the foot: « Ajouter un moteur… ». */
   add: HTMLElement;
   title?: string;
+  /** What Enter does, said at the foot: « ajouter » by default. */
+  enter?: string;
 }
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -67,7 +78,7 @@ export function drawEngineSearch(box: HTMLElement, panel: EngineSearch): void {
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", "Moteurs");
   const foot = make("div", "engine-search-foot");
-  const keys = make("span", "", "↑ ↓ pour choisir, Entrée pour ajouter");
+  const keys = make("span", "", "↑ ↓ pour parcourir, Entrée pour " + (panel.enter ?? "ajouter"));
   foot.append(keys, panel.add);
   box.append(head, list, foot);
   let rows: HTMLButtonElement[] = [];

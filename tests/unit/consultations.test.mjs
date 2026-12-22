@@ -484,16 +484,21 @@ test("comparison dialog sends only to checked sites and restores Markdown safely
   assert.equal(block.querySelector(".analyst-block-name").textContent, "Décisions confirmées");
   assert.match(block.querySelector(".analyst-block-excerpt").textContent, /Conserver les sources/);
   assert.doesNotMatch(analyst.querySelector(".analyst-field textarea").value, /Conserver les sources/, "a block, not words in the question");
-  // Who answers: a moteur is offered on the chip, which opens « Qui répond », as under a conversation.
+  // Who answers: a moteur is offered on the chip. As on the first question's page, the chip opens « Qui répond »
+  // for that moteur only; « Changer de moteur… » opens the search, small enough for the column.
   const provider = analyst.querySelector(".analyst-who");
   for (let i = 0; i < 50 && !provider.dataset.tone; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(provider.dataset.tone, "a moteur offered");
   assert.equal(analyst.querySelector("[type=submit]").disabled, false);
   provider.click();
   const who = analyst.querySelector(".analyst-who-panel");
-  [...who.querySelectorAll('[data-kind="engine"]')].find(option => /Claude/.test(option.textContent)).click();
-  who.querySelector('[data-kind="use"]').click();
+  assert.equal(who.querySelectorAll('[data-kind="engine"]').length <= 1, true, "only the moteur chosen");
+  who.querySelector(".analyst-change-engine").click();
   assert.equal(who.hidden, true);
+  const engineSearch = analyst.querySelector(".analyst-engine-search");
+  assert.equal(engineSearch.hidden, false);
+  [...engineSearch.querySelectorAll(".engine-row")].find(row => /^Claude/.test(row.querySelector(".engine-row-name").textContent)).click();
+  assert.equal(engineSearch.hidden, true);
   assert.match(provider.textContent, /^Claude/);
   await analyst.querySelector("form").onsubmit(new w.Event("submit"));
   w.tick();
@@ -502,6 +507,7 @@ test("comparison dialog sends only to checked sites and restores Markdown safely
   provider.click();
   assert.ok([...who.querySelectorAll('[data-kind="engine"]')].every(option => /Claude/.test(option.textContent)));
   assert.doesNotMatch(who.textContent, /ChatGPT|Gemini/);
+  assert.equal(who.querySelector(".analyst-change-engine"), null, "no other moteur in a dialogue begun");
   who.querySelector(".who-cancel").click();
   assert.equal(who.hidden, true);
   analyst.querySelector("[data-dismiss]").click();

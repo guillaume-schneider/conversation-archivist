@@ -2,7 +2,7 @@
    each reader's: consultation-layout.css, and library.css for a conversation. */
 .analyst { --gutter: clamp(16px, 2vw, 42px); }
 .analyst, .analyst * { box-sizing: border-box; }
-.analyst :is(button, select):where(:not(.who-panel *)) { font-size: 13px; font-weight: 550; }
+.analyst :is(button, select):where(:not(.who-panel *, .engine-search *)) { font-size: 13px; font-weight: 550; }
 .analyst form { margin: 0; }
 /* Its head: the title, or the reader's tabs, and ×. The same head as « Mémoire » (library.css). */
 .analyst > .analyst-head { padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); flex-wrap: nowrap; }
@@ -121,6 +121,9 @@
 @container (max-width: 380px) { .analyst .analyst-keys { display: none; } }
 .analyst .analyst-who-panel { max-height: min(560px, 70dvh); }
 .analyst .who-panel button { width: auto; }
+/* « Changer de moteur… »: the search, above the box, as wide as it. */
+.analyst .analyst-engine-search { width: 100%; max-height: min(460px, 60dvh); z-index: 11; }
+.analyst .engine-search button { width: 100%; margin: 0; }
 .analyst .who-panel { font-size: 14px; }
 /* « avec l’Analyste » beside an export button: in a consultation and for a conversation alike. */
 .export-analyst { display: inline-flex; align-items: center; gap: 4px; margin-left: -4px; font-size: 13px; color: var(--text-muted); cursor: pointer; white-space: nowrap; }
