@@ -1,0 +1,290 @@
+import type { Engine } from "../../engines/engine";
+import { conversationLine } from "../../data/held-conversations";
+import {
+  changedMemory, covers, kindLabel, liveItems, MEMORY_KINDS, newItem, removeItem, touchItem,
+  type ConversationMemory, type MemoryItem, type MemoryKind
+} from "../../data/memory";
+import type { StoredArchive } from "../../data/schema";
+import { readArchive, updateArchive } from "../../data/store";
+import { plannedSend, tokenCount } from "./memory-send";
+
+/**
+ * « Mémoire » beside a conversation (docs/memoire.md): what Brinfolio knows of it, what a moteur
+ * that keeps no dialogue receives, and the changes proposed, each with its reason, made only
+ * once the person accepts them. Items written here by the person are theirs: no confirmation.
+ */
+
+export interface MemoryPanelContext {
+  key: string;
+  /** The reader's shadow root: a source is shown by its message. */
+  root: ShadowRoot;
+  /** The moteur « Répondre » would send to. */
+  engine: () => Engine | undefined;
+  /** A change was saved: the backup and the other browsers are told. */
+  changed: () => void;
+  /** Extra parts of the panel (proposals, fils), drawn after the items. */
+  extras?: (archive: StoredArchive, line: { id: string }[], save: SaveMemory, redraw: () => void) => Promise<HTMLElement[]>;
+}
+
+export type SaveMemory = (change: (memory: ConversationMemory, archive: StoredArchive) => void) => Promise<StoredArchive | undefined>;
+
+let open: { key: string; close: () => void } | undefined;
+
+export function closeMemoryPanel() {
+  open?.close();
+}
+
+export function memoryPanelOpen(key?: string) {
+  return !!open && (key === undefined || open.key === key);
+}
+
+const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+};
+
+const button = (text: string, className: string, click: () => void, title = "") => {
+  const node = element("button", className, text);
+  node.type = "button";
+  if (title) node.title = title;
+  node.addEventListener("click", click);
+  return node;
+};
+
+/** The messages an item comes from, each a link to its place in the reading. */
+export function sourceLinks(ids: string[], line: { id: string }[], root: ShadowRoot): HTMLElement | undefined {
+  const numbers = ids.map(id => ({ id, n: line.findIndex(message => message.id === id) + 1 })).filter(each => each.n > 0);
+  if (!numbers.length) return undefined;
+  const box = element("span", "memory-sources", numbers.length > 1 ? "messages " : "message ");
+  numbers.forEach(({ id, n }, index) => {
+    if (index) box.append(", ");
+    box.append(button(String(n), "memory-source", () => {
+      root.getElementById(id)?.scrollIntoView?.({ block: "start" });
+    }, "Aller au message " + n));
+  });
+  return box;
+}
+
+export async function openMemoryPanel(panel: HTMLElement, context: MemoryPanelContext): Promise<void> {
+  if (open?.key === context.key && !panel.hidden) {
+    closeMemoryPanel();
+    return;
+  }
+  closeMemoryPanel();
+  const back = document.activeElement as HTMLElement | null;
+  const bar = panel.parentElement?.querySelector<HTMLElement>(".reader-bar");
+  const place = () => document.body.style.setProperty("--reader-bar-height", (bar?.offsetHeight ?? 0) + "px");
+  place();
+  const fit = () => { if (innerWidth > 780) panel.style.height = Math.max(240, innerHeight - panel.getBoundingClientRect().top) + "px"; };
+  addEventListener("scroll", fit, { passive: true });
+  addEventListener("resize", fit);
+  open = {
+    key: context.key,
+    close: () => {
+      removeEventListener("scroll", fit);
+      removeEventListener("resize", fit);
+      panel.hidden = true;
+      panel.replaceChildren();
+      panel.style.removeProperty("height");
+      document.body.classList.remove("memory-open");
+      document.body.style.removeProperty("--reader-bar-height");
+      open = undefined;
+      if (back?.isConnected) back.focus();
+    }
+  };
+  document.body.classList.add("memory-open");
+  panel.hidden = false;
+  await drawMemory(panel, context);
+  fit();
+  panel.querySelector<HTMLElement>(".memory-close")?.focus();
+}
+
+/** Saves a change of the memory in the archive, in one transaction. */
+export function memorySaver(key: string, changed: () => void): SaveMemory {
+  return async change => {
+    let saved: StoredArchive | undefined;
+    await updateArchive(key, archive => {
+      archive.memory = changedMemory(archive.memory, memory => change(memory, archive));
+      saved = archive;
+      return true;
+    });
+    if (saved) changed();
+    return saved;
+  };
+}
+
+export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext): Promise<void> {
+  const archive = await readArchive(context.key);
+  if (!archive || open?.key !== context.key) return;
+  const origin = archive.conversation.continues ? await readArchive(archive.conversation.continues.key) : undefined;
+  const line = conversationLine(archive, origin);
+  const redraw = () => void drawMemory(panel, context);
+  const save: SaveMemory = async change => {
+    const saved = await memorySaver(context.key, context.changed)(change);
+    redraw();
+    return saved;
+  };
+  const memory = archive.memory;
+  const items = liveItems(memory);
+  const active = items.filter(item => item.state === "active");
+  const others = items.filter(item => item.state !== "active");
+
+  const head = element("header", "memory-head");
+  head.append(element("h2", "", "Mémoire"), button("×", "memory-close", closeMemoryPanel, "Fermer la mémoire"));
+  const lead = element("p", "memory-lead",
+    "Ce que Brinfolio sait de cette conversation. Un modèle local ou une API le reçoit avec les derniers échanges quand elle ne tient plus entière.");
+
+  const sections: HTMLElement[] = [await sendSection(archive, origin, context.engine())];
+
+  // Items: active first, the others folded.
+  const itemsBox = element("section", "memory-items");
+  itemsBox.append(element("h3", "", "Éléments" + (active.length ? " (" + active.length + ")" : "")));
+  if (!active.length) itemsBox.append(element("p", "memory-empty", "Aucun élément pour l’instant. Ajoutez ce qui doit rester su : une décision, une contrainte, une préférence."));
+  const list = element("ul", "memory-list");
+  for (const item of active) list.append(itemRow(item, line, context.root, save));
+  itemsBox.append(list, addForm(save));
+  const covered = covers(memory, line);
+  if (covered) itemsBox.append(element("p", "memory-covered", "La mémoire couvre les messages 1 à " + covered + " : ils peuvent ne plus partir sans qu’on vous le demande."));
+  if (others.length) {
+    const fold = element("details", "memory-others");
+    fold.append(element("summary", "", "Remplacés, mis de côté, clos (" + others.length + ")"));
+    const rest = element("ul", "memory-list");
+    for (const item of others) rest.append(itemRow(item, line, context.root, save));
+    fold.append(rest);
+    itemsBox.append(fold);
+  }
+
+  // Extras (proposals, fils) come before the items: what waits for the person first.
+  const extras = context.extras ? await context.extras(archive, line, save, redraw) : [];
+  if (open?.key !== context.key) return;
+  sections.push(...extras.filter(node => node.classList.contains("memory-review")), itemsBox, brinsSection(archive, line, context.root),
+    ...extras.filter(node => !node.classList.contains("memory-review")));
+  const body = element("div", "memory-body");
+  body.append(lead, ...sections);
+  const scroll = panel.querySelector(".memory-body")?.scrollTop ?? 0;
+  panel.replaceChildren(head, body);
+  body.scrollTop = scroll;
+}
+
+const states: Record<string, string> = { replaced: "Remplacé", aside: "Mis de côté", closed: "Clos" };
+
+function itemRow(item: MemoryItem, line: { id: string }[], root: ShadowRoot, save: SaveMemory): HTMLElement {
+  const row = element("li", "memory-item");
+  row.dataset.state = item.state;
+  const top = element("div", "memory-item-top");
+  top.append(element("span", "memory-kind", kindLabel(item.kind)));
+  if (item.state !== "active") top.append(element("span", "memory-state", states[item.state] ?? ""));
+  if (item.by === "engine") top.append(element("span", "memory-by", "proposé, accepté"));
+  if (item.filId) top.append(element("span", "memory-by", "devenu un fil"));
+  const text = element("p", "memory-text", item.text);
+  const actions = element("div", "memory-actions");
+  const sources = sourceLinks(item.sources, line, root);
+  if (sources) actions.append(sources);
+  actions.append(button("Modifier", "memory-edit", () => {
+    const field = element("textarea", "memory-field");
+    field.value = item.text;
+    field.rows = Math.min(8, Math.max(2, Math.ceil(item.text.length / 50)));
+    const kind = kindSelect(item.kind);
+    const done = button("Enregistrer", "memory-save primary", () => void save(memory => {
+      touchItem(memory, item.id, { text: field.value, kind: kind.value as MemoryKind });
+    }));
+    const cancel = button("Annuler", "memory-cancel", () => row.replaceWith(itemRow(item, line, root, save)));
+    const editing = element("div", "memory-editing");
+    const buttons = element("div", "memory-actions");
+    buttons.append(done, cancel);
+    editing.append(kind, field, buttons);
+    text.replaceWith(editing);
+    actions.remove();
+    field.focus();
+  }));
+  if (item.state === "active") actions.append(button("Mettre de côté", "memory-aside", () => void save(memory => { touchItem(memory, item.id, { state: "aside" }); }),
+    "Ne l’envoie plus ; il reste dans la mémoire"));
+  else actions.append(button("Remettre", "memory-restore", () => void save(memory => { touchItem(memory, item.id, { state: "active" }); }),
+    "L’envoie de nouveau avec la conversation"));
+  actions.append(button("Supprimer", "memory-remove", () => void save(memory => removeItem(memory, item.id))));
+  row.append(top, text, actions);
+  return row;
+}
+
+function kindSelect(selected: MemoryKind = "decision"): HTMLSelectElement {
+  const select = element("select", "memory-kind-select");
+  select.setAttribute("aria-label", "Nature");
+  for (const { kind, label } of MEMORY_KINDS) {
+    const option = element("option", "", label);
+    option.value = kind;
+    option.selected = kind === selected;
+    select.append(option);
+  }
+  return select;
+}
+
+function addForm(save: SaveMemory): HTMLElement {
+  const form = element("form", "memory-add");
+  const kind = kindSelect();
+  const field = element("textarea", "memory-field");
+  field.rows = 2;
+  field.placeholder = "Ce qui doit rester su, en une phrase";
+  field.setAttribute("aria-label", "Nouvel élément");
+  const add = element("button", "memory-add-button", "Ajouter");
+  add.type = "submit";
+  const row = element("div", "memory-add-row");
+  row.append(kind, add);
+  form.append(field, row);
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    if (!field.value.trim()) return field.focus();
+    const item = newItem({ kind: kind.value as MemoryKind, text: field.value });
+    void save(memory => { memory.items.push(item); });
+  });
+  return form;
+}
+
+function brinsSection(archive: StoredArchive, line: { id: string }[], root: ShadowRoot): HTMLElement {
+  const brins = (archive.brins ?? []).filter(brin => !brin.deleted);
+  const box = element("section", "memory-brins");
+  box.append(element("h3", "", "Brins retenus" + (brins.length ? " (" + brins.length + ")" : "")));
+  box.append(element("p", "memory-hint", brins.length
+    ? "Ils en font partie d’office : quand leur message ne part plus, ils partent mot pour mot."
+    : "Les passages que vous retenez ici en feront partie d’office."));
+  const list = element("ul", "memory-list");
+  for (const brin of brins.slice(0, 40)) {
+    const row = element("li", "memory-item memory-brin");
+    const text = brin.markdown.trim();
+    row.append(element("p", "memory-text", text.length > 280 ? text.slice(0, 280) + "…" : text));
+    const sources = sourceLinks([brin.messageId], line, root);
+    if (sources) row.append(sources);
+    list.append(row);
+  }
+  if (brins.length) box.append(list);
+  return box;
+}
+
+/** « Ce qui part »: for the moteur chosen, what it would receive now, and why. */
+async function sendSection(archive: StoredArchive, origin: StoredArchive | undefined, engine: Engine | undefined): Promise<HTMLElement> {
+  const box = element("section", "memory-send");
+  box.append(element("h3", "", "Ce qui part"));
+  if (!engine) {
+    box.append(element("p", "memory-hint", "Choisissez un moteur sous la conversation pour voir ce qu’il recevrait."));
+    return box;
+  }
+  if (engine.kind === "relay") {
+    box.append(element("p", "memory-hint", "« " + engine.name + " » est un site : il garde sa propre conversation, et reçoit en un message ce qu’il n’a pas vu."));
+    return box;
+  }
+  const plan = await plannedSend(engine, archive, origin, "");
+  const fits = "sur les " + tokenCount(plan.budget) + " que « " + engine.name + " » lit avant de répondre";
+  const summary = !plan.cut
+    ? "Toute la conversation part, environ " + tokenCount(plan.tokens) + " tokens " + fits + "."
+    : "Les " + plan.kept + " derniers messages partent tels quels, la mémoire avant eux : environ " + tokenCount(plan.tokens) + " tokens " + fits +
+      ". Les " + plan.cut + " premiers ne partent pas" + (plan.uncovered ? " ; la mémoire n’en couvre pas " + plan.uncovered + ", on vous le demandera à l’envoi." : ", la mémoire les couvre.");
+  box.append(element("p", "memory-plan", summary));
+  if (plan.memoryText) {
+    const fold = element("details", "memory-preview");
+    fold.append(element("summary", "", "Voir la mémoire telle qu’elle part"), element("pre", "", plan.memoryText));
+    box.append(fold);
+  }
+  return box;
+}
+

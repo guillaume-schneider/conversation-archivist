@@ -365,3 +365,49 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   click("open-settings");
   await until(() => !doc.getElementById("settings-view").hidden && box.checked, "kept on");
 });
+
+test("« Mémoire » beside the conversation: items written by hand, kept with the archive, set aside and deleted", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  const key = "claude:memory";
+  const brin = { id: "b1", messageId: "a1", quote: { exact: "1 To par mois", prefix: "", suffix: "" }, markdown: "1 To par mois", createdAt: "2026-12-18T10:00:00.000Z", updatedAt: "2026-12-18T10:00:00.000Z" };
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf(key, { brins: [brin] }), dropped: [] })).error, undefined);
+  page.history.replaceState(null, "", "?key=" + encodeURIComponent(key));
+  start();
+  const host = doc.getElementById("reader-content");
+  await until(() => host.shadowRoot?.getElementById("a1"), "reader open");
+  const stored = async () => (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key })).archive;
+  const panel = doc.getElementById("reader-memory");
+  await until(() => doc.querySelector(".reader-memory-open"), "« Mémoire » in the bar");
+  doc.querySelector(".reader-memory-open").click();
+  await until(() => panel.querySelector(".memory-add"), "panel drawn");
+  assert.equal(panel.hidden, false);
+  assert.ok(doc.body.classList.contains("memory-open"));
+  assert.match(panel.querySelector(".memory-brins").textContent, /1 To par mois/);
+  assert.match(panel.querySelector(".memory-brins .memory-source").textContent, /2/);
+
+  // Added by hand: no confirmation, it is the person's.
+  panel.querySelector(".memory-add select").value = "contrainte";
+  panel.querySelector(".memory-add textarea").value = "Pas plus de 10 € par mois";
+  panel.querySelector(".memory-add").dispatchEvent(new page.Event("submit", { cancelable: true }));
+  await until(() => panel.querySelector(".memory-items .memory-item"), "item shown");
+  let memory = (await stored()).memory;
+  assert.deepEqual(memory.items.map(item => [item.kind, item.text, item.state, item.by]), [["contrainte", "Pas plus de 10 € par mois", "active", "person"]]);
+
+  // Changed, then set aside: kept, no longer sent.
+  panel.querySelector(".memory-items .memory-edit").click();
+  panel.querySelector(".memory-editing textarea").value = "Pas plus de 12 € par mois";
+  panel.querySelector(".memory-editing .memory-save").click();
+  await until(async () => (await stored()).memory.items[0].text === "Pas plus de 12 € par mois", "item changed");
+  await until(() => panel.querySelector(".memory-items .memory-aside"), "redrawn");
+  panel.querySelector(".memory-items .memory-aside").click();
+  await until(async () => (await stored()).memory.items[0].state === "aside", "set aside");
+  await until(() => panel.querySelector(".memory-others .memory-restore"), "folded with the others");
+
+  panel.querySelector(".memory-others .memory-remove").click();
+  await until(async () => (await stored()).memory.items[0].deleted === true, "deleted, as a tombstone");
+
+  // Closed: the reading takes the whole width again.
+  panel.querySelector(".memory-close").click();
+  assert.equal(panel.hidden, true);
+  assert.ok(!doc.body.classList.contains("memory-open"));
+});

@@ -20,6 +20,7 @@ import { analysisRecords, analysisThreads, listAnalyses, readAnalysis, type Anal
 import { serializeAnalyses } from "../../sync/analyses";
 import { analystEnabled, closeReaderAnalyst, openReaderAnalyst } from "./reader-analyst";
 import { cutQuestion, planSummary, plannedSend, tokenCount as countTokens } from "./memory-send";
+import { closeMemoryPanel, drawMemory, memoryPanelOpen, openMemoryPanel, type MemoryPanelContext } from "./memory-panel";
 import { ANALYST_BACKUP, analystInBackups, sourceKeys, listConsultations, updateConsultation, type Consultation } from "./consultations";
 import { archiveBaseName, safeFilename } from "../export/filename";
 import { activateReader, activateContent } from "../export/reader";
@@ -4284,10 +4285,10 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     parsed.querySelector(".brins-export")?.remove();
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
     prepareReader(root);
-    const askAnalyst = (passage?: string) => void openReaderAnalyst(byId("reader-analyst"), root, archive, {
+    const askAnalyst = (passage?: string) => { closeMemoryPanel(); void openReaderAnalyst(byId("reader-analyst"), root, archive, {
       ...(passage ? { passage } : {}),
       disable: () => void openReader(key, "", "", { keepPlace: true })
-    });
+    }); };
     (root as ShadowRoot & { bfAskAnalyst?: ((article: HTMLElement, passage: string) => void) | undefined }).bfAskAnalyst = withAnalyst
       ? (article, passage) => askAnalyst((article.classList.contains("user") ? "Question" : "Réponse") + "\n" + passage) : undefined;
     activateReader(root, readerControls, activateContent, evaluateDilExpression);
@@ -4372,7 +4373,24 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     analystButton.title = "Discuter de cette conversation avec une IA, dans une conversation séparée. Rien ne part sans « Envoyer ».";
     analystButton.hidden = !withAnalyst;
     analystButton.addEventListener("click", () => askAnalyst());
-    actions.replaceChildren(analystButton, propose, resume, move, exporter);
+    const memoryContext: MemoryPanelContext = {
+      key, root,
+      engine: () => talk ? talkEngines().find(each => each.id === talk!.engineId) : undefined,
+      changed: () => void backgroundSync()
+    };
+    const memoryButton = document.createElement("button");
+    memoryButton.type = "button";
+    memoryButton.className = "reader-memory-open";
+    memoryButton.textContent = "Mémoire";
+    memoryButton.title = "Ce que Brinfolio sait de cette conversation, et ce qu’un modèle local ou une API en reçoit quand elle ne tient plus entière";
+    memoryButton.addEventListener("click", () => {
+      closeReaderAnalyst();
+      void openMemoryPanel(byId("reader-memory"), memoryContext);
+    });
+    actions.replaceChildren(analystButton, memoryButton, propose, resume, move, exporter);
+    // Opened on this conversation, it follows its changes (a new answer, a brin kept).
+    if (memoryPanelOpen(key)) void drawMemory(byId("reader-memory"), memoryContext);
+    else closeMemoryPanel();
     if (analyst && withAnalyst) askAnalyst();
     allArchives = await listArchives();
     tagEditor(byId("reader-tags"), archive);
@@ -4397,6 +4415,7 @@ async function resumeElsewhere(key: string, folder: string | undefined): Promise
 
 function closeReader(): void {
   closeReaderAnalyst();
+  closeMemoryPanel();
   endBrins();
   byId("reader-folder").hidden = true;
   byId("reader-tags").replaceChildren();
