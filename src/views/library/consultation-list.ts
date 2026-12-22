@@ -92,7 +92,8 @@ export function consultationRow(group: Group, open: () => void, sourceRow: (a: A
   openOnRow(item, open);
   title.onclick = item.querySelector<HTMLButtonElement>(".open")!.onclick = open;
   const provider = item.querySelector(".provider")!;
-  for (const site of group.participants) provider.insertAdjacentHTML("beforeend", providerIcon(site));
+  // Its sites before its name, as a conversation's site is before its own.
+  provider.insertAdjacentHTML("afterbegin", group.participants.map(site => providerIcon(site)).join(""));
   const n = group.consultation.turns.length;
   // The sites are in the badge: in the columns, the questions alone; in a narrow row, the sites too.
   const figures = item.querySelector(".figures")!;
