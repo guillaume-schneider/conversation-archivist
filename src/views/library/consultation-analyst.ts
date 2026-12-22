@@ -24,9 +24,11 @@ export function discuss(row: Consultation, turn: Turn, dialog: HTMLElement, pass
       { label: "Présélectionner", text: "Propose des brins à partir de citations exactes, avec leur source et les points restant à vérifier.", context: "turn" }
     ],
     contexts: [
-      { id: "turn", label: "Question et réponses", text: () => [turn.question, ...replies.map(a => answerName(a) + "\n" + a.markdown)].join("\n\n") },
-      { id: "draft", label: "Ma composition", text: () => composition },
-      { id: "decisions", label: "Décisions confirmées", text: () => row.decisions?.length ? "Décisions confirmées\n" + row.decisions.join("\n") : "" }
+      { id: "turn", label: "Question et réponses", icon: "chat", hint: () => replies.length + (replies.length > 1 ? " réponses" : " réponse"),
+        text: () => [turn.question, ...replies.map(a => answerName(a) + "\n" + a.markdown)].join("\n\n") },
+      { id: "draft", label: "Ma composition", icon: "page", empty: "La composition est vide", text: () => composition },
+      { id: "decisions", label: "Décisions confirmées", icon: "stack", empty: "Aucune décision confirmée : « Décisions » pour en ajouter",
+        text: () => row.decisions?.length ? "Décisions confirmées\n" + row.decisions.join("\n") : "" }
     ],
     decisions: {
       list: () => row.decisions ?? [],

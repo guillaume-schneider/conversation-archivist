@@ -9,7 +9,7 @@ import { answerActions } from "./consultation-brins";
 import { action, adjustable } from "./consultation-reader";
 import { getSetting, setSetting } from "../../data/store";
 import { knownChoices } from "./site-models";
-import { choiceLabel, drawWho, engineIcon, engineTone, strokeIcon, type WhoChoice } from "./who-answers";
+import { choiceLabel, drawWho, engineIcon, engineTone, strokeIcon, type StrokeName, type WhoChoice } from "./who-answers";
 import components from "../export/components.css?raw";
 import "./analyst-panel.css";
 
@@ -39,12 +39,10 @@ export interface AnalystSource {
   /** Sends one question on that thread, and records it. */
   send(run: ConsultationRun, question: string, engine: Engine,
     started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void, model?: string): Promise<void>;
-  /**
-   * « + Contexte »: what the person may join to the draft, each as a block. `available` says, without
-   * making it, whether there is something (a choice that asks a question first, such as a range);
-   * otherwise its text does. A text left empty joins nothing. `name` names the block from its text.
-   */
-  contexts: { id: string; label: string; text(): string; available?(): boolean; name?(text: string): string }[];
+  /** « Contexte »: what the person may join to the draft, each as a block. */
+  contexts: AnalystContext[];
+  /** Said at the foot of « Contexte », such as where a passage comes from. */
+  attachHint?: string;
   /**
    * Ready-made requests: each fills the draft, nothing is sent. `context` names what the request is about:
    * at the start of a dialogue, if nothing has been joined yet, it is joined with it, as a block.
@@ -68,6 +66,25 @@ export interface AnalystSource {
   engine?: string;
   /** Once « Désactiver l’Analyste » has switched it off: the reader takes its commands away. */
   disable(): void;
+}
+
+/**
+ * One entry of « Contexte ». `available` says, without making it, whether there is something;
+ * otherwise its text does, and a text left empty joins nothing. `name` names the block from its text.
+ */
+export interface AnalystContext {
+  id: string;
+  label: string;
+  text(): string;
+  available?(): boolean;
+  name?(text: string): string;
+  /** What it holds, under its name: « 12 messages », « 3 brins ». */
+  hint?(): string;
+  /** Why there is nothing to join, said in its place when it is greyed out. */
+  empty?: string;
+  icon?: StrokeName;
+  /** Messages chosen in the menu itself, from and to, out of `total`: `text` is then not used. */
+  range?: { total: number; text(from: number, to: number): string };
 }
 
 /** The panel's way to join a block from outside, such as a passage picked with ✧ while it is open. */
@@ -96,13 +113,14 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
       <div class="decision-list" hidden></div>
       <div class="analyst-compose">
         <div class="who-panel analyst-who-panel" role="dialog" aria-label="Qui répond" hidden></div>
+        <div class="analyst-attach-menu" role="menu" aria-label="Joindre au brouillon" hidden></div>
         <ul class="analyst-blocks" aria-label="Contexte joint"></ul>
         <label class="analyst-field"><span class="analyst-field-label">Texte transmis à l’analyste uniquement</span>
           <textarea rows="2"></textarea>
         </label>
         <small class="analyst-volume" aria-live="polite"></small>
         <div class="analyst-tools">
-          <label class="analyst-attach" title="Joindre un contexte : il devient un bloc, à ouvrir pour le relire ou le modifier"><span class="analyst-attach-icon"></span><select aria-label="Joindre un contexte"><option value="">Contexte</option></select></label>
+          <button type="button" class="analyst-attach" aria-haspopup="menu" aria-expanded="false" title="Joindre un contexte : il devient un bloc, à ouvrir pour le relire ou le modifier"><span class="analyst-attach-icon"></span>Contexte</button>
           <button type="button" data-decisions>Décisions</button>
           <span class="analyst-spacer"></span>
           <kbd class="analyst-keys">Ctrl+Entrée</kbd>
@@ -119,7 +137,8 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
   const close = dialog.querySelector<HTMLButtonElement>("[data-dismiss]")!;
   const form = dialog.querySelector("form")!;
   const field = form.querySelector("textarea")!;
-  const context = form.querySelector<HTMLSelectElement>(".analyst-tools select")!;
+  const attach = form.querySelector<HTMLButtonElement>(".analyst-attach")!;
+  const attachMenu = form.querySelector<HTMLElement>(".analyst-attach-menu")!;
   const memory = form.querySelector<HTMLButtonElement>("[data-decisions]")!;
   const decisions = form.querySelector<HTMLElement>(".decision-list")!;
   const blockList = form.querySelector<HTMLElement>(".analyst-blocks")!;
@@ -197,6 +216,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
   };
   whoButton.onclick = () => {
     if (!whoBox.hidden) return closeWho();
+    closeAttach();
     // A dialogue goes on with the moteur it started with: only its model and power change.
     const fixed = continues(last());
     const offered = fixed ? engines.filter(engine => engine.id === who?.engineId) : engines;
@@ -250,7 +270,6 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     whoButton.focus();
   });
 
-  for (const choice of source.contexts) context.add(new Option(choice.label, choice.id));
   let run: ConsultationRun | undefined;
   let saving = false;
   let dismiss!: () => void;
@@ -335,13 +354,134 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     field.focus();
     update();
   }
-  context.onchange = () => {
-    const choice = source.contexts.find(each => each.id === context.value);
-    context.value = "";
-    const text = choice?.text();
-    if (choice && text) addBlock({ label: choice.name?.(text) ?? choice.label.replace(/…$/, ""), text }, choice.id);
-    field.focus();
+  // « Contexte »: a menu above the box, as « Qui répond »: each entry says what it holds and its
+  // weight, or why there is nothing; one already joined is ticked, and clicked again, taken back.
+  let rangeShown = false;
+  const outsideAttach = (event: Event) => {
+    const path = event.composedPath();
+    if (!path.includes(attachMenu) && !path.includes(attach)) closeAttach();
   };
+  function closeAttach(focus = false) {
+    if (attachMenu.hidden) return;
+    attachMenu.hidden = true;
+    attachMenu.replaceChildren();
+    attach.setAttribute("aria-expanded", "false");
+    removeEventListener("pointerdown", outsideAttach, true);
+    if (focus) attach.focus();
+  }
+  attach.onclick = () => {
+    if (!attachMenu.hidden) return closeAttach();
+    closeWho();
+    rangeShown = false;
+    attachMenu.hidden = false;
+    attach.setAttribute("aria-expanded", "true");
+    addEventListener("pointerdown", outsideAttach, true);
+    drawAttach();
+    attachMenu.querySelector<HTMLButtonElement>("[role=menuitem]:enabled")?.focus();
+  };
+  const joinedName = (choice: AnalystContext) => choice.label.replace(/…$/, "");
+  function drawAttach() {
+    const entries = source.contexts.flatMap(choice => {
+      const can = choice.available ? choice.available() : !!choice.text();
+      const joined = !choice.range && blocks.some(block => block.id === choice.id);
+      const item = make("button", "analyst-attach-item");
+      item.type = "button";
+      item.setAttribute("role", "menuitem");
+      item.dataset.context = choice.id;
+      item.disabled = !can;
+      if (joined) item.dataset.joined = "";
+      const icon = make("span", "analyst-attach-item-icon");
+      icon.append(strokeIcon(choice.icon ?? "page", 16));
+      const text = can && !joined && !choice.range ? choice.text() : "";
+      const meta = !can ? choice.empty ?? "Rien à joindre pour l’instant"
+        : joined ? "Joint au brouillon · cliquer pour le retirer"
+        : [choice.hint?.(), text ? tokens(text) : ""].filter(Boolean).join(" · ");
+      const names = make("span", "analyst-attach-item-names");
+      names.append(make("span", "analyst-attach-item-name", joinedName(choice)), make("span", "analyst-attach-item-meta", meta));
+      item.append(icon, names);
+      if (joined) item.append(make("span", "analyst-attach-mark", "✓"));
+      else if (choice.range) item.append(make("span", "analyst-attach-mark", rangeShown ? "▾" : "›"));
+      if (choice.range) item.setAttribute("aria-expanded", String(rangeShown));
+      item.onclick = () => {
+        if (joined) {
+          blocks.splice(blocks.findIndex(block => block.id === choice.id), 1);
+          drawBlocks();
+          update();
+          drawAttach();
+          attachMenu.querySelector<HTMLButtonElement>(`[data-context="${choice.id}"]`)?.focus();
+          return;
+        }
+        if (choice.range) {
+          rangeShown = !rangeShown;
+          drawAttach();
+          (attachMenu.querySelector<HTMLInputElement>(".analyst-range input") ?? attachMenu.querySelector<HTMLButtonElement>(`[data-context="${choice.id}"]`))?.focus();
+          return;
+        }
+        const made = choice.text();
+        if (made) addBlock({ label: choice.name?.(made) ?? joinedName(choice), text: made }, choice.id);
+        closeAttach();
+        field.focus();
+      };
+      return choice.range && rangeShown && can ? [item, rangeRow(choice)] : [item];
+    });
+    attachMenu.replaceChildren(make("p", "analyst-attach-title", "Joindre au brouillon"), ...entries,
+      ...(source.attachHint ? [make("p", "analyst-attach-foot", source.attachHint)] : []));
+  }
+  // A range, chosen where it is offered: from, to, numbered as in the whole conversation.
+  function rangeRow(choice: AnalystContext) {
+    const { total, text } = choice.range!;
+    const row = make("div", "analyst-range");
+    const number = (value: number, label: string) => {
+      const input = make("input");
+      input.type = "number";
+      input.min = "1";
+      input.max = String(total);
+      input.defaultValue = String(value);
+      input.setAttribute("aria-label", label);
+      return input;
+    };
+    const from = number(1, "Du message");
+    const to = number(Math.min(total, 20), "Au message");
+    const join = make("button", "analyst-range-join", "Joindre");
+    join.type = "button";
+    const said = make("small", "analyst-range-said", "sur " + total);
+    const add = () => {
+      const start = Number(from.value), end = Number(to.value);
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > total) {
+        said.textContent = "De 1 à " + total + ", le premier avant le second";
+        row.classList.add("invalid");
+        return;
+      }
+      const made = text(start, end);
+      if (made) addBlock({ label: "Messages " + start + " à " + end, text: made }, choice.id);
+      closeAttach();
+      field.focus();
+    };
+    join.onclick = add;
+    for (const input of [from, to]) {
+      input.addEventListener("keydown", event => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        add();
+      });
+      input.addEventListener("input", () => { row.classList.remove("invalid"); said.textContent = "sur " + total; });
+    }
+    row.append(make("span", "", "Messages"), from, make("span", "", "à"), to, said, join);
+    return row;
+  }
+  attachMenu.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      closeAttach(true);
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    if ((event.target as HTMLElement).tagName === "INPUT") return;
+    event.preventDefault();
+    const items = [...attachMenu.querySelectorAll<HTMLButtonElement>("[role=menuitem]:enabled")];
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+  });
   async function change(index: number, remove = false) {
     if (run || saving || !source.decisions) return;
     const next = [...source.decisions.list()];
@@ -359,11 +499,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     } catch (error) { alert(String(error)); }
     finally { saving = false; update(); if (signal?.aborted) leave(); }
   }
-  function displayContexts() {
-    source.contexts.forEach((choice, i) => { context.options[i + 1]!.disabled = !(choice.available ? choice.available() : choice.text()); });
-  }
   function displayDecisions() {
-    displayContexts();
     if (!source.decisions) return;
     const list = source.decisions.list();
     memory.textContent = "Décisions · " + list.length;
@@ -406,7 +542,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
   function update() {
     off.disabled = !!run || saving;
     const engine = chosen();
-    close.disabled = field.disabled = context.disabled = memory.disabled = !!run || saving;
+    close.disabled = field.disabled = attach.disabled = memory.disabled = !!run || saving;
     if (source.tool) source.tool.disabled = !!run || saving;
     for (const button of ideas.querySelectorAll("button")) button.disabled = !!run || saving;
     for (const button of blockList.querySelectorAll("button")) button.disabled = !!run || saving;
@@ -498,6 +634,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     const engine = chosen()!;
     run = new ConsultationRun();
     closeWho();
+    closeAttach();
     update();
     let draw: ((step?: RelayProgress) => void) | undefined;
     try {
@@ -534,6 +671,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     window.removeEventListener("beforeunload", warn);
     removeEventListener("pointerdown", outside, true);
     removeEventListener("pointerdown", outsideMore, true);
+    removeEventListener("pointerdown", outsideAttach, true);
     delete dialog.bfAddContext;
     dialog.hidden = true;
     dialog.classList.remove("analyst");

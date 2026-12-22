@@ -478,9 +478,8 @@ test("comparison dialog sends only to checked sites and restores Markdown safely
   assert.doesNotMatch(analyst.querySelector("textarea").value, /Conserver les sources/);
   analyst.querySelector("fieldset input").click();
   assert.doesNotMatch(analyst.querySelector("textarea").value, /chatgpt/);
-  const context = analyst.querySelector(".analyst-tools select");
-  context.value = "decisions";
-  context.onchange();
+  analyst.querySelector(".analyst-attach").click();
+  analyst.querySelector('.analyst-attach-menu [data-context="decisions"]').click();
   const block = analyst.querySelector(".analyst-block");
   assert.equal(block.querySelector(".analyst-block-name").textContent, "Décisions confirmées");
   assert.match(block.querySelector(".analyst-block-excerpt").textContent, /Conserver les sources/);

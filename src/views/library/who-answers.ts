@@ -41,6 +41,11 @@ const strokes = {
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
   page: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  range: '<path d="M8 4H5v16h3M16 4h3v16h-3M9 12h6"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+  stack: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
   clip: '<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>'
 };
 
@@ -51,7 +56,9 @@ function svg(markup: string): Element {
   return template.content.firstElementChild!;
 }
 
-export function strokeIcon(name: keyof typeof strokes, size = 16): Element {
+export type StrokeName = keyof typeof strokes;
+
+export function strokeIcon(name: StrokeName, size = 16): Element {
   return svg('<svg class="who-icon" viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + strokes[name] + "</svg>");
 }
 

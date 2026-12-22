@@ -42,11 +42,37 @@
 .analyst .analyst-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .analyst .analyst-spacer { flex: 1; }
 /* « Contexte »: quiet, a paper clip and a word; the eye goes to the field, then to « Envoyer ». */
-.analyst .analyst-attach { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; color: var(--text-muted); border-radius: 8px; cursor: pointer; }
-.analyst .analyst-attach:hover:not(:has(select:disabled)) { color: var(--text); background: var(--hover); }
-.analyst .analyst-attach:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.analyst .analyst-tools > .analyst-attach { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 4px 9px 4px 7px; width: auto; font-size: 13px; font-weight: 500; color: var(--text-muted); background: none; border: 0; border-radius: 8px; }
+.analyst .analyst-tools > .analyst-attach:hover:enabled, .analyst .analyst-tools > .analyst-attach[aria-expanded="true"] { color: var(--text); background: var(--hover); }
 .analyst .analyst-attach-icon { display: inline-flex; }
-.analyst .analyst-attach select { appearance: none; field-sizing: content; margin: 0; padding: 0; width: auto; font-size: 13px; font-weight: 500; color: inherit; background: none; border: 0; outline: none; cursor: pointer; }
+/* Its menu: above the box, as « Qui répond », each entry with what it holds, or why it is empty. */
+.analyst .analyst-attach-menu { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 11; display: grid; gap: 2px; width: min(340px, 100%); max-height: min(480px, 60dvh); overflow: auto; padding: 6px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: 0 16px 40px color-mix(in oklch, var(--text) 16%, transparent); transform-origin: 20px 100%; transition: opacity .14s ease, transform .2s cubic-bezier(.2, .8, .2, 1), display .2s allow-discrete; }
+.analyst .analyst-attach-menu[hidden] { display: none; opacity: 0; transform: translateY(8px) scale(.98); }
+@starting-style { .analyst .analyst-attach-menu:not([hidden]) { opacity: 0; transform: translateY(8px) scale(.98); } }
+.analyst .analyst-attach-title { margin: 4px 8px 6px; font-size: 11.5px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--text-muted); }
+.analyst .analyst-attach-menu .analyst-attach-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 7px 8px; text-align: left; color: var(--text); background: none; border: 0; border-radius: 9px; }
+.analyst .analyst-attach-menu .analyst-attach-item:hover:enabled, .analyst .analyst-attach-menu .analyst-attach-item:focus-visible { background: var(--hover); outline: none; }
+.analyst .analyst-attach-menu .analyst-attach-item:disabled { cursor: default; }
+.analyst .analyst-attach-item-icon { display: grid; place-items: center; width: 28px; height: 28px; color: var(--accent); background: var(--accent-wash); border-radius: 8px; }
+.analyst .analyst-attach-item:disabled .analyst-attach-item-icon { color: var(--text-muted); background: var(--hover); }
+.analyst .analyst-attach-item-names { display: grid; gap: 1px; min-width: 0; }
+.analyst .analyst-attach-item-name { font-size: 13.5px; font-weight: 600; color: var(--text-strong); }
+.analyst .analyst-attach-item:disabled .analyst-attach-item-name { font-weight: 500; color: var(--text-muted); }
+.analyst .analyst-attach-item-meta { font-size: 12px; font-weight: 400; line-height: 1.35; color: var(--text-muted); }
+.analyst .analyst-attach-item-meta:empty { display: none; }
+.analyst .analyst-attach-mark { font-size: 14px; color: var(--text-muted); }
+.analyst .analyst-attach-item[data-joined] { background: var(--accent-wash); }
+.analyst .analyst-attach-item[data-joined] .analyst-attach-mark { font-weight: 700; color: var(--accent); }
+/* A range, typed where it is offered. */
+.analyst .analyst-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 4px 44px; padding: 6px 8px; font-size: 13px; color: var(--text-muted); background: var(--sunken, var(--hover)); border-radius: 9px; }
+.analyst .analyst-range input { width: 5.5ch; margin: 0; padding: 3px 6px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
+.analyst .analyst-range.invalid input { border-color: var(--danger); }
+.analyst .analyst-range.invalid .analyst-range-said { color: var(--danger); }
+.analyst .analyst-range-said { font-size: 12px; }
+.analyst .analyst-range .analyst-range-join { margin: 0 0 0 auto; padding: 3px 10px; width: auto; font-size: 12.5px; font-weight: 600; color: var(--accent); background: none; border: 1px solid var(--border-strong); border-radius: 7px; }
+.analyst .analyst-range .analyst-range-join:hover { background: var(--accent-wash); }
+.analyst .analyst-attach-foot { margin: 4px 8px 2px; padding-top: 6px; font-size: 12px; color: var(--text-muted); border-top: 1px solid var(--border); }
+@media (prefers-reduced-motion: reduce) { .analyst .analyst-attach-menu { transition: none; } }
 .analyst .analyst-tools > button[data-decisions] { padding: 4px 10px; font-size: 12.5px; color: var(--text); background: none; border: 1px solid var(--border); border-radius: 999px; margin: 0; width: auto; }
 .analyst .analyst-tools > button[data-decisions]:hover:enabled { background: var(--hover); }
 /* Ctrl+Entrée, said while writing. */

@@ -82,7 +82,9 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     requests: requests(),
     contexts: [
       ...scopes(archive),
-      { id: "memory", label: "Mémoire de la conversation", text: () => items().length
+      { id: "memory", label: "Mémoire de la conversation", icon: "stack" as const,
+        hint: () => items().length + (items().length > 1 ? " éléments actifs" : " élément actif"),
+        empty: "Rien n’y est encore retenu : voir l’onglet « Mémoire »", text: () => items().length
         ? "Mémoire de la conversation\n" + items().map(item => "- " + kindLabel(item.kind) + " : " + item.text).join("\n") : "" }
     ],
     ...(tabs ? { tabs } : {}),
@@ -90,6 +92,7 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     ...(block ? { blocks: [block] } : {}),
     disable,
     placeholder: "Votre question sur cette conversation…",
+    attachHint: "Un passage précis : ✧ sous un message.",
     engine: "relay:" + archive.provider,
     start() {}
   }, stop.signal);
@@ -124,20 +127,22 @@ function scopes(archive: StoredArchive) {
   const exchanges = archive.messages.filter(message => message.role === "user").length;
   const brins = (archive.brins ?? []).filter(brin => !brin.deleted);
   const number = new Map(archive.messages.map((message, index) => [message.id, index + 1]));
+  const messages = (count: number) => count + (count > 1 ? " messages" : " message");
+  const last = (count: number) => {
+    const { from, to } = lastExchanges(archive, count);
+    return "messages " + from + " à " + to;
+  };
   return [
-    { id: "conversation", label: "Toute la conversation", text: () => exportForAi(archive) },
-    { id: "last-3", label: "Les 3 derniers échanges", available: () => exchanges > 3, text: () => exportForAi(archive, lastExchanges(archive, 3)) },
-    { id: "last-10", label: "Les 10 derniers échanges", available: () => exchanges > 10, text: () => exportForAi(archive, lastExchanges(archive, 10)) },
-    { id: "range", label: "Une plage de messages…", available: () => total > 1, text: () => {
-      const asked = prompt("Messages à joindre, sur " + total + " (par exemple 12-40)", "1-" + Math.min(total, 20));
-      const [from, to] = (asked ?? "").split(/[^0-9]+/).filter(Boolean).map(Number);
-      if (!from || !to || from > to || to > total) return "";
-      return exportForAi(archive, { from, to });
-    }, name: (text: string) => {
-      const range = /messages (\d+) à (\d+)/.exec(text);
-      return range ? "Messages " + range[1] + " à " + range[2] : "Plage de messages";
-    } },
-    { id: "brins", label: "Brins retenus (" + brins.length + ")", available: () => brins.length > 0, text: () =>
+    { id: "conversation", label: "Toute la conversation", icon: "chat" as const, hint: () => messages(total), text: () => exportForAi(archive) },
+    { id: "last-3", label: "Les 3 derniers échanges", icon: "clock" as const, available: () => exchanges > 3, hint: () => last(3),
+      empty: "La conversation n’a pas plus de 3 échanges : joignez-la entière", text: () => exportForAi(archive, lastExchanges(archive, 3)) },
+    { id: "last-10", label: "Les 10 derniers échanges", icon: "clock" as const, available: () => exchanges > 10, hint: () => last(10),
+      empty: "La conversation n’a pas plus de 10 échanges : joignez-la entière", text: () => exportForAi(archive, lastExchanges(archive, 10)) },
+    { id: "range", label: "Une plage de messages…", icon: "range" as const, available: () => total > 1, hint: () => "numérotés comme dans la conversation",
+      empty: "Un seul message : joignez la conversation entière", text: () => "",
+      range: { total, text: (from: number, to: number) => exportForAi(archive, { from, to }) } },
+    { id: "brins", label: "Brins retenus", icon: "bookmark" as const, available: () => brins.length > 0,
+      hint: () => brins.length + (brins.length > 1 ? " brins" : " brin"), empty: "Aucun brin retenu dans cette conversation", text: () =>
       "Passages retenus dans « " + archive.conversation.title + " »\n\n" + brins.map(brin =>
         "- (message " + (number.get(brin.messageId) ?? "?") + ") " + brin.markdown.trim().replace(/\n/g, "\n  ") +
         (brin.note ? "\n  Note : " + brin.note : "")).join("\n") }

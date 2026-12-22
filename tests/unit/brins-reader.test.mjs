@@ -333,21 +333,42 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   assert.equal(blocks().length, 0);
   field.value = "";
   field.dispatchEvent(new page.Event("input"));
+  // « Contexte »: a menu above the box, each entry saying what it holds, or why it is greyed out.
+  const attach = panel.querySelector(".analyst-attach");
+  const entry = id => panel.querySelector(`.analyst-attach-menu [data-context="${id}"]`);
+  attach.click();
+  assert.equal(panel.querySelector(".analyst-attach-menu").hidden, false);
+  assert.match(entry("conversation").textContent, /Toute la conversation2 messages · ≈ \d+ tokens/);
+  assert.equal(entry("last-3").disabled, true, "too short for three exchanges");
+  assert.match(entry("last-3").textContent, /pas plus de 3 échanges/);
+  assert.match(entry("brins").textContent, /Aucun brin retenu/);
+  assert.match(panel.querySelector(".analyst-attach-foot").textContent, /✧ sous un message/);
   // The whole conversation, only when asked for.
-  const context = panel.querySelector(".analyst-tools select");
-  context.value = "conversation";
-  context.onchange();
+  entry("conversation").click();
+  assert.equal(panel.querySelector(".analyst-attach-menu").hidden, true);
+  assert.deepEqual(names(), ["Toute la conversation"]);
+  // Joined, it is ticked; clicked again, taken back.
+  attach.click();
+  assert.ok(entry("conversation").hasAttribute("data-joined"));
+  entry("conversation").click();
+  assert.deepEqual(names(), []);
+  entry("conversation").click();
   assert.deepEqual(names(), ["Toute la conversation"]);
   assert.equal(field.value, "", "the question stays the person's");
   assert.deepEqual([...panel.querySelectorAll(".analyst-idea strong")].map(b => b.textContent), ["Retrouver", "Critiquer", "Distiller", "Extraire"]);
   assert.equal(panel.querySelector("[data-decisions]"), null, "decisions are the conversation's memory");
   assert.equal(panel.querySelector(".analyst-memory"), null, "the memory is a tab, not a tool");
   assert.equal(panel.querySelector('.panel-tabs [data-panel="memory"]').textContent, "Mémoire", "an empty memory: no count");
-  assert.equal(panel.querySelector('option[value="last-3"]').disabled, true, "too short for three exchanges");
-  // A range: numbered as in the whole conversation, named by it.
-  page.prompt = () => "2-2";
-  context.value = "range";
-  context.onchange();
+  // A range, typed in the menu: numbered as in the whole conversation, named by it.
+  attach.click();
+  entry("range").click();
+  const [from, to] = panel.querySelectorAll(".analyst-range input");
+  from.value = "3";
+  panel.querySelector(".analyst-range-join").click();
+  assert.match(panel.querySelector(".analyst-range-said").textContent, /De 1 à 2/, "out of the conversation: said, nothing joined");
+  from.value = "2";
+  to.value = "2";
+  panel.querySelector(".analyst-range-join").click();
   assert.deepEqual(names(), ["Toute la conversation", "Messages 2 à 2"]);
   blocks()[1].querySelector(".analyst-block-head").click();
   assert.match(panel.querySelector(".analyst-block-text").value, /Extrait : messages 2 à 2 sur 2\./);
