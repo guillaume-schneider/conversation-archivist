@@ -61,6 +61,7 @@ import { openGather } from "./gather-dialog";
 import { folioEntry, keepComposed, renderFolios } from "./folio-view";
 import { listFolios, type SavedFolio } from "../../data/folios";
 import { renderKnowledgeHome } from "./knowledge-home";
+import { renderKnowledgeMap } from "./knowledge-map";
 import { filsOf, listFils, type Fil } from "../../data/fils";
 import { inFolder, isFilFilter, renderFils } from "./fil-view";
 import { openFilProposals } from "./fil-proposals-dialog";
@@ -946,6 +947,7 @@ async function renderList(): Promise<void> {
   byId("fil-view").hidden = view !== "fils";
   byId("folio-view").hidden = view !== "folios";
   byId("knowledge-home").hidden = view !== "apercu";
+  byId("knowledge-map").hidden = view !== "carte";
   byId("label-filter").hidden = byId("brins-empty").hidden = true;
   // « Format IA » sits with the exports: in the folder's heading, on the tag's line without one,
   // over the list for all the conversations.
@@ -954,6 +956,7 @@ async function renderList(): Promise<void> {
   showGather();
   showSelection();
   if (view === "apercu") return renderHome(archives, fils.filter(fil => inFolder(fil, shown)), folios, current);
+  if (view === "carte") return renderMap(archives, fils.filter(fil => inFolder(fil, shown)), current);
   if (view === "folios") return renderFolioView();
   if (view === "fils") return renderFilView(folder?.name ?? "");
   if (view === "brins") return renderBrinView(archives, folder ? "« " + folder.name + " »" : shown === "none" ? "les archives sans dossier" : "");
@@ -1102,8 +1105,8 @@ function shorten(text: string, length: number): string {
 
 /* The « Brins » view: the brins of the archives shown, filtered by a label. See brin-list.ts. */
 
-type View = "apercu" | "brins" | "fils" | "folios" | "";
-const views: View[] = ["", "apercu", "brins", "fils", "folios"];
+type View = "apercu" | "brins" | "fils" | "folios" | "carte" | "";
+const views: View[] = ["", "apercu", "brins", "fils", "folios", "carte"];
 
 /** The view shown: "brins", "fils", "folios", or "" for the conversations. */
 function shownView(): View {
@@ -1122,13 +1125,14 @@ function showView(view: View, label = ""): void {
 
 byId("view-archives").addEventListener("click", () => showView(""));
 byId("view-overview").addEventListener("click", () => showView("apercu"));
+byId("view-map").addEventListener("click", () => showView("carte"));
 byId("view-brins").addEventListener("click", () => showView("brins"));
 byId("view-fils").addEventListener("click", () => showView("fils"));
 byId("view-folios").addEventListener("click", () => showView("folios"));
 byId("view-tabs").addEventListener("keydown", event => {
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
   // Within the space: the conversations alone, or « Aperçu », « Brins », « Fils », « Folios ».
-  const tabs = ["view-overview", "view-brins", "view-fils", "view-folios"];
+  const tabs = ["view-overview", "view-brins", "view-fils", "view-folios", "view-map"];
   const at = Math.max(0, views.indexOf(shownView()) - 1);
   if (!shownView()) return;
   const other = tabs[(at + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]!;
@@ -1140,13 +1144,35 @@ byId("view-tabs").addEventListener("keydown", event => {
 function renderTabs(view: View, archives: number, brins: number, fils: number, folios: number): void {
   // Always there once something is archived: the « Brins » tab says what brins are, even empty.
   byId("view-tabs").hidden = !allArchives.length && view === "";
-  for (const [id, value, count] of [["view-archives", "", archives], ["view-overview", "apercu", -1], ["view-brins", "brins", brins], ["view-fils", "fils", fils], ["view-folios", "folios", folios]] as const) {
+  for (const [id, value, count] of [["view-archives", "", archives], ["view-overview", "apercu", -1], ["view-brins", "brins", brins], ["view-fils", "fils", fils], ["view-folios", "folios", folios], ["view-map", "carte", -1]] as const) {
     const tab = byId(id);
     tab.setAttribute("aria-selected", String(view === value));
     tab.tabIndex = view === value ? 0 : -1;
     const shown = tab.querySelector(".count");
     if (shown) shown.textContent = String(count);
   }
+}
+
+/* « Carte », the map of the fils, their brins and their conversations (see knowledge-map.ts). */
+
+async function renderMap(archives: ArchiveSummary[], fils: Fil[], current: number): Promise<void> {
+  byId("folder-empty").hidden = true;
+  search.parentElement!.hidden = true;
+  byId("search-count").textContent = "";
+  let brins: BrinRow[];
+  try {
+    brins = await collectBrins(archives);
+  } catch (error) {
+    status.textContent = "Brins illisibles : " + (error instanceof Error ? error.message : String(error));
+    brins = [];
+  }
+  if (current !== listRender || shownView() !== "carte") return;
+  renderKnowledgeMap(byId("knowledge-map"), {
+    brins, fils,
+    openFil: id => void openFil(id),
+    openBrin,
+    openArchive: key => openArchive(key)
+  });
 }
 
 /* « Aperçu », the home of « Connaissances » (see knowledge-home.ts). */

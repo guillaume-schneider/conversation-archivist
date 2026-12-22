@@ -982,3 +982,44 @@ body[data-space="connaissances"] #view-tabs { margin-top: 0; }
 .home-labels-cloud { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 1100px) { .home-columns { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .home-figures { grid-template-columns: minmax(0, 1fr); } }
+
+/* « Carte »: the fils (by their status), their brins, the conversations they come from. */
+.knowledge-map { margin-top: 12px; }
+.knowledge-map[hidden] { display: none; }
+.map-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 10px; font-size: 13px; color: var(--text-muted); }
+.map-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.map-key { display: inline-block; width: 12px; height: 12px; margin-left: 8px; border-radius: 50%; }
+.map-key:first-child { margin-left: 0; }
+.map-key.fil { background: var(--accent-solid); }
+.map-key.brin { width: 8px; height: 8px; background: var(--accent-line); }
+.map-key.conversation { background: var(--surface); border: 2px solid var(--text-faint); }
+.map-key.relation { width: 18px; height: 0; border-radius: 0; border-top: 2px dashed var(--text-faint); }
+.map-shown { display: inline-flex; align-items: center; gap: 6px; color: var(--text-strong); }
+.map-center { padding: 4px 10px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; font-size: 13px; }
+.map-center:hover { background: var(--hover); }
+.map-hint { margin-left: auto; color: var(--text-faint); font-size: 12px; }
+.map-canvas { display: block; width: 100%; height: max(420px, calc(100dvh - 250px)); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; cursor: grab; touch-action: none; user-select: none; }
+.map-canvas.panning { cursor: grabbing; }
+.map-edge { stroke: var(--border-strong); stroke-width: 1.2; transition: opacity .15s ease; }
+.map-edge.source { stroke: var(--accent-line); stroke-width: 1.6; }
+.map-edge.relation { stroke: var(--text-faint); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.map-node { cursor: pointer; transition: opacity .15s ease; }
+.map-node circle { stroke-width: 2; }
+.map-node:focus { outline: none; }
+.map-node:focus-visible circle { stroke: var(--focus); stroke-width: 4; }
+.map-node.fil circle { fill: var(--accent-solid); stroke: var(--surface); }
+.map-node.fil[data-status="to-check"] circle { fill: var(--warning-line); }
+.map-node.fil[data-status="proposed"] circle { fill: var(--info-line, var(--info)); }
+.map-node.brin circle { fill: var(--accent-line); stroke: var(--surface); stroke-width: 1.5; }
+.map-node.conversation circle { fill: var(--surface); stroke: var(--text-faint); }
+.map-node.conversation[data-provider="claude"] circle { stroke: oklch(0.62 0.13 45); }
+.map-node.conversation[data-provider="chatgpt"] circle { stroke: var(--info); }
+.map-node.conversation[data-provider="gemini"] circle { stroke: oklch(0.6 0.15 290); }
+.map-label { font: 11px system-ui, sans-serif; fill: var(--text-muted); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.map-node.fil .map-label { font: 500 12.5px Georgia, serif; fill: var(--text-strong); }
+/* The brins' and conversations' names only when pointed at, so that the fils read. */
+.map-node:is(.brin, .conversation) .map-label { opacity: 0; }
+.map-canvas.focused .map-node:not(.near), .map-canvas.focused .map-edge:not(.near) { opacity: .18; }
+.map-canvas.focused .map-node.near .map-label { opacity: 1; }
+.map-node:hover circle { stroke-width: 3; }
+@media (prefers-reduced-motion: reduce) { .map-edge, .map-node { transition: none; } }
