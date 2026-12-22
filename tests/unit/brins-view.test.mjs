@@ -164,3 +164,28 @@ test("without any brin yet, the « Brins » tab is there and says how to keep on
   await until(() => !doc.getElementById("brins-empty").hidden, "empty view");
   assert.match(doc.getElementById("brins-empty").textContent, /sélectionnez un passage et choisissez « Retenir »/);
 });
+
+test("the bar at the left goes from the conversations to « Connaissances », and back to the view last shown there", async t => {
+  const { page, doc, toWorker, start } = library(t);
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf("claude:space"), dropped: [] })).error, undefined);
+  start();
+  await until(() => doc.querySelectorAll(".archive").length === 1, "listed");
+  const space = () => doc.body.dataset.space;
+  assert.equal(space(), "conversations");
+  assert.equal(doc.getElementById("space-conversations").getAttribute("aria-current"), "page");
+  assert.equal(doc.getElementById("space-title").textContent, "Mes archives");
+
+  doc.getElementById("space-knowledge").click();
+  await until(() => space() === "connaissances" && !doc.getElementById("brins-empty").hidden, "in « Connaissances », on the brins");
+  assert.equal(new URL(page.location.href).searchParams.get("view"), "brins");
+  assert.equal(doc.getElementById("space-title").textContent, "Mes connaissances");
+  assert.equal(doc.getElementById("space-knowledge").getAttribute("aria-current"), "page");
+
+  doc.getElementById("view-fils").click();
+  await until(() => !doc.getElementById("fil-view").hidden, "the fils");
+  doc.getElementById("space-conversations").click();
+  await until(() => space() === "conversations" && !doc.getElementById("archives").hidden, "the conversations again");
+  assert.equal(new URL(page.location.href).searchParams.get("view"), null);
+  doc.getElementById("space-knowledge").click();
+  await until(() => new URL(page.location.href).searchParams.get("view") === "fils", "back on the fils, where it was left");
+});

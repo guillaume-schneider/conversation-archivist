@@ -94,9 +94,18 @@ export function consultationRow(group: Group, open: () => void, sourceRow: (a: A
   const provider = item.querySelector(".provider")!;
   for (const site of group.participants) provider.insertAdjacentHTML("beforeend", providerIcon(site));
   const n = group.consultation.turns.length;
-  item.querySelector(".figures")!.textContent = group.participants.map(site => sites[site]).join(" · ") +
-    " — " + n + (n === 1 ? " question" : " questions");
-  item.querySelector(".dates")!.textContent = date;
+  // The sites are in the badge: in the columns, the questions alone; in a narrow row, the sites too.
+  const figures = item.querySelector(".figures")!;
+  const named = document.createElement("span");
+  named.className = "consultation-sites";
+  named.textContent = group.participants.map(site => sites[site]).join(" · ") + " — ";
+  figures.append(named, n + (n === 1 ? " question" : " questions"));
+  // « Mise à jour le … », the date alone in the columns.
+  const dates = item.querySelector(".dates")!;
+  if (date) {
+    const label = Object.assign(document.createElement("span"), { className: "date-label", textContent: "Mise à jour le " });
+    dates.append(label, Object.assign(document.createElement("span"), { className: "updated", textContent: date }));
+  }
   const list = item.querySelector("ul")!;
   const toggle = item.querySelector<HTMLButtonElement>(".show-sources")!;
   toggle.hidden = !group.sources.length;

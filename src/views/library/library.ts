@@ -308,7 +308,7 @@ directoryInput.addEventListener("change", () => {
     return importMessage(report);
   });
 });
-for (const link of ["open-settings", "sync-indicator"]) {
+for (const link of ["open-settings", "sync-indicator", "space-settings"]) {
   byId(link).addEventListener("click", event => {
     event.preventDefault();
     history.pushState(null, "", "?settings");
@@ -399,6 +399,7 @@ async function openSettings(): Promise<void> {
   analystPreference.checked = await getSetting(analystPreference.id) !== false;
   analystBackup.checked = await analystInBackups();
   document.title = "Paramètres · Mes archives";
+  showSpace("parametres");
   settingsStatus.textContent = "";
   void renderEngineSettings(byId("engine-settings"));
   void renderReviewSettings(byId("review-settings"));
@@ -838,8 +839,48 @@ async function route(): Promise<void> {
   }
 }
 
+/* The spaces, in the bar at the far left: « Conversations » (the conversations and consultations
+   kept, their folders and tags) and « Connaissances » (the brins, fils and folios drawn from them),
+   each with its own actions; « Paramètres » under them. */
+
+type Space = "conversations" | "connaissances" | "parametres";
+const KNOWLEDGE_VIEW = "archivist.space.knowledge";
+
+function showSpace(space: Space): void {
+  document.body.dataset.space = space;
+  const links: [string, Space][] = [["space-conversations", "conversations"], ["space-knowledge", "connaissances"], ["space-settings", "parametres"]];
+  for (const [id, value] of links) {
+    if (value === space) byId(id).setAttribute("aria-current", "page");
+    else byId(id).removeAttribute("aria-current");
+  }
+  if (space === "parametres") return;
+  const knowledge = space === "connaissances";
+  byId("space-title").textContent = knowledge ? "Mes connaissances" : "Mes archives";
+  if (knowledge) {
+    document.title = "Mes connaissances · Brinfolio";
+    try { localStorage.setItem(KNOWLEDGE_VIEW, shownView()); } catch { /* not kept: « Brins » next time */ }
+  }
+}
+
+/** The view « Connaissances » opens on: the one last shown there, « Brins » the first time. */
+function knowledgeView(): View {
+  let last = "";
+  try { last = localStorage.getItem(KNOWLEDGE_VIEW) ?? ""; } catch { /* none */ }
+  return views.includes(last as View) && last ? last as View : "brins";
+}
+
+byId("space-conversations").addEventListener("click", event => {
+  event.preventDefault();
+  showList(shownFolder(), shownTag(), false, "");
+});
+byId("space-knowledge").addEventListener("click", event => {
+  event.preventDefault();
+  showList(shownFolder(), shownTag(), false, knowledgeView(), "");
+});
+
 async function renderList(): Promise<void> {
   if (new URLSearchParams(location.search).has("consultation")) return;
+  showSpace(shownView() ? "connaissances" : "conversations");
   const current = ++listRender;
   let all: ArchiveSummary[];
   let read: ArchiveFolder[];
@@ -916,7 +957,7 @@ async function renderList(): Promise<void> {
   const terms = searchTerms(search.value);
   const display = (item: ArchiveSummary | Group, hits?: Map<string, ArchiveMatch>) =>
     "consultation" in item ? wireConsultation(consultationRow(item, () => navigateConsultation(item.consultation.id),
-      source => row(source, hits?.get(source.key)), shownPrefs.updated ? "Mise à jour le " + formatDate(item.updatedAt) : "", selecting), item)
+      source => row(source, hits?.get(source.key)), shownPrefs.updated ? formatDate(item.updatedAt) : "", selecting), item)
     : row(item, hits?.get(item.key));
   if (!terms.length) {
     byId("search-count").textContent = "";

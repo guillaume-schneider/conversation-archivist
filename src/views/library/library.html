@@ -7,9 +7,15 @@
     <script type="module" src="./library.ts"></script>
   </head>
   <body>
+    <!-- The spaces: the conversations kept, and what is drawn from them. -->
+    <nav id="spaces" class="spaces" aria-label="Espaces">
+      <a id="space-conversations" class="space" href="?" title="Conversations et consultations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h10A1.5 1.5 0 0 1 17 5.5v7a1.5 1.5 0 0 1-1.5 1.5H9l-4 3v-3h0.5H5.5A1.5 1.5 0 0 1 4 12.5z"/><path d="M20 9v7.5a1.5 1.5 0 0 1-1.5 1.5H18v3l-4-3h-3"/></svg><span>Conversations</span></a>
+      <a id="space-knowledge" class="space" href="?view=brins" title="Brins, fils et folios : ce qui est tiré des conversations"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="12" cy="13" r="2.6"/><circle cx="7" cy="19" r="2"/><circle cx="18.5" cy="17.5" r="2"/><path d="M7.8 8.4 10 11.3M16.3 7.4l-2.5 3.6M10.6 15.2 8.2 17.4M14.4 14.4l2.5 1.8"/></svg><span>Connaissances</span></a>
+      <a id="space-settings" class="space space-end" href="?settings" title="Paramètres"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Paramètres</span></a>
+    </nav>
     <header class="masthead">
       <span class="archive-mark" aria-hidden="true"></span>
-      <h1>Mes archives</h1>
+      <h1 id="space-title">Mes archives</h1>
       <p id="total" aria-live="polite"></p>
       <a id="sync-indicator" class="sync-indicator" href="?settings" hidden><span class="sync-dot" aria-hidden="true"></span><span class="sync-label"></span></a>
       <span id="sync-running" class="sync-running" hidden><span class="sync-spinner" aria-hidden="true"></span><span id="sync-running-text"></span><button id="sync-stop" type="button">Annuler</button></span>
