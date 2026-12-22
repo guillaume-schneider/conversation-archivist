@@ -85,6 +85,8 @@ export interface AnalystContext {
   icon?: StrokeName;
   /** Messages chosen in the menu itself, from and to, out of `total`: `text` is then not used. */
   range?: { total: number; text(from: number, to: number): string };
+  /** Chosen elsewhere, such as in the conversation itself: the menu closes, and the block comes by `bfAddContext`. */
+  choose?(): void;
 }
 
 /** The panel's way to join a block from outside, such as a passage picked with ✧ while it is open. */
@@ -282,7 +284,14 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
   const fullText = () => [...blocks.map(block => block.text.trim()), field.value.trim()].filter(Boolean).join("\n\n");
   function addBlock(block: ContextBlock, id?: string) {
     if (!block.text.trim()) return;
-    if (blocks.some(each => each.text === block.text)) return;
+    // Already joined: the block that holds it says so, rather than nothing happening.
+    const same = blocks.findIndex(each => each.text === block.text);
+    if (same >= 0) {
+      const item = blockList.children[same] as HTMLElement | undefined;
+      item?.scrollIntoView?.({ block: "nearest" });
+      item?.animate?.([{ boxShadow: "0 0 0 3px var(--accent)" }, { boxShadow: "0 0 0 0 transparent" }], { duration: 900, easing: "ease-out" });
+      return;
+    }
     blocks.push({ ...block, original: block.text, ...(id ? { id } : {}) });
     drawBlocks();
     update();
@@ -383,7 +392,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
   function drawAttach() {
     const entries = source.contexts.flatMap(choice => {
       const can = choice.available ? choice.available() : !!choice.text();
-      const joined = !choice.range && blocks.some(block => block.id === choice.id);
+      const joined = !choice.range && !choice.choose && blocks.some(block => block.id === choice.id);
       const item = make("button", "analyst-attach-item");
       item.type = "button";
       item.setAttribute("role", "menuitem");
@@ -392,7 +401,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
       if (joined) item.dataset.joined = "";
       const icon = make("span", "analyst-attach-item-icon");
       icon.append(strokeIcon(choice.icon ?? "page", 16));
-      const text = can && !joined && !choice.range ? choice.text() : "";
+      const text = can && !joined && !choice.range && !choice.choose ? choice.text() : "";
       const meta = !can ? choice.empty ?? "Rien à joindre pour l’instant"
         : joined ? "Joint au brouillon · cliquer pour le retirer"
         : [choice.hint?.(), text ? tokens(text) : ""].filter(Boolean).join(" · ");
@@ -409,6 +418,11 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
           update();
           drawAttach();
           attachMenu.querySelector<HTMLButtonElement>(`[data-context="${choice.id}"]`)?.focus();
+          return;
+        }
+        if (choice.choose) {
+          closeAttach();
+          choice.choose();
           return;
         }
         if (choice.range) {

@@ -166,6 +166,22 @@ test("part of a conversation keeps its numbers, and says which part it is", () =
   assert.equal(exportForAi(archive, { from: 1, to: 4 }), exportForAi(archive));
 });
 
+test("messages chosen one by one keep their numbers, said as runs", () => {
+  const { exportForAi, numberList } = modules["views/export/ai-exporter"];
+  const archive = archiveOf("gemini:pick", "Choix", { messages: [
+    message("u1", "user", "Un"), message("a1", "assistant", "Deux"), message("u2", "user", "Trois"), message("a2", "assistant", "Quatre")
+  ] });
+  const part = exportForAi(archive, { numbers: [4, 1] });
+  assert.match(part, /Extrait : messages 1 et 4 sur 4\./);
+  assert.match(part, /n="1"[^>]*>\s*Un/);
+  assert.match(part, /n="4"/);
+  assert.doesNotMatch(part, /Deux|Trois/);
+  assert.equal(exportForAi(archive, { numbers: [1, 2, 3, 4] }), exportForAi(archive), "all of them: the whole conversation");
+  assert.equal(numberList([3]), "message 3");
+  assert.equal(numberList([1, 2]), "messages 1 et 2");
+  assert.equal(numberList([9, 2, 4, 5, 6]), "messages 2, 4 à 6 et 9");
+});
+
 test("a conversation's export is raw unless « avec l’Analyste » is ticked", async t => {
   const factory = new IDBFactory();
   const { page, doc, toWorker, downloads, start } = library(t, factory);

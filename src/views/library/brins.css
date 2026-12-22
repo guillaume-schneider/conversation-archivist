@@ -40,17 +40,38 @@ mark.brin.flash { animation: brin-arrive 2.4s ease-in-out; }
   .brin-arrival { animation: none; }
 }
 
-.brin-keep {
+/* Above a selection: « Retenir », and beside a conversation « Joindre » and « ✧ Demander » for the Analyste. */
+.brin-bubble {
   position: absolute;
   z-index: 5;
   transform: translateX(-50%);
-  padding: 5px 12px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
   border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 4px 14px oklch(0 0 0 / 0.18);
+  white-space: nowrap;
+}
+.brin-bubble[hidden], .brin-bubble [hidden] { display: none; }
+.brin-analyst {
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--accent);
+  font: 600 13px/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+.brin-analyst:hover { background: var(--accent-wash); }
+.brin-keep {
+  padding: 5px 12px;
+  border: 0;
   border-radius: 999px;
   background: var(--accent-solid);
   color: oklch(1 0 0);
   font: 600 13px/1.2 system-ui, sans-serif;
-  box-shadow: 0 4px 14px oklch(0 0 0 / 0.18);
   cursor: pointer;
 }
 .brin-keep:hover { background: var(--accent-solid-hover); }

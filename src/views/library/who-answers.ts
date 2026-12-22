@@ -46,6 +46,7 @@ const strokes = {
   range: '<path d="M8 4H5v16h3M16 4h3v16h-3M9 12h6"/>',
   bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
   stack: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  pick: '<rect x="3" y="4" width="7" height="7" rx="1.5"/><path d="M4.8 7.6l1.4 1.4 2.4-2.6M13 7.5h8M3 15h7v5H3zM13 17.5h8"/>',
   clip: '<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>'
 };
 

@@ -373,6 +373,39 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   blocks()[1].querySelector(".analyst-block-head").click();
   assert.match(panel.querySelector(".analyst-block-text").value, /Extrait : messages 2 à 2 sur 2\./);
   assert.doesNotMatch(panel.querySelector(".analyst-block-text").value, /Quelle offre/);
+  // A selection over two messages: « Joindre » and « ✧ Demander » above it, no « Retenir » (one message per brin).
+  const shadow = host.shadowRoot;
+  select(page, shadow, textNode(shadow.getElementById("u1"), "Quelle offre"), 0, textNode(shadow.getElementById("a1"), "L’offre gratuite"), "L’offre gratuite".length);
+  await until(() => shadow.querySelector(".brin-bubble:not([hidden]) .brin-join:not([hidden])"), "« Joindre » above the selection");
+  assert.equal(shadow.querySelector(".brin-bubble .brin-keep").hidden, true);
+  shadow.querySelector(".brin-join").click();
+  assert.equal(names().at(-1), "Extraits des messages 1 et 2");
+  blocks().at(-1).querySelector(".analyst-block-head").click();
+  assert.match(blocks().at(-1).querySelector(".analyst-block-text").value, /Message 1 · Vous :\nQuelle offre \?\n\nMessage 2 · Réponse :\nL’offre gratuite$/);
+  assert.equal(field.value, "", "« Joindre » writes no question");
+  blocks().at(-1).querySelector(".analyst-block-remove").click();
+  // « Choisir des messages… »: ticked in the conversation itself, Maj+clic for those between.
+  blocks()[0].querySelector(".analyst-block-remove").click(); // The whole conversation: the same text as both its messages.
+  attach.click();
+  entry("pick").click();
+  await until(() => shadow.querySelector(".thread.picking .pick-bar"), "the conversation to choose from");
+  assert.match(shadow.querySelector(".pick-bar").textContent, /Cliquez les messages à joindre/);
+  assert.equal(shadow.querySelector(".pick-join").disabled, true);
+  shadow.querySelector("#u1 > section").click();
+  shadow.getElementById("a1").querySelector("section").dispatchEvent(new page.MouseEvent("click", { bubbles: true, shiftKey: true }));
+  assert.deepEqual([...shadow.querySelectorAll("article.picked")].map(article => article.id), ["u1", "a1"]);
+  assert.match(shadow.querySelector(".pick-bar").textContent, /2 messages · ≈ \d+ tokens/);
+  shadow.querySelector(".pick-join").click();
+  assert.equal(shadow.querySelector(".pick-bar"), null, "the conversation as it was");
+  assert.equal(shadow.querySelector(".thread.picking, .pick-box, article.picked"), null);
+  assert.equal(names().at(-1), "Messages 1 et 2");
+  blocks().at(-1).querySelector(".analyst-block-remove").click();
+  // Échap gives up: nothing joined.
+  attach.click();
+  entry("pick").click();
+  await until(() => shadow.querySelector(".pick-bar"), "choosing again");
+  doc.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape" }));
+  assert.equal(shadow.querySelector(".pick-bar"), null);
   // Who answers: a chip in the line of tools, as under a conversation; the conversation's site is offered.
   await until(() => panel.querySelector(".analyst-who-label").textContent !== "Choisir qui répond", "a moteur offered");
   assert.match(panel.querySelector(".analyst-who-label").textContent, /^Claude/);

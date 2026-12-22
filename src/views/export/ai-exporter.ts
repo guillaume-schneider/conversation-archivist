@@ -18,18 +18,43 @@ const roleNames: Record<ArchivedMessage["role"], string> = {
  * `range`: only messages `from` to `to` (counted from 1, both included), numbered as in the whole
  * conversation, so that « message 42 » stays the 42nd; a line says which part this is.
  */
-export function exportForAi(archive: ConversationArchive, range?: { from: number; to: number }): string {
+/** Messages chosen one by one, by their number in the whole conversation. */
+export interface MessagePick { numbers: number[] }
+
+export function exportForAi(archive: ConversationArchive, range?: { from: number; to: number } | MessagePick): string {
   const total = archive.messages.length;
-  const part = range && (range.from > 1 || range.to < total)
-    ? ["", "Extrait : messages " + range.from + " à " + range.to + " sur " + total + "."] : [];
-  return [header(archive), ...part, "", "<conversation>", messagesForAi(archive, range), "</conversation>", ""].join("\n");
+  let part: string[] = [];
+  let shown: ((number: number) => boolean) | undefined;
+  if (range && "numbers" in range) {
+    const numbers = [...new Set(range.numbers)].filter(number => number >= 1 && number <= total).sort((a, b) => a - b);
+    shown = number => numbers.includes(number);
+    if (numbers.length < total) part = ["", "Extrait : " + numberList(numbers) + " sur " + total + "."];
+  } else if (range) {
+    shown = number => number >= range.from && number <= range.to;
+    if (range.from > 1 || range.to < total) part = ["", "Extrait : messages " + range.from + " à " + range.to + " sur " + total + "."];
+  }
+  return [header(archive), ...part, "", "<conversation>", messagesForAi(archive, shown), "</conversation>", ""].join("\n");
 }
 
-function messagesForAi(archive: ConversationArchive, range?: { from: number; to: number }): string {
+/** « message 4 », « messages 4 à 6 », « messages 2, 4 à 6 et 9 »: runs of numbers said as ranges. */
+export function numberList(numbers: number[]): string {
+  const runs: [number, number][] = [];
+  for (const number of [...numbers].sort((a, b) => a - b)) {
+    const last = runs.at(-1);
+    if (last && number === last[1] + 1) last[1] = number;
+    else if (!last || number !== last[1]) runs.push([number, number]);
+  }
+  // Two in a row are said one by one: « 1 et 2 », not « 1 à 2 ».
+  const said = runs.flatMap(([from, to]) => from === to ? [String(from)] : to === from + 1 ? [String(from), String(to)] : [from + " à " + to]);
+  const single = runs.length === 1 && runs[0]![0] === runs[0]![1];
+  return (single ? "message " : "messages ") + (said.length > 1 ? said.slice(0, -1).join(", ") + " et " + said.at(-1) : said[0] ?? "");
+}
+
+function messagesForAi(archive: ConversationArchive, shown?: (number: number) => boolean): string {
   const sources = groupBy(archive.sources, source => source.messageId);
   const artifacts = groupBy(archive.artifacts, artifact => artifact.messageId ?? "");
   const files = groupBy(archive.attachments, attachment => attachment.messageId ?? "");
-  return archive.messages.flatMap((message, index) => range && (index + 1 < range.from || index + 1 > range.to) ? [] : [renderMessage(
+  return archive.messages.flatMap((message, index) => shown && !shown(index + 1) ? [] : [renderMessage(
     message, index + 1, sources.get(message.id) ?? [], artifacts.get(message.id) ?? [],
     (files.get(message.id) ?? []).map(file => file.filename ?? file.mimeType ?? "fichier")
   )]).join("\n\n");

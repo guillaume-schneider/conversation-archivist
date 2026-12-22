@@ -35,6 +35,23 @@ interface Pick {
 let shown: Shown | undefined;
 let pick: Pick | undefined;
 let keepButton: HTMLButtonElement | undefined;
+/** Above a selection: « Retenir », and, with the Analyste, « Joindre » and « ✧ Demander ». */
+let bubble: HTMLElement | undefined;
+
+/** A part of a message in a selection, for the Analyste: which message, and the words selected in it. */
+export interface PassagePart {
+  messageId: string;
+  text: string;
+}
+let passageActions: { join(parts: PassagePart[]): void; ask(parts: PassagePart[]): void } | undefined;
+/** The selection's parts, while the bubble offers them to the Analyste. */
+let span: PassagePart[] | undefined;
+
+/** What the bubble offers the Analyste, in a conversation's reader; none: only « Retenir ». */
+export function setPassageActions(actions?: { join(parts: PassagePart[]): void; ask(parts: PassagePart[]): void }): void {
+  passageActions = actions;
+  hideKeep();
+}
 let panel: HTMLElement | undefined;
 /** Where focus goes back when the panel closes. */
 let panelReturn: HTMLElement | undefined;
@@ -103,6 +120,7 @@ export function endBrins(root?: HTMLElement): void {
   closePanel(false);
   hideKeep();
   shown = undefined;
+  passageActions = undefined;
 }
 
 function wire(root: ShadowRoot | HTMLElement): void {
@@ -185,31 +203,101 @@ function inputOf({ range, section, article }: Pick): BrinInput {
   return { messageId: sources.get(article)?.messageId ?? article.id, quote: quoteOf(section.textContent ?? "", start, end), markdown: htmlToMarkdown(copy.innerHTML) };
 }
 
+/**
+ * The selection as parts of messages, for the Analyste: it may run over several. Only in a
+ * conversation's reader, and only when it starts and ends in messages' text.
+ */
+function spanned(): { parts: PassagePart[]; range: Range; last: HTMLElement } | undefined {
+  if (!shown?.key || !passageActions) return undefined;
+  const root = shown.root as ShadowRoot & { getSelection?: () => Selection | null };
+  const selection = root.getSelection?.() ?? document.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return undefined;
+  const range = selection.getRangeAt(0);
+  if (!messageSection(range.startContainer) || !messageSection(range.endContainer)) return undefined;
+  const parts: PassagePart[] = [];
+  let last: HTMLElement | undefined;
+  for (const article of shown.root.querySelectorAll<HTMLElement>("article")) {
+    const section = sectionOf(article);
+    if (!section || !range.intersectsNode(section)) continue;
+    const part = document.createRange();
+    part.selectNodeContents(section);
+    if (section.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
+    if (section.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
+    const text = part.toString().trim();
+    if (!text) continue;
+    parts.push({ messageId: sources.get(article)?.messageId ?? article.id, text });
+    last = article;
+  }
+  return parts.length && last ? { parts, range, last } : undefined;
+}
+
 function updateKeep(): void {
   const found = selected();
-  if (!found) {
-    // A click on the button itself must not lose what it is about to keep.
-    if (document.activeElement !== keepButton && (shown?.root as ShadowRoot | undefined)?.activeElement !== keepButton) hideKeep();
+  const across = spanned();
+  if (!found && !across) {
+    // A click on the bubble itself must not lose what it is about to keep or join.
+    const active = document.activeElement ?? null;
+    const inner = (shown?.root as ShadowRoot | undefined)?.activeElement ?? null;
+    if (!bubble || (!bubble.contains(active) && !bubble.contains(inner))) hideKeep();
     return;
   }
-  pick = { article: found.article, section: found.section, range: found.range.cloneRange() };
-  const button = keepButton ??= keepButtonElement();
-  found.article.append(button);
-  button.hidden = false;
-  const box = typeof found.range.getBoundingClientRect === "function" ? found.range.getBoundingClientRect() : undefined;
-  const host = found.article.getBoundingClientRect();
+  pick = found ? { article: found.article, section: found.section, range: found.range.cloneRange() } : undefined;
+  span = across?.parts;
+  const holder = bubbleElement();
+  const article = found?.article ?? across!.last;
+  const range = found?.range ?? across!.range;
+  article.append(holder);
+  holder.hidden = false;
+  keepButton!.hidden = !found;
+  for (const button of holder.querySelectorAll<HTMLButtonElement>(".brin-analyst")) button.hidden = !across;
+  const box = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : undefined;
+  const host = article.getBoundingClientRect();
   if (box && host.width) {
-    const left = Math.min(Math.max(box.left - host.left + box.width / 2, 60), host.width - 60);
-    button.style.left = left + "px";
-    button.style.top = box.bottom - host.top + 8 + "px";
+    const half = across ? 130 : 60;
+    const left = Math.min(Math.max(box.left - host.left + box.width / 2, half), Math.max(host.width - half, half));
+    holder.style.left = left + "px";
+    // Over several messages, below where the selection ends, in the last one.
+    const bottom = found ? box.bottom : Math.min(box.bottom, host.bottom);
+    holder.style.top = bottom - host.top + 8 + "px";
   }
+}
+
+function bubbleElement(): HTMLElement {
+  if (bubble) return bubble;
+  bubble = document.createElement("div");
+  bubble.className = "brin-bubble";
+  bubble.hidden = true;
+  keepButton ??= keepButtonElement();
+  bubble.append(keepButton);
+  const analyst = (className: string, text: string, title: string, act: "join" | "ask") => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "brin-analyst " + className;
+    button.textContent = text;
+    button.title = title;
+    button.addEventListener("pointerdown", event => event.preventDefault());
+    button.addEventListener("click", () => {
+      const parts = span;
+      const actions = passageActions;
+      if (!parts || !actions) return;
+      const root = shown?.root as (ShadowRoot & { getSelection?: () => Selection | null }) | undefined;
+      hideKeep();
+      (root?.getSelection?.() ?? document.getSelection())?.removeAllRanges();
+      actions[act](parts);
+    });
+    button.addEventListener("keydown", event => { if (event.key === "Escape") hideKeep(); });
+    return button;
+  };
+  bubble.append(
+    analyst("brin-join", "Joindre", "Joindre ce passage au brouillon de l’Analyste, sans rien envoyer", "join"),
+    analyst("brin-ask", "✧ Demander", "Ouvrir l’Analyste sur ce passage, avec une question à relire", "ask"));
+  return bubble;
 }
 
 function keepButtonElement(): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "brin-keep";
-  button.hidden = true;
   button.title = "Retenir ce passage (touche R)";
   button.innerHTML = "Retenir<kbd>R</kbd>";
   // Pressed without taking the focus: the selection stays as it is.
@@ -222,11 +310,12 @@ function keepButtonElement(): HTMLButtonElement {
 }
 
 function hideKeep(): void {
-  if (keepButton) {
-    keepButton.hidden = true;
-    keepButton.remove();
+  if (bubble) {
+    bubble.hidden = true;
+    bubble.remove();
   }
   pick = undefined;
+  span = undefined;
 }
 
 async function keep(): Promise<void> {
