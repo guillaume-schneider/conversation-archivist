@@ -75,10 +75,10 @@ function engineTags(engine: Engine, keyed: Set<string>, builtIn: boolean): [stri
 }
 
 /** What each group is, and what to add to an empty one. */
-const groupNotes: Record<EngineGroup, { empty: string; genre: Genre }> = {
-  site: { empty: "", genre: "relay" },
-  local: { empty: "Aucun modèle sur cette machine. Ollama, LM Studio ou llama.cpp en font tourner un : rien ne sort de l’ordinateur.", genre: "local" },
-  api: { empty: "Aucune API. Avec votre clé : Anthropic, OpenAI, Mistral, OpenRouter… Les tokens sont comptés.", genre: "anthropic" }
+const groupNotes: Record<EngineGroup, { empty: string; add: string; genre: Genre }> = {
+  site: { empty: "", add: "Ajouter un site", genre: "relay" },
+  local: { empty: "Aucun modèle sur cette machine. Ollama, LM Studio ou llama.cpp en font tourner un : rien ne sort de l’ordinateur.", add: "Ajouter un modèle local", genre: "local" },
+  api: { empty: "Aucune API. Avec votre clé : Anthropic, OpenAI, Mistral, OpenRouter… Les tokens sont comptés.", add: "Ajouter une API", genre: "anthropic" }
 };
 
 /** The kinds the form offers, as tiles. */
@@ -154,20 +154,20 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const title = make("h4", "pane-sub engine-group-title", groupTitles[group]);
     title.id = "engine-group-" + group;
     if (members.length) title.append(make("span", "pane-count", String(members.length)));
-    const list = make("ul", "engine-list setting-list");
+    const list = make("ul", "engine-list");
     list.setAttribute("aria-labelledby", title.id);
     list.dataset.group = group;
     for (const engine of members) list.append(await item(engine));
     if (!members.length) {
       const empty = make("li", "engine-empty");
-      empty.append(make("span", "", groupNotes[group].empty), button("Ajouter…", () => edit(undefined, groupNotes[group].genre), "engine-quiet"));
+      empty.append(make("p", "", groupNotes[group].empty), button(groupNotes[group].add, () => edit(undefined, groupNotes[group].genre), "engine-edit engine-empty-add"));
       list.append(empty);
     }
     groups.push(title, list);
   }
 
   const bar = make("div", "engine-bar");
-  bar.append(make("p", "engine-count", engines.length + (engines.length > 1 ? " moteurs" : " moteur")), button("Nouveau moteur", () => edit(undefined), "engine-add"));
+  bar.append(make("p", "engine-count", engines.length + (engines.length > 1 ? " moteurs" : " moteur")), button("Nouveau moteur", () => edit(undefined), "engine-new"));
   const keyNote = make("p", "engine-keynote");
   keyNote.append(strokeIcon("api", 15), "Une clé d’API reste sur l’appareil où vous la saisissez : elle n’est ni sauvegardée, ni synchronisée, ni exportée.");
   card.replaceChildren(bar, status, ...groups, keyNote);

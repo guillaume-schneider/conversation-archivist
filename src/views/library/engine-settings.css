@@ -1,21 +1,21 @@
 /* « Paramètres → Moteurs »: grouped by where they answer, each a row with its logo. */
 .engine-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .engine-count { margin: 0; color: var(--text-muted); font-size: 13.5px; }
-.engine-add, .engine-save {
-  display: inline-flex; align-items: center; gap: 6px; padding: 8px 15px;
-  color: white; background: var(--accent-solid); border: 1px solid var(--accent-line); border-radius: 8px; font-weight: 600;
+.engine-new, .engine-save {
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px;
+  color: white; background: var(--accent-solid); border: 1px solid var(--accent-solid); border-radius: 8px;
+  font-size: 14px; font-weight: 600; line-height: 1.2;
 }
-.engine-add::before { content: "+"; font-size: 17px; line-height: 1; font-weight: 500; }
-.engine-add:hover, .engine-save:hover { background: var(--accent-solid-hover); }
+.engine-new::before { content: "+"; font-size: 18px; line-height: 1; font-weight: 500; }
+.engine-new:hover, .engine-save:hover { background: var(--accent-solid-hover); }
+.engine-new:focus-visible, .engine-save:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .engine-status:empty { display: none; }
 .engine-status { margin: 18px 0 0; padding: 9px 14px; color: var(--text-strong); background: var(--accent-wash); border-radius: 8px; font-size: 14px; }
 .engine-group-title:first-of-type { margin-top: 22px; }
-.engine-item { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--border); }
-.engine-item:first-child, .engine-empty:first-child { border-top: 0; }
-.engine-item:hover { background: color-mix(in oklch, var(--hover) 55%, transparent); }
-.engine-list > :first-child { border-radius: 11px 11px 0 0; }
-.engine-list > :last-child { border-radius: 0 0 11px 11px; }
-.engine-list > :only-child { border-radius: 11px; }
+/* Each moteur a card, as many a row as the width holds: its buttons stay beside its name. */
+.engine-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.engine-item { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 14px 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; transition: border-color .12s; }
+.engine-item:hover { border-color: var(--border-strong); }
 .engine-icon { display: grid; place-items: center; width: 36px; height: 36px; color: var(--text-muted); background: var(--sunken); border: 1px solid var(--border); border-radius: 10px; }
 .engine-icon svg { display: block; }
 .engine-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -27,21 +27,18 @@
 .engine-tag[data-tone="away"] { color: var(--info); background: var(--info-wash); border-color: transparent; }
 .engine-detail { overflow: hidden; color: var(--text-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .engine-usage { color: var(--text-muted); font-size: 12.5px; }
-.engine-actions { display: flex; flex-shrink: 0; gap: 4px; }
-.engine-edit, .engine-quiet { padding: 6px 12px; color: var(--text-strong); background: none; border: 1px solid transparent; border-radius: 7px; font-weight: 600; font-size: 13.5px; }
+.engine-actions { display: flex; align-items: center; gap: 4px; }
+.engine-edit, .engine-quiet { padding: 5px 12px; color: var(--text-strong); background: none; border: 1px solid transparent; border-radius: 7px; font-size: 13px; font-weight: 600; line-height: 1.2; }
 .engine-edit { border-color: var(--border-strong); }
 .engine-edit:hover, .engine-quiet:hover { background: var(--hover); }
-.engine-quiet { color: var(--text-muted); }
+.engine-quiet { color: var(--text-muted); font-weight: 500; }
 .engine-delete:hover { color: var(--danger); background: var(--danger-wash); }
-.engine-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 18px; color: var(--text-muted); font-size: 13.5px; }
-.engine-empty .engine-quiet { color: var(--accent); }
+.engine-empty { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 16px; color: var(--text-muted); font-size: 13.5px; border: 1px dashed var(--border-strong); border-radius: 12px; }
+.engine-empty p { margin: 0; }
+.engine-empty-add { color: var(--accent); border-color: var(--accent-line); }
 .engine-keynote { display: flex; align-items: center; gap: 8px; margin: 22px 0 0; color: var(--text-muted); font-size: 13px; }
 .engine-keynote svg { flex: none; }
-@media (max-width: 620px) {
-  .engine-item { grid-template-columns: 36px minmax(0, 1fr); }
-  .engine-actions { grid-column: 2; }
-  .engine-detail { white-space: normal; }
-}
+@media (prefers-reduced-motion: reduce) { .engine-item { transition: none; } }
 
 /* The form, in place of the list. */
 .engine-form { display: grid; gap: 18px; max-width: 720px; padding: 22px 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
