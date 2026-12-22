@@ -1552,10 +1552,13 @@ test("the Analyste keeps its own memory: proposed from its exchanges, dated, apa
   // « Mémoire »: the Analyste's part first, since only it waits.
   tab().click();
   const memory = doc.getElementById("reader-memory");
-  await until(() => !memory.hidden && memory.querySelector(".memory-switch"), "« Mémoire » with its two parts");
-  assert.equal(memory.querySelector(".memory-switch-analyst").getAttribute("aria-pressed"), "true");
-  assert.equal(memory.querySelector(".memory-switch-analyst .memory-switch-count").textContent, "1");
-  assert.equal(memory.querySelector(".memory-switch-conversation .memory-switch-count"), null);
+  await until(() => !memory.hidden && memory.querySelector(".memory-part-analyst"), "« Mémoire » with its two parts");
+  // Both in view: the conversation's first, then the Analyste's, each saying what waits in it.
+  assert.deepEqual([...memory.querySelectorAll(".memory-part")].map(part => [part.querySelector(".memory-part-title").textContent, part.open]),
+    [["Mémoire de la conversation", true], ["Mémoire de l’Analyste", true]]);
+  assert.ok(memory.querySelector(".memory-part-conversation .memory-status"), "the conversation's memory shown");
+  assert.equal(memory.querySelector(".memory-part-analyst .memory-part-count").textContent, "1 à examiner");
+  assert.equal(memory.querySelector(".memory-part-conversation .memory-part-count"), null);
   const cards = memory.querySelectorAll(".memory-analyst .memory-proposal");
   assert.equal(cards.length, 1, "no fil proposed from the Analyste's memory");
   assert.equal(cards[0].querySelector(".memory-change").textContent, "Garder « Le plafond de 1 To est le vrai risque. » (fait établi)");
@@ -1569,8 +1572,7 @@ test("the Analyste keeps its own memory: proposed from its exchanges, dated, apa
   assert.equal(tab().querySelector(".panel-tab-count"), null, "nothing waits any more");
   // The conversation's memory is not the Analyste's: nothing written in it.
   assert.equal((await store.readArchive(archive.key)).memory, undefined);
-  memory.querySelector(".memory-switch-conversation").click();
-  await until(() => memory.querySelector(".memory-switch-conversation[aria-pressed=true]") && memory.querySelector(".memory-conversation"), "the conversation's part");
+  assert.ok(memory.querySelector(".memory-part-conversation .memory-conversation"), "the conversation's part still in view");
   // Back in the Analyste: its memory can be joined, dated.
   memory.querySelector('.panel-tabs [data-panel="analyst"]').click();
   await until(() => !panel.hidden && /Maison/.test(panel.querySelector(".analyst-who")?.textContent ?? ""), "the Analyste again, Maison chosen");

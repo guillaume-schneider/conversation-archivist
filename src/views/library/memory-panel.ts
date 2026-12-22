@@ -36,8 +36,8 @@ export interface MemoryPanelContext {
 }
 
 type MemoryPart = "conversation" | "analyst";
-/** The part shown, by conversation, while the page is open. */
-const parts = new Map<string, MemoryPart>();
+/** The parts folded by the person, by conversation, while the page is open. */
+const folded = new Set<string>();
 
 export type SaveMemory = (change: (memory: ConversationMemory, archive: StoredArchive) => void) => Promise<StoredArchive | undefined>;
 /** A change of either memory, the conversation's or the Analyste's, saved. */
@@ -202,29 +202,28 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
       "Une nouvelle conversation dont le premier message reprend les éléments actifs et les brins"));
     conversation.append(foot);
   }
-  // Two memories, when the Analyste has a dialogue: the conversation's, and its own, one at a time.
+  // Two memories, when the Analyste has a dialogue: the conversation's, then its own, both in view;
+  // each folds under its heading, which says what waits in it.
   const waiting = openProposals(memory).length;
   markTab(tabs, "memory", waiting + (analyst?.waiting ?? 0));
   if (analyst) {
-    // Opened on what waits; then it stays where the person is, an accepted proposal or not.
-    const shown = parts.get(context.key) ?? (!waiting && analyst.waiting ? "analyst" : "conversation");
-    parts.set(context.key, shown);
-    const switcher = element("div", "memory-switch");
-    switcher.setAttribute("role", "group");
-    switcher.setAttribute("aria-label", "Mémoire de");
-    const choice = (part: MemoryPart, label: string, count: number, title: string) => {
-      const node = button(label, "memory-switch-" + part, () => {
-        parts.set(context.key, part);
-        redraw();
-      }, title);
-      node.setAttribute("aria-pressed", String(part === shown));
-      if (count) node.append(element("span", "memory-switch-count", String(count)));
-      return node;
+    const part = (name: MemoryPart, title: string, hint: string, count: number, node: HTMLElement) => {
+      const box = element("details", "memory-part memory-part-" + name);
+      box.open = !folded.has(context.key + "|" + name);
+      const summary = element("summary", "memory-part-head");
+      summary.title = hint;
+      summary.append(element("span", "memory-part-title", title));
+      if (count) summary.append(element("span", "memory-part-count", count + " à examiner"));
+      box.addEventListener("toggle", () => {
+        if (box.open) folded.delete(context.key + "|" + name);
+        else folded.add(context.key + "|" + name);
+      });
+      box.append(summary, node);
+      return box;
     };
-    switcher.append(
-      choice("conversation", "Conversation", waiting, "Ce qui part avec la conversation, quel que soit le moteur"),
-      choice("analyst", "Analyste", analyst.waiting, "Ce que l’analyse a établi, dans son propre dialogue"));
-    body.append(switcher, shown === "analyst" ? analyst.node : conversation);
+    body.append(
+      part("conversation", "Mémoire de la conversation", "Ce qui part avec la conversation, quel que soit le moteur", waiting, conversation),
+      part("analyst", "Mémoire de l’Analyste", "Ce que l’analyse a établi, dans son propre dialogue", analyst.waiting, analyst.node));
   } else body.append(conversation);
   const scroll = panel.querySelector(".memory-body")?.scrollTop ?? 0;
   panel.replaceChildren(head, body);
