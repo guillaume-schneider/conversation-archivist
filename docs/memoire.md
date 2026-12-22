@@ -57,6 +57,49 @@ Les éléments changent par paliers, pas à chaque message : le début de ce qui
 
 Un moteur sans fenêtre, comme pour le bilan : un modèle de cette machine par défaut, une API seulement si on l'autorise (Paramètres → Analyste). Sans moteur disponible, aucune proposition n'est faite ; seul le calcul de ce qui tient continue, et il dit quand il coupe.
 
+## Deux mémoires : la conversation et l'Analyste
+
+La mémoire d'une conversation est **sa version essentielle** : ce qui s'y est établi, quels que soient les moteurs qui y ont répondu (Claude, puis un modèle local, puis ChatGPT…). L'Analyste, lui, ne prolonge pas la conversation : il y **répond**, à côté, sur une version donnée d'elle, et ce qu'il dit est un avis, pas une étape. Ses remarques peuvent devenir fausses quand la conversation avance. Mêler les deux ferait d'un avis un fait, ferait dépendre la mémoire d'un dialogue qui reste sur l'appareil, et ferait tourner en rond ce que l'une renvoie à l'autre.
+
+Il y a donc deux mémoires, chacune avec un seul rôle :
+
+| | Mémoire de la conversation | Mémoire de l'Analyste |
+|---|---|---|
+| Ce qu'elle retient | L'essentiel de la conversation, tous moteurs confondus | L'essentiel du dialogue d'analyse, tous moteurs de l'Analyste confondus : réserves, pistes, questions qu'il soulève |
+| Ses sources | Les messages de la conversation | Les échanges de l'Analyste |
+| Sa date | — | Chaque élément dit sur quels messages de la conversation il portait (« messages 1 à 12 »), et le dit dépassé quand elle a avancé |
+| Qui la lit | Les moteurs de la conversation, et l'Analyste | Les moteurs de l'Analyste |
+| Où elle vit | Avec l'archive : base centrale, sauvegarde, autres navigateurs | Avec le dialogue de l'Analyste, sur l'appareil |
+
+Les règles qui les tiennent séparées :
+- **L'Analyste lit la mémoire de la conversation, sans jamais y écrire.** Il reçoit les deux : où en est la conversation, où en est l'analyse.
+- **Le passage d'une couche à l'autre est un geste de la personne** : « Reprendre dans la conversation », sur une réponse de l'Analyste, prépare une question dans la conversation qui cite la remarque. Ce qui s'y dit ensuite entre dans la mémoire de la conversation comme le reste, à sa date et à sa place.
+- **La mémoire de l'Analyste naît quand elle sert** : au premier changement de moteur, quand le dialogue dépasse la taille du moteur, ou quand la personne y écrit. La plupart des dialogues d'analyse sont courts et n'en ont pas besoin.
+- **Elle suit les mêmes règles** que celle de la conversation : propositions avec leur raison et leurs citations dans « À examiner », un refus retenu, le bilan qui ne lit que ce qui est nouveau.
+
+Synchroniser les dialogues de l'Analyste, et leur mémoire, est un chantier à part.
+
+### Changer le moteur de l'Analyste en cours de dialogue
+
+Le dialogue de l'Analyste n'est plus attaché à son premier moteur. Celui qui le reprend n'a rien vu : avant la question, il reçoit, après une confirmation qui détaille chaque partie et son poids (« Continuer », « Modifier », « Rester ») :
+1. la mémoire de la conversation, en lecture ;
+2. la mémoire de l'Analyste, s'il en a une ;
+3. les derniers échanges de l'Analyste, tels quels, chaque contexte joint une seule fois (les blocs sont gardés à part de la question dans chaque échange) ;
+4. une ligne qui situe l'analyse (« Ces échanges portaient sur la conversation jusqu'au message 12 ; elle en compte 20 aujourd'hui »).
+
+Revenir à un moteur déjà utilisé reprend sa conversation, et ne lui envoie que ce qu'il n'a pas vu.
+
+### Plan
+
+| Étape | Contenu | État |
+|---|---|---|
+| A1 | Les blocs gardés à part dans chaque échange de l'Analyste, avec la version de la conversation | À faire |
+| A2 | L'Analyste daté : « Sur les messages 1 à 12 », et la conversation qui a avancé depuis | À faire |
+| A3 | La mémoire généralisée à un dialogue ; celle de l'Analyste, éléments ancrés | À faire |
+| A4 | Deux sections dans l'onglet « Mémoire » : Conversation, Analyste | À faire |
+| A5 | Changer le moteur de l'Analyste en cours de dialogue, avec rattrapage et confirmation | À faire |
+| A6 | « Reprendre dans la conversation » sur une réponse de l'Analyste | À faire |
+
 ## Étapes
 
 | Étape | Contenu | État |
