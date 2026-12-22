@@ -1,0 +1,31 @@
+/*
+ * The moteurs on the pages that start a conversation or a consultation (engine-cards.ts): grouped
+ * by where they answer, a card each with its logo, its name and what it is.
+ */
+.engine-group { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.engine-group-title { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint); }
+.engine-group-title svg { flex: none; }
+.engine-group-items { display: flex; flex-wrap: wrap; gap: 8px; }
+.engine-card { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 14px 8px 8px; font: inherit; text-align: left; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 13px; cursor: pointer; }
+.engine-card:hover { border-color: var(--accent-line); }
+.engine-card[aria-pressed="true"] { background: var(--accent-wash); border-color: var(--accent-line); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.engine-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.engine-card-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; color: var(--text-muted); background: var(--sunken); border-radius: 9px; }
+.engine-card-icon svg { width: 18px; height: 18px; }
+.engine-card[aria-pressed="true"] .engine-card-icon { background: var(--surface); }
+.engine-card-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.engine-card-name { overflow: hidden; font-size: 14.5px; font-weight: 650; white-space: nowrap; text-overflow: ellipsis; color: var(--text-strong); }
+.engine-card-line { overflow: hidden; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; color: var(--text-muted); }
+.engine-add { display: inline-flex; align-items: center; gap: 6px; padding: 6px 4px; font-size: 13px; color: var(--accent); text-decoration: none; }
+.engine-add::before { content: "+"; font-size: 17px; line-height: 1; }
+.engine-add:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .engine-card { transition: background-color 140ms, border-color 140ms, box-shadow 140ms; }
+}
+/* On the first question's page: a card asks this moteur alone, its « + » adds it to the others. */
+.engine-pick { position: relative; display: flex; min-width: 0; }
+.engine-pick .engine-card { flex: 1; padding-right: 40px; }
+.engine-more { position: absolute; top: 50%; right: 8px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; font: inherit; font-size: 16px; line-height: 1; color: var(--text-muted); background: var(--bg); border: 1px solid var(--border); border-radius: 50%; transform: translateY(-50%); cursor: pointer; }
+.engine-more:hover { color: var(--accent); border-color: var(--accent-line); }
+.engine-more:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.engine-count { flex: none; margin-left: 2px; padding: 1px 7px; font-size: 12px; font-weight: 650; color: var(--accent); background: var(--surface); border-radius: 999px; }

@@ -26,8 +26,16 @@ const states = { saved: "Archivée", answered: "Gardée ici", unsaved: "Archive 
 /** Answered as it should: archived on its site, or kept here by an engine that has no site. */
 const done = (answer: Answer) => answer.state === "saved" || answer.state === "answered";
 
+/** A first question asked from the page that starts one: its voices, and where it is filed. */
+export interface ConsultationStart {
+  question: string;
+  recipients: { engineId: string; model?: string; power?: string }[];
+  folder?: string;
+  tag?: string;
+}
+
 export async function openConsultations(initialId = "", selectedRow?: (id: string) => void, signal?: AbortSignal,
-  analystEnabled = false, exportZip?: (row: Consultation, button: HTMLButtonElement) => Promise<void>) {
+  analystEnabled = false, exportZip?: (row: Consultation, button: HTMLButtonElement) => Promise<void>, start?: ConsultationStart) {
   await navigator.locks.request("brinfolio:consultations", { ifAvailable: true }, async lock => {
     if (!lock) throw new Error("Une consultation est déjà ouverte dans un autre onglet.");
     let rows = await listConsultations();
@@ -532,6 +540,15 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       window.addEventListener("keydown", escape);
       window.addEventListener("beforeunload", warn);
       if (!initialId) input.focus();
+      // Asked from the page that starts one: sent at once, filed where it was meant to go.
+      if (start && !initialId) {
+        models.prefill(start.recipients);
+        input.value = start.question;
+        if (start.folder) row!.folderId = start.folder;
+        if (start.tag) row!.tags = [start.tag];
+        update();
+        if (!submit.disabled) form.requestSubmit();
+      }
       await closed;
     } finally {
       signal?.removeEventListener("abort", finish);

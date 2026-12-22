@@ -17,7 +17,7 @@ export interface WhoChoice {
 
 export type EngineGroup = "local" | "api" | "site";
 
-const groupTitles: Record<EngineGroup, string> = { local: "Sur cette machine", api: "Avec une clé d’API", site: "Sur vos comptes" };
+export const groupTitles: Record<EngineGroup, string> = { local: "Sur cette machine", api: "Avec une clé d’API", site: "Sur vos comptes" };
 const siteHosts: Record<string, string> = { claude: "claude.ai", chatgpt: "chatgpt.com", gemini: "gemini.google.com" };
 
 export function engineGroup(engine: Engine): EngineGroup {
@@ -74,7 +74,7 @@ function hostOf(url: string | undefined): string {
   }
 }
 
-function engineSub(engine: Engine): string {
+export function engineSub(engine: Engine): string {
   const group = engineGroup(engine);
   if (group === "site") return (siteHosts[engine.site ?? ""] ?? engine.site ?? "") + " · votre compte";
   if (group === "local") return (engine.model ? engine.model + " · " : "") + "rien ne sort";
@@ -160,6 +160,8 @@ export interface WhoPanel {
    * site » nor « Du site », and no « Pour ce message seulement » (a choice stays on the site).
    */
   live?: string;
+  /** A choice that holds until changed: no « Pour ce message seulement ». */
+  noOnce?: boolean;
 }
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -452,7 +454,7 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     use.dataset.kind = "use";
     use.addEventListener("click", () => panel.use({ ...draft, engineId: engine.id }, once));
     actions.append(cancel, use);
-    foot.append(...(panel.live ? [make("span")] : [label]), actions);
+    foot.append(...(panel.live || panel.noOnce ? [make("span")] : [label]), actions);
     box.append(foot);
   };
 

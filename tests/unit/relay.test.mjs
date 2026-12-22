@@ -700,7 +700,7 @@ for (const site of Object.keys(sites)) test("a new " + sites[site].name + " conv
   assert.equal(page.location.search, "?new=" + site + "&tag=id%C3%A9es");
   assert.equal(doc.getElementById("list-view").hidden, true);
   assert.equal(root.querySelector(".heading h1").textContent, "Que voulez-vous demander à " + name + " ?");
-  assert.deepEqual([...root.querySelectorAll(".sites button")].map(button => [button.textContent, button.getAttribute("aria-pressed")]),
+  assert.deepEqual([...root.querySelectorAll(".sites .engine-card")].map(button => [button.querySelector(".engine-card-name").textContent, button.getAttribute("aria-pressed")]),
     [["ChatGPT", String(site === "chatgpt")], ["Claude", String(site === "claude")], ["Gemini", String(site === "gemini")]]);
   assert.equal(root.querySelector(".compose-place select").value, "", "no folder shown: none");
   assert.equal(root.querySelector(".compose-place input").value, "idées", "the tag shown in the list");
@@ -910,6 +910,50 @@ test("a new conversation with a local moteur: held here, the whole conversation 
   assert.deepEqual(archive.tags, ["x"], "kept on the second reply");
 });
 
+test("the first question's page makes a consultation of several voices: one moteur twice, each its model", async t => {
+  const setup = setUp(t, { site: "claude", turns: [], reply: "", address: "?tag=x" });
+  const other = new JSDOM("", { runScripts: "outside-only" }).window;
+  t.after(() => other.close());
+  const page = setup.open();
+  page.navigator.locks = { request: (_, options, callback) => (callback ?? options)({}) };
+  Object.assign(other, { indexedDB: page.indexedDB, IDBKeyRange, structuredClone });
+  other.navigator.locks = { request: (_, options, callback) => callback({}) };
+  const store = other.eval(bundles["data/engines"] + ";engines");
+  const home = await store.saveEngine({ name: "Maison", kind: "openai", url: "http://localhost:11434/v1", model: "llama" });
+  const sent = [];
+  const stream = text => new Response("data: " + JSON.stringify({ model: "m", choices: [{ delta: { content: text } }] }) + "\n\ndata: [DONE]\n\n");
+  Object.assign(page, { TextDecoder, fetch: async (url, init) => {
+    if (url.endsWith("/models")) return Response.json({ data: [{ id: "llama" }, { id: "qwen" }] });
+    const body = JSON.parse(init.body);
+    sent.push(body.model);
+    return stream("Réponse de " + body.model);
+  } });
+  const doc = page.document;
+  await until(() => !doc.getElementById("list-view").hidden, "list shown");
+  doc.getElementById("new-conversation").click();
+  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector(`main.composing [data-engine="${home.id}"]`), "the local moteur offered");
+  const root = doc.getElementById("reader-content").shadowRoot;
+  root.querySelector(`.engine-card[data-engine="${home.id}"]`).click();
+  await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Maison ?", "one moteur: a conversation");
+  root.querySelector(`.engine-card[data-engine="${home.id}"]`).closest(".engine-pick").querySelector(".engine-more").click();
+  await until(() => root.querySelectorAll(".compose-voice").length === 2, "two voices: a consultation");
+  assert.equal(root.querySelector(".compose-eyebrow").textContent, "Nouvelle consultation");
+  assert.equal(root.querySelector(".heading h1").textContent, "Que voulez-vous demander à Maison · llama et Maison · llama (2) ?");
+  assert.match(page.location.search, new RegExp("^\\?new=" + encodeURIComponent(home.id + "," + home.id) + "&tag=x$"));
+  // The second voice set on another model, in « Qui répond ».
+  root.querySelectorAll(".compose-voice-chip")[1].click();
+  const who = byId(doc, "relay-who");
+  await until(() => [...who.querySelectorAll(`[data-kind="model"]`)].length === 2, "its models read");
+  [...who.querySelectorAll(`[data-kind="model"]`)].find(item => /qwen/.test(item.textContent)).click();
+  who.querySelector(`[data-kind="use"]`).click();
+  await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Maison · llama et Maison · qwen ?", "set");
+  byId(doc, "relay-text").value = "Une question";
+  press(page, byId(doc, "relay-text"));
+  await until(() => doc.querySelectorAll("#consultation-view .compare-body").length === 2 && sent.length === 2, "sent to both");
+  assert.deepEqual(sent.sort(), ["llama", "qwen"]);
+  await until(() => [...doc.querySelectorAll("#consultation-view .compare-body")].every(body => /Réponse de/.test(body.textContent)), "both answered");
+});
+
 test("an archived conversation goes on with a local moteur in a suite held here: the original unchanged, given to the moteur", async t => {
   const key = "claude:relay-1";
   const setup = setUp(t, { site: "claude", turns: [["user", "Bonjour"], ["assistant", "Salut, que puis-je faire ?"]], reply: "D’accord avec Maison.", title: "Test" });
@@ -1029,7 +1073,7 @@ test("the first question's page switches site without losing what was typed or w
   await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Gemini ?", "switched");
   assert.equal(flashed, false, "the archive list flashed by while switching");
   assert.equal(page.location.search, "?new=gemini&tag=projets");
-  assert.equal(root.querySelector('.sites [aria-pressed="true"]').textContent, "Gemini");
+  assert.equal(root.querySelector('.sites [aria-pressed="true"] .engine-card-name').textContent, "Gemini");
   assert.equal(byId(doc, "relay-text").value, "Un brouillon", "the draft stays");
   assert.equal(byId(doc, "relay-text").placeholder, "Écrire à Gemini…");
   assert.equal(root.querySelector(".compose-place input").value, "projets");

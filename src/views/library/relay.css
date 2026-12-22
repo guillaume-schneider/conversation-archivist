@@ -191,11 +191,22 @@ main.composing .relay-box { padding: 14px 12px 10px 18px; border-radius: 22px; }
 main.composing #relay-text { min-height: 84px; font-size: 17px; }
 main.composing #relay-close { display: none; }
 main:not(.composing) .compose-only { display: none; }
-.sites { display: inline-flex; gap: 4px; margin: 0 auto; padding: 4px; background: var(--sunken); border: 1px solid var(--border); border-radius: 14px; }
-.sites button { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; font: inherit; font-size: 14px; color: var(--text-muted); background: none; border: 0; border-radius: 10px; cursor: pointer; }
-.sites button svg { width: 16px; height: 16px; }
-.sites button:hover { color: var(--text); }
-.sites button[aria-pressed="true"] { font-weight: 650; color: var(--text-strong); background: var(--surface); box-shadow: 0 1px 3px color-mix(in oklch, var(--text) 14%, transparent); }
+.compose-eyebrow { font-size: 12px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+main.composing .heading h1 { margin-top: 10px; }
+/* Who answers: the moteurs by where they answer, above the question (engine-cards.css). */
+.sites { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; margin: 0 0 22px; }
+.sites .engine-group { align-self: stretch; }
+.sites .engine-card { min-width: 160px; max-width: 300px; }
+.sites .engine-add { margin-top: -6px; }
+/* A consultation to come: its voices above the question, each set in « Qui répond » or taken away. */
+.compose-voices { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.compose-voice { display: inline-flex; align-items: center; min-width: 0; color: var(--text-strong); background: var(--accent-wash); border: 1px solid var(--accent-line); border-radius: 999px; }
+.compose-voice-chip { display: inline-flex; align-items: center; gap: 7px; min-width: 0; padding: 5px 4px 5px 10px; font: inherit; font-size: 13.5px; font-weight: 600; color: inherit; background: none; border: 0; border-radius: 999px 0 0 999px; cursor: pointer; }
+.compose-voice-chip::after { content: "▾"; font-size: 10px; color: var(--text-muted); }
+.compose-voice-remove { padding: 3px 10px 3px 5px; font: inherit; font-size: 16px; line-height: 1; color: var(--text-muted); background: none; border: 0; border-radius: 0 999px 999px 0; cursor: pointer; }
+.compose-voice-remove:hover { color: var(--danger); }
+.compose-voice button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+#relay.multi #relay-model { display: none; }
 .compose-place { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 18px; margin: 16px 0 0; font-size: 14px; color: var(--text-muted); }
 .compose-place label { display: inline-flex; align-items: center; gap: 8px; }
 .compose-place select, .compose-place input { padding: 5px 9px; font: inherit; font-size: 14px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
