@@ -115,7 +115,11 @@ export function consultationRow(group: Group, open: () => void, sourceRow: (a: A
     list.hidden = !show;
     if (show && !list.childElementCount) list.append(...group.sources.map(sourceRow));
   };
-  toggle.onclick = () => reveal(list.hidden);
+  toggle.onclick = event => {
+    reveal(list.hidden);
+    // Clicked with the mouse: let go, so that the row's actions leave with the pointer; the keyboard keeps it.
+    if (event.detail > 0) toggle.blur();
+  };
   reveal(expanded);
   return item;
 }

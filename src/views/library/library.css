@@ -218,8 +218,10 @@ main#list-view { max-width: none; padding-inline: var(--page-gutter); }
   @container archive-list (min-width: 900px) {
     #archives.actions-hover .archive > .actions { position: absolute; grid-area: auto; inset: 0 0 0 auto; align-self: stretch; align-items: center; padding: 0 12px 0 28px; background: linear-gradient(90deg, transparent, var(--row-hover) 28px); visibility: hidden; opacity: 0; transition: opacity .1s ease; }
     #archives.actions-hover .archive.picked > .actions { background: linear-gradient(90deg, transparent, var(--row-picked) 28px); }
-    #archives.actions-hover .consultation-row > .actions { bottom: auto; height: 62px; }
-    #archives.actions-hover .archive:is(:hover, :focus-within) > .actions,
+    /* Its sources open under it: the actions over its own line only. */
+    #archives.actions-hover .consultation-row:has(> .source-rows:not([hidden])) > .actions { bottom: auto; height: 52px; }
+    /* Kept by the keyboard's focus, not by a button just clicked. */
+    #archives.actions-hover .archive:is(:hover, :has(:focus-visible)) > .actions,
     #archives.actions-hover .archive > .actions:has(details[open]) { visibility: visible; opacity: 1; }
     #archives.actions-hover .consultation-row:has(.source-rows .archive:hover) > .actions { visibility: hidden; opacity: 0; }
   }
