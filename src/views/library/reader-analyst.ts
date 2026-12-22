@@ -117,7 +117,15 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     ...(block ? { blocks: [block] } : {}),
     disable,
     placeholder: "Votre question sur cette conversation…",
-    attachHint: "Un passage précis : ✧ sous un message.",
+    attachHint: "Un passage précis : sélectionnez-le, puis « Joindre » ou glissez-le ici.",
+    // Only parts of this conversation, by messages it has.
+    dropped: parts => {
+      if (!Array.isArray(parts)) return undefined;
+      const ids = new Set(archive.messages.map(message => message.id));
+      const valid = parts.filter((part): part is PassagePart => typeof part?.messageId === "string" && ids.has(part.messageId) &&
+        typeof part.text === "string" && !!part.text.trim());
+      return valid.length ? partsBlock(archive, valid) : undefined;
+    },
     engine: "relay:" + archive.provider,
     start() {}
   }, stop.signal);

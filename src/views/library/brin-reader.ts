@@ -44,6 +44,8 @@ export interface PassagePart {
   text: string;
 }
 let passageActions: { join(parts: PassagePart[]): void; ask(parts: PassagePart[]): void } | undefined;
+/** A selection dragged out of the reader carries its parts under this type, besides its plain text. */
+export const PASSAGE_TYPE = "application/x-brinfolio-passage";
 /** The selection's parts, while the bubble offers them to the Analyste. */
 let span: PassagePart[] | undefined;
 
@@ -148,6 +150,16 @@ function wire(root: ShadowRoot | HTMLElement): void {
     const article = mark.closest("article") as HTMLElement | null;
     const brin = ((article && sources.get(article)) || shown).brins.find(each => each.id === mark.dataset.brin);
     if (brin && article) openEditor(brin, article, { below: mark });
+  });
+  // A selection dragged towards the Analyste: which messages it comes from goes with its text.
+  root.addEventListener("dragstart", event => {
+    const across = spanned();
+    const data = (event as DragEvent).dataTransfer;
+    if (!across || !data) return;
+    data.setData(PASSAGE_TYPE, JSON.stringify(across.parts));
+    if (!data.getData("text/plain")) data.setData("text/plain", across.parts.map(part => part.text).join("\n\n"));
+    data.effectAllowed = "copy";
+    if (bubble) bubble.hidden = true;
   });
   // Double-click selects a word after pointerup in some browsers.
   root.addEventListener("dblclick", updateKeep);
