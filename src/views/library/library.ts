@@ -21,6 +21,7 @@ import { serializeAnalyses } from "../../sync/analyses";
 import { analystEnabled, closeReaderAnalyst, openReaderAnalyst } from "./reader-analyst";
 import { cutQuestion, planSummary, plannedSend, tokenCount as countTokens } from "./memory-send";
 import { closeMemoryPanel, drawMemory, memoryPanelOpen, openMemoryPanel, type MemoryPanelContext } from "./memory-panel";
+import { filFromItem, memoryExtras, reviewAfterAnswer, splitDraft, type MemoryReviewContext } from "./memory-review";
 import { ANALYST_BACKUP, analystInBackups, sourceKeys, listConsultations, updateConsultation, type Consultation } from "./consultations";
 import { archiveBaseName, safeFilename } from "../export/filename";
 import { activateReader, activateContent } from "../export/reader";
@@ -2958,6 +2959,9 @@ async function openComposer(wanted: string, folder: string, tag: string): Promis
   const draft = relayText.value;
   // Read first, then switch in one go: closing the reader shows the list, which must not flash by.
   [folders, allArchives] = await Promise.all([listFolders().catch(() => folders), listArchives().catch(() => allArchives)]);
+  // The panels beside a conversation go with it.
+  closeReaderAnalyst();
+  closeMemoryPanel();
   closeReader();
   byId("list-view").hidden = true;
   reader.hidden = false;
@@ -3679,6 +3683,8 @@ async function sendTalk(): Promise<void> {
       if (place) await placeNew(key, place);
       if (place && origin?.tags?.length) await setTags(key, origin.tags, knownTags()).catch(() => undefined);
       void backgroundSync();
+      // The memory's moteur reads what is new, in the background: its proposals wait in « Mémoire ».
+      void analystEnabled().then(on => on ? reviewAfterAnswer(memoryReview(key)) : undefined).catch(() => undefined);
       if (!here()) {
         status.textContent = "Réponse de " + engine.name + " gardée : « " + title + " ».";
         if (!byId("list-view").hidden) await renderList();
@@ -3928,6 +3934,13 @@ async function talkPreview(state: Talk, engine: Engine, choice: WhoChoice): Prom
       engine.monthlyTokens ? Math.round(used / engine.monthlyTokens * 100) + " % du plafond du mois utilisés" : ""].filter(Boolean).join(" · ");
   }
   void choice;
+  // Too long for it: the last messages, the memory before them (docs/memoire.md).
+  const plan = known ? await plannedSend(engine, known, origin, "") : undefined;
+  if (plan?.cut) {
+    const text = "Les " + messages(plan.kept) + " les plus récents partiront tels quels, la mémoire de la conversation avant eux ; les " + plan.cut + " premiers ne partiront pas." +
+      (plan.uncovered ? " On vous le demandera à l’envoi : la mémoire n’en couvre pas " + plan.uncovered + " (voir « Mémoire »)." : "") + (cost ? " " + cost + "." : "");
+    return { title: "La conversation dépasse ce qu’il lit :", text, note: "Trop long pour " + engine.name + " en entier : " + planSummary(plan) + " partiront. Voir « Mémoire »." };
+  }
   return {
     title: "Reçoit toute la conversation à chaque message :",
     text: (line.length ? messages(line.length + 1) + ", " + chars(size) : "votre question") + "." + (local ? " Un modèle local n’a pas de mémoire." : "") + (cost ? " " + cost + "." : ""),
@@ -4376,8 +4389,15 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     const memoryContext: MemoryPanelContext = {
       key, root,
       engine: () => talk ? talkEngines().find(each => each.id === talk!.engineId) : undefined,
-      changed: () => void backgroundSync()
+      changed: () => void backgroundSync(),
+      itemFil: async (item, current) => (await filFromItem(current, item)).id,
+      split: current => {
+        const { lead, draft } = splitDraft(current);
+        startConversation(draft, lead, { folder: current.folderId ?? "" });
+      }
     };
+    memoryContext.extras = memoryExtras(memoryReview(key), root);
+    memoryShown = memoryContext;
     const memoryButton = document.createElement("button");
     memoryButton.type = "button";
     memoryButton.className = "reader-memory-open";
@@ -4411,6 +4431,22 @@ async function resumeElsewhere(key: string, folder: string | undefined): Promise
   const engine = last && last.site !== archive.provider ? last : others[0] ?? engineFrom(archive.provider);
   const lead = "Voici une conversation que j’ai eue avec " + providers[archive.provider] + ". Reprenons-la là où elle s’est arrêtée.";
   startConversation(exportForAi(archive), lead, { ...(engine ? { engine } : {}), folder: folder ?? "" });
+}
+
+/** The « Mémoire » panel's context for the conversation read. */
+let memoryShown: MemoryPanelContext | undefined;
+/** The memory's moteur for a conversation (memory-review.ts): its proposals redraw the panel when it is open. */
+function memoryReview(key: string): MemoryReviewContext {
+  return {
+    key,
+    engines: () => engineList,
+    answering: () => talk ? talkEngines().find(each => each.id === talk!.engineId) : undefined,
+    changed: () => {
+      void backgroundSync();
+      if (memoryShown?.key === key && memoryPanelOpen(key) && !reader.hidden) void drawMemory(byId("reader-memory"), memoryShown);
+    },
+    split: (draft, lead, folderId) => startConversation(draft, lead, { folder: folderId ?? "" })
+  };
 }
 
 function closeReader(): void {

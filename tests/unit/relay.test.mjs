@@ -1,3 +1,4 @@
+import { answerQuestions } from "./dialogs.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
@@ -1328,4 +1329,88 @@ test("the extension's waits keep their pace in the hidden window it opened, as o
     assert.deepEqual(page.timers, [80], "an ordinary timer: " + url + (hidden ? ", hidden" : ", seen"));
     page.window.close();
   }
+});
+
+test("a held conversation too long for its local moteur: the cut asked with its reason, the memory sent, proposals confirmed", async t => {
+  const setup = setUp(t, { site: "claude", turns: [], reply: "" });
+  const other = new JSDOM("", { runScripts: "outside-only" }).window;
+  t.after(() => other.close());
+  const page = setup.open();
+  const dialogs = page.HTMLDialogElement.prototype;
+  dialogs.showModal = function () { this.setAttribute("open", ""); this.open = true; };
+  dialogs.close = function () { if (!this.open) return; this.open = false; this.removeAttribute("open"); this.dispatchEvent(new page.Event("close")); };
+  const asked = [];
+  answerQuestions(page, question => { asked.push(question); return true; });
+  Object.assign(other, { indexedDB: page.indexedDB, IDBKeyRange, structuredClone });
+  other.navigator.locks = { request: (_, options, callback) => callback({}) };
+  // A small local model: about 450 tokens before its answer.
+  const home = await other.eval(bundles["data/engines"] + ";engines").saveEngine({ name: "Maison", kind: "openai", url: "http://localhost:11434/v1", model: "llama", contextTokens: 600 });
+  const store = other.eval(bundles["data/store"] + ";store");
+  const at = "2026-12-22T10:00:00.000Z";
+  const messages = Array.from({ length: 20 }, (_, index) => {
+    const text = index === 0 ? "Nous choisissons Postgres pour la base. " + "a".repeat(300) : (index % 2 ? "Réponse " : "Question ") + (index + 1) + " " + "b".repeat(300);
+    return { id: "m" + (index + 1), index, role: index % 2 ? "assistant" : "user", text, markdown: text, html: "<p>" + text + "</p>", sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [],
+      ...(index % 2 ? { engine: { id: home.id, name: "Maison", kind: "openai" } } : {}) };
+  });
+  const key = "brinfolio:memoire";
+  await store.saveArchive({
+    schemaVersion: "2.0.0", provider: "brinfolio", key, createdAt: at, updatedAt: at, revisions: [],
+    conversation: { id: "memoire", title: "Base", url: "", createdAt: at, updatedAt: at, exportedAt: at },
+    messages, sources: [], attachments: [], artifacts: [],
+    diagnostics: { status: "complete", provider: "brinfolio", messageCount: 20, sourceCount: 0, attachmentCount: 0, artifactCount: 0, warnings: [] },
+    memory: { items: [{ id: "i1", kind: "contrainte", text: "Rester sous 10 € par mois", state: "active", sources: [], by: "person", createdAt: at, updatedAt: at }], proposals: [], updatedAt: at }
+  });
+  const sent = [];
+  const stream = text => new Response("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\ndata: [DONE]\n\n");
+  Object.assign(page, { TextDecoder, fetch: async (url, init) => {
+    if (url.endsWith("/models")) return Response.json({ data: [{ id: "llama" }] });
+    const body = JSON.parse(init.body);
+    sent.push(body);
+    if (/Tu tiens la mémoire/.test(body.messages.at(-1).content)) return stream(
+      "<proposition op=\"distiller\" nature=\"decision\" jusqu-a=\"14\"><texte>Base : Postgres</texte><raison>Décidé au premier message.</raison>" +
+      "<citation message=\"1\">Nous choisissons Postgres pour la base.</citation></proposition>" +
+      "<proposition op=\"ouvrir\"><texte>Inventée</texte><raison>Sans appui.</raison><citation message=\"2\">Rien de tel</citation></proposition>");
+    return stream("D’accord.");
+  } });
+  const doc = page.document;
+  await until(() => !doc.getElementById("list-view").hidden, "list shown");
+  page.history.pushState(null, "", "?key=" + encodeURIComponent(key));
+  page.dispatchEvent(new page.PopStateEvent("popstate"));
+  await until(() => !byId(doc, "relay").hidden && /Maison/.test(byId(doc, "relay-model").textContent), () => "Maison answers: " + byId(doc, "relay-model")?.textContent);
+
+  byId(doc, "relay-text").value = "Quelle base avions-nous choisie avec Postgres ?";
+  press(page, byId(doc, "relay-text"));
+  await until(() => /Réponse ajoutée/.test(byId(doc, "relay-status")?.textContent ?? ""), () => "added: " + byId(doc, "relay-status")?.textContent);
+  assert.equal(asked.length, 1, "the cut asked once");
+  assert.match(asked[0], /dépasse ce que « Maison » peut lire/);
+  assert.match(asked[0], /Recommandé : envoyer les \d+ derniers messages tels quels, avec la mémoire/);
+  const answer = sent[0].messages;
+  assert.equal(answer[0].role, "system");
+  assert.match(answer[0].content, /Contrainte : Rester sous 10 € par mois/);
+  assert.match(answer[0].content, /\(message 1\) Nous choisissons Postgres/, "the old passage recalled for this question");
+  assert.ok(answer.length < 22, "not the whole conversation");
+  assert.equal(answer.at(-1).content, "Quelle base avions-nous choisie avec Postgres ?");
+  assert.equal(answer.at(-2).content, messages.at(-1).text);
+
+  // The memory's moteur read the conversation in the background: one proposal kept, the other without its passage.
+  doc.querySelector(".reader-memory-open").click();
+  const panel = doc.getElementById("reader-memory");
+  await until(() => panel.querySelector(".memory-proposal"), () => "proposal waiting: " + panel.textContent);
+  const card = panel.querySelector(".memory-proposal");
+  assert.match(card.textContent, /Distiller/);
+  assert.match(card.textContent, /Garder « Base : Postgres »/);
+  assert.match(card.textContent, /Pourquoi : Décidé au premier message/);
+  assert.match(card.querySelector(".memory-quote").textContent, /Nous choisissons Postgres pour la base\./);
+  assert.equal(panel.querySelectorAll(".memory-proposal").length, 1);
+  let archive = await store.readArchive(key);
+  assert.equal(archive.memory.items.length, 1, "nothing changed before « Accepter »");
+
+  card.querySelector(".memory-modify").click();
+  panel.querySelector(".memory-proposal textarea").value = "Base de données : Postgres";
+  panel.querySelector(".memory-accept-edited").click();
+  await until(async () => (await store.readArchive(key)).memory.items.length === 2, "accepted");
+  archive = await store.readArchive(key);
+  assert.deepEqual(archive.memory.items.map(item => [item.kind, item.text, item.by]), [["contrainte", "Rester sous 10 € par mois", "person"], ["decision", "Base de données : Postgres", "engine"]]);
+  assert.equal(archive.memory.distilledUpTo, "m14");
+  assert.equal(archive.memory.proposals[0].state, "accepted");
 });

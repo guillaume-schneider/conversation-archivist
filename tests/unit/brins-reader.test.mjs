@@ -406,6 +406,40 @@ test("« Mémoire » beside the conversation: items written by hand, kept with t
   panel.querySelector(".memory-others .memory-remove").click();
   await until(async () => (await stored()).memory.items[0].deleted === true, "deleted, as a tombstone");
 
+  // Another item, made a fil of the folder by hand; linked to what is sent, then a new conversation from the memory.
+  panel.querySelector(".memory-add textarea").value = "Hébergement chez Hetzner";
+  panel.querySelector(".memory-add").dispatchEvent(new page.Event("submit", { cancelable: true }));
+  await until(() => panel.querySelector(".memory-items .memory-to-fil"), "« En faire un fil » offered");
+  panel.querySelector(".memory-items .memory-to-fil").click();
+  await until(async () => (await stored()).memory.items.some(item => item.filId), "the item knows its fil");
+  const filId = (await stored()).memory.items.find(item => item.filId).filId;
+  await until(() => panel.querySelector(".memory-link-select option[value='" + filId + "']"), "the fil offered to link");
+  const pick = panel.querySelector(".memory-link-select");
+  pick.value = filId;
+  pick.dispatchEvent(new page.Event("change"));
+  await until(async () => (await stored()).memory.links?.includes(filId), "linked");
+  await until(() => /Hébergement chez Hetzner/.test(panel.querySelector(".memory-fils .memory-list")?.textContent ?? ""), "shown as linked");
+  await until(() => panel.querySelector(".memory-split"), "« Nouvelle conversation » offered");
+  panel.querySelector(".memory-split").click();
+  const draft = () => (doc.getElementById("relay-text") ?? doc.getElementById("reader-content").shadowRoot.getElementById("relay-text"))?.value ?? "";
+  await until(() => /Je reprends un sujet ouvert dans la conversation « Hébergement »/.test(draft()), () => "the new conversation drafted: " + draft());
+  assert.match(draft(), /- Décision : Hébergement chez Hetzner/);
+  assert.match(draft(), /- Passage retenu : 1 To par mois/);
+  await until(() => panel.hidden, "the reader left, the panel closed");
+  assert.ok(!doc.body.classList.contains("memory-open"));
+});
+
+test("« Mémoire » closes with its × button", async t => {
+  const { doc, toWorker, page, start } = library(t);
+  const key = "claude:memory2";
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf(key), dropped: [] })).error, undefined);
+  page.history.replaceState(null, "", "?key=" + encodeURIComponent(key));
+  start();
+  const panel = doc.getElementById("reader-memory");
+  await until(() => doc.querySelector(".reader-memory-open"), "« Mémoire » in the bar");
+  doc.querySelector(".reader-memory-open").click();
+  await until(() => panel.querySelector(".memory-close"), "panel drawn");
+
   // Closed: the reading takes the whole width again.
   panel.querySelector(".memory-close").click();
   assert.equal(panel.hidden, true);

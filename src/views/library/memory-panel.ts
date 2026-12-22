@@ -22,6 +22,10 @@ export interface MemoryPanelContext {
   engine: () => Engine | undefined;
   /** A change was saved: the backup and the other browsers are told. */
   changed: () => void;
+  /** « En faire un fil », by hand: the fil made, its id. */
+  itemFil?: (item: MemoryItem, archive: StoredArchive) => Promise<string>;
+  /** « Nouvelle conversation », by hand: from the memory. */
+  split?: (archive: StoredArchive) => void;
   /** Extra parts of the panel (proposals, fils), drawn after the items. */
   extras?: (archive: StoredArchive, line: { id: string }[], save: SaveMemory, redraw: () => void) => Promise<HTMLElement[]>;
 }
@@ -143,10 +147,20 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
   itemsBox.append(element("h3", "", "Éléments" + (active.length ? " (" + active.length + ")" : "")));
   if (!active.length) itemsBox.append(element("p", "memory-empty", "Aucun élément pour l’instant. Ajoutez ce qui doit rester su : une décision, une contrainte, une préférence."));
   const list = element("ul", "memory-list");
-  for (const item of active) list.append(itemRow(item, line, context.root, save));
-  itemsBox.append(list, addForm(save));
+  const toFil = context.itemFil && (async (item: MemoryItem) => {
+    const filId = await context.itemFil!(item, archive);
+    await save(memory => { touchItem(memory, item.id, { filId }); });
+  });
+  for (const item of active) list.append(itemRow(item, line, context.root, save, toFil));
   const covered = covers(memory, line);
-  if (covered) itemsBox.append(element("p", "memory-covered", "La mémoire couvre les messages 1 à " + covered + " : ils peuvent ne plus partir sans qu’on vous le demande."));
+  itemsBox.append(list);
+  if (covered) itemsBox.append(element("p", "memory-covered", (covered > 1 ? "La mémoire couvre les messages 1 à " + covered + " : ils peuvent" : "La mémoire couvre le message 1 : il peut") +
+    " ne plus partir sans qu’on vous le demande."));
+  itemsBox.append(addForm(save));
+  if (context.split && (active.length || (archive.brins ?? []).some(brin => !brin.deleted))) {
+    itemsBox.append(button("Nouvelle conversation avec cette mémoire", "memory-split", () => context.split!(archive),
+      "Pour un nouveau sujet : une conversation dont le premier message reprend les éléments actifs et les brins"));
+  }
   if (others.length) {
     const fold = element("details", "memory-others");
     fold.append(element("summary", "", "Remplacés, mis de côté, clos (" + others.length + ")"));
@@ -170,7 +184,7 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
 
 const states: Record<string, string> = { replaced: "Remplacé", aside: "Mis de côté", closed: "Clos" };
 
-function itemRow(item: MemoryItem, line: { id: string }[], root: ShadowRoot, save: SaveMemory): HTMLElement {
+function itemRow(item: MemoryItem, line: { id: string }[], root: ShadowRoot, save: SaveMemory, toFil?: (item: MemoryItem) => Promise<void>): HTMLElement {
   const row = element("li", "memory-item");
   row.dataset.state = item.state;
   const top = element("div", "memory-item-top");
@@ -181,7 +195,7 @@ function itemRow(item: MemoryItem, line: { id: string }[], root: ShadowRoot, sav
   const text = element("p", "memory-text", item.text);
   const actions = element("div", "memory-actions");
   const sources = sourceLinks(item.sources, line, root);
-  if (sources) actions.append(sources);
+  if (sources) top.append(sources);
   actions.append(button("Modifier", "memory-edit", () => {
     const field = element("textarea", "memory-field");
     field.value = item.text;
@@ -190,7 +204,7 @@ function itemRow(item: MemoryItem, line: { id: string }[], root: ShadowRoot, sav
     const done = button("Enregistrer", "memory-save primary", () => void save(memory => {
       touchItem(memory, item.id, { text: field.value, kind: kind.value as MemoryKind });
     }));
-    const cancel = button("Annuler", "memory-cancel", () => row.replaceWith(itemRow(item, line, root, save)));
+    const cancel = button("Annuler", "memory-cancel", () => row.replaceWith(itemRow(item, line, root, save, toFil)));
     const editing = element("div", "memory-editing");
     const buttons = element("div", "memory-actions");
     buttons.append(done, cancel);
@@ -199,6 +213,8 @@ function itemRow(item: MemoryItem, line: { id: string }[], root: ShadowRoot, sav
     actions.remove();
     field.focus();
   }));
+  if (toFil && item.state === "active" && !item.filId) actions.append(button("En faire un fil", "memory-to-fil", () => void toFil(item),
+    "Le garder comme savoir établi du dossier, validé : il sert alors dans toutes ses conversations"));
   if (item.state === "active") actions.append(button("Mettre de côté", "memory-aside", () => void save(memory => { touchItem(memory, item.id, { state: "aside" }); }),
     "Ne l’envoie plus ; il reste dans la mémoire"));
   else actions.append(button("Remettre", "memory-restore", () => void save(memory => { touchItem(memory, item.id, { state: "active" }); }),

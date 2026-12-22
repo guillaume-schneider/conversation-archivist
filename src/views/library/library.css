@@ -974,6 +974,26 @@ body.analyst-open .reader-analyst-open, body.memory-open .reader-memory-open { b
 .memory-editing { display: grid; gap: 6px; margin: 6px 0; }
 .memory-others { margin-top: 10px; }
 .memory-brin .memory-text { font-size: 13px; }
+.memory-proposal { border-color: var(--accent-line, var(--border)); background: var(--accent-wash); }
+.memory-reason { margin: 0 0 6px; line-height: 1.45; font-size: 13px; }
+.memory-quotes { display: grid; gap: 4px; margin: 0 0 8px; }
+.memory-quote { margin: 0; padding: 4px 10px; border-left: 3px solid var(--accent-line, var(--border)); font-size: 13px; line-height: 1.45; color: var(--text-muted); white-space: pre-wrap; }
+.memory-quote .memory-sources { margin: 0; }
+.memory-run { margin: 2px 0 6px; }
+.memory-review-state:empty { display: none; }
+.memory-review-state { color: var(--text-muted); font-size: 13px; margin: 0 0 8px; }
+.memory-link-select { margin-top: 8px; max-width: 100%; }
+.memory-split { margin-top: 10px; }
+.reader-memory button:not(.memory-close, .memory-source), .reader-memory select {
+  padding: 5px 12px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px;
+}
+.reader-memory button:not(.memory-close, .memory-source):hover:enabled { background: var(--hover); }
+.reader-memory button.primary { color: white; background: var(--accent-solid); border-color: var(--accent-solid); font-weight: 600; }
+.reader-memory button.primary:hover:enabled { background: var(--accent-solid-hover); }
+.reader-memory textarea { padding: 6px 8px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
+.memory-add-button { font-weight: 600; }
+.reader-memory .memory-actions button:not(.memory-source) { padding: 2px 9px; font-size: 12.5px; }
+.memory-item-top .memory-sources { margin: 0 0 0 auto; }
 
 /* On a phone, over the reading as in a consultation (its width is the consultation's rule); fixed, as this page scrolls. */
 @media (max-width: 780px) {
