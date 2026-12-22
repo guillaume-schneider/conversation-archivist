@@ -28,7 +28,7 @@ button { cursor: pointer; }
 }
 /* The home page, its list and its header, across the whole window. */
 :root { --page-gutter: clamp(16px, 2.4vw, 40px); }
-body:has(#list-view:not([hidden])) > .masthead { max-width: none; padding-inline: var(--page-gutter); }
+body:has(#list-view:not([hidden])) > .masthead, body:has(#settings-view:not([hidden])) > .masthead { max-width: none; padding-inline: var(--page-gutter); }
 .masthead h1 { margin: 0; font: 500 26px/1.1 Georgia, serif; letter-spacing: -.01em; }
 #theme { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; color: var(--accent); background: none; border: 1px solid var(--border-strong); border-radius: 17px; font-size: 13px; font-weight: 600; }
 #theme:hover { background: var(--hover); }
@@ -81,7 +81,6 @@ body:has(#list-view:not([hidden])) > .masthead { max-width: none; padding-inline
 @media (max-width: 760px) { .open-settings span, .sync-label { display: none; } }
 
 /* « Paramètres »: a sticky list of sections at the left, one section shown at a time. */
-.settings-head, #settings-status, .settings-layout { max-width: 1060px; }
 .settings-head { display: flex; align-items: baseline; gap: 18px; margin: 10px 0 4px; }
 .settings-head h2 { margin: 0; font: 500 26px/1.2 Georgia, serif; }
 .settings-back { color: var(--accent); font-size: 14px; font-weight: 600; text-decoration: none; }
@@ -190,7 +189,7 @@ select.setting-control:disabled { opacity: .55; }
 }
 
 main { max-width: 1180px; margin: 0 auto; padding: 8px 20px 40px; }
-main#list-view { max-width: none; padding-inline: var(--page-gutter); }
+main#list-view, main#settings-view { max-width: none; padding-inline: var(--page-gutter); }
 #status:empty { display: none; }
 #status { padding: 10px 14px; background: var(--hover); border-radius: 6px; }
 #archives { list-style: none; margin: 0; padding: 0; }

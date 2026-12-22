@@ -35,7 +35,8 @@ export interface ConsultationStart {
 }
 
 export async function openConsultations(initialId = "", selectedRow?: (id: string) => void, signal?: AbortSignal,
-  analystEnabled = false, exportZip?: (row: Consultation, button: HTMLButtonElement) => Promise<void>, start?: ConsultationStart) {
+  analystEnabled = false, exportZip?: (row: Consultation, button: HTMLButtonElement) => Promise<void>, start?: ConsultationStart,
+  newQuestion?: () => void) {
   await navigator.locks.request("brinfolio:consultations", { ifAvailable: true }, async lock => {
     if (!lock) throw new Error("Une consultation est déjà ouverte dans un autre onglet.");
     let rows = await listConsultations();
@@ -454,7 +455,15 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       update();
       history.scrollTop = 0;
     }
-    picker.onchange = () => select(picker.value);
+    picker.onchange = () => {
+      // « + Nouvelle consultation »: the page of the first question, with the moteurs asked last.
+      if (!picker.value && newQuestion) {
+        picker.value = row.turns.length ? row.id : "";
+        newQuestion();
+        return;
+      }
+      select(picker.value);
+    };
     input.oninput = updateSend;
     input.onkeydown = event => {
       if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !event.isComposing && !submit.disabled) {

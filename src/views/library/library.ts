@@ -863,7 +863,7 @@ async function route(): Promise<void> {
     try {
       await openConsultations(params.get("consultation") ?? "", id => {
         history.replaceState(null, "", "?consultation=" + encodeURIComponent(id));
-      }, page.signal, await getSetting(analystPreference.id) !== false, exportConsultation, start);
+      }, page.signal, await getSetting(analystPreference.id) !== false, exportConsultation, start, () => navigateConsultation());
     } catch (error) {
       if (!page.signal.aborted) status.textContent = error instanceof Error ? error.message : String(error);
     }

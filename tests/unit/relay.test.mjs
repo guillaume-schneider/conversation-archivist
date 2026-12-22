@@ -966,6 +966,12 @@ test("the first question's page makes a consultation of several voices: one mote
   await until(() => doc.querySelectorAll("#consultation-view .compare-body").length === 2 && sent.length === 2, "sent to both");
   assert.deepEqual(sent.sort(), ["llama", "qwen"]);
   await until(() => [...doc.querySelectorAll("#consultation-view .compare-body")].every(body => /Réponse de/.test(body.textContent)), "both answered");
+  // « + Nouvelle consultation »: the page of the first question again, with the same moteurs.
+  const picker = doc.querySelector("#consultation-view select");
+  picker.value = "";
+  picker.onchange();
+  await until(() => !doc.getElementById("consultation-view") && root.querySelectorAll("main.composing .compose-voice").length === 2, "the first question's page");
+  assert.match(page.location.search, new RegExp("^\\?new=" + encodeURIComponent(home.id + "," + home.id)));
 });
 
 test("an archived conversation goes on with a local moteur in a suite held here: the original unchanged, given to the moteur", async t => {
