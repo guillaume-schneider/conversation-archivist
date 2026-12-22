@@ -201,3 +201,28 @@ test("« Relire depuis le début »: tranches that fit, no more than 24 messages
   assert.deepEqual(kept.reread, { upTo: "m12", tranches: 3, engine: "Maison" });
   assert.deepEqual(kept.proposals.map(proposal => proposal.span), [[1, 24], undefined]);
 });
+
+test("the review of a conversation that no longer fits reads what the memory does not cover, in tranches, never whole", () => {
+  const { reviewStart, reviewTranches, memoryRequest } = modules["data/memory"];
+  const line = lineOf(40, 350); // 80 messages of about 110 tokens
+  const memory = { items: [], proposals: [], distilledUpTo: "m10", updatedAt: at };
+  // It fits: after what was read. It no longer fits: from what the memory does not cover.
+  assert.equal(reviewStart(memory, line, 70, false), 70);
+  assert.equal(reviewStart(memory, line, 70, true), 10);
+  assert.equal(reviewStart(undefined, line, 70, true), 0);
+  assert.equal(reviewStart(memory, line, 5, true), 5, "never before what was read");
+  // Distillations already waiting: reading the beginning again would not change them.
+  const waiting = { ...memory, proposals: [{ id: "p1", op: "distill", reason: "r", quotes: [], text: "t", state: "open", createdAt: at, updatedAt: at }] };
+  assert.equal(reviewStart(waiting, line, 70, true), 70);
+  // Tranches from there to the end, end to end, each within the room.
+  const cut = reviewTranches(line, 10, 2_000);
+  assert.equal(cut[0].from, 10);
+  assert.equal(cut.at(-1).to, 80);
+  assert.ok(cut.length > 1 && cut.every(each => each.tokens <= 2_000 && each.to - each.from <= 24));
+  assert.ok(cut.every((each, index) => !index || each.from === cut[index - 1].to), "end to end");
+  // A crowded request starts two messages before its tranche, not at the first message.
+  const request = memoryRequest({ line, from: 30, to: 40, fils: [], crowded: true });
+  assert.doesNotMatch(request, /<message n="1"/);
+  assert.match(request, /<message n="29"/);
+  assert.doesNotMatch(request, /<message n="41"/);
+});

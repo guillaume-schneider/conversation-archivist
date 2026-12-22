@@ -438,7 +438,7 @@ export function memoryRequest(scope: ReviewScope): string {
   const items = liveItems(scope.memory).filter(item => item.state === "active");
   const linked = new Set(scope.memory?.links ?? []);
   const fils = scope.fils.filter(fil => !linked.has(fil.id)).slice(0, 30);
-  const start = Math.max(0, scope.crowded ? 0 : scope.from - 2);
+  const start = Math.max(0, scope.from - 2);
   const messages = scope.line.slice(start, scope.to).map((message, index) =>
     `<message n="${start + index + 1}" auteur="${(message.author ?? (message.role === "user" ? "Vous" : "IA")).replace(/"/g, "")}">\n${message.content.trim()}\n</message>`);
   const refused = (scope.memory?.proposals ?? []).filter(proposal => proposal.state === "refused" && !proposal.deleted && proposal.text).slice(-20);
@@ -520,6 +520,21 @@ export function tranches(line: { content: string }[], room: number, most = 24): 
   });
   if (line.length) cut.push({ from, to: line.length, tokens });
   return cut;
+}
+
+/**
+ * Where a review starts, by index in the line: after what was read. When the conversation no longer
+ * fits, at what the memory does not cover yet, so that its beginning gets distilled; unless
+ * distillations already wait for the person, which reading it again would not change.
+ */
+export function reviewStart(memory: ConversationMemory | undefined, line: { id: string }[], read: number, crowded: boolean): number {
+  if (!crowded || openProposals(memory).some(proposal => proposal.op === "distill")) return read;
+  return Math.min(read, covers(memory, line));
+}
+
+/** A review's tranches, from `from` to the end of the line, each fitting in `room` tokens. */
+export function reviewTranches(line: { content: string }[], from: number, room: number): { from: number; to: number; tokens: number }[] {
+  return tranches(line.slice(from), room).map(each => ({ from: each.from + from, to: each.to + from, tokens: each.tokens }));
 }
 
 function plain(text: string): string {

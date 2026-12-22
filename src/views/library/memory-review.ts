@@ -3,14 +3,14 @@ import { createFil, listFils, type Fil } from "../../data/fils";
 import { conversationLine } from "../../data/held-conversations";
 import {
   acceptProposal, kindLabel, liveItems, memoryRequest, openProposals, parseMemoryReply, refuseProposal,
-  type MemoryItem, type MemoryProposal, type ReviewScope
+  reviewStart, reviewTranches, tokensOf, type MemoryItem, type MemoryProposal, type ReviewScope
 } from "../../data/memory";
 import type { StoredArchive } from "../../data/schema";
 import { readArchive } from "../../data/store";
 import { openEngine, type EngineSession } from "./engines";
 import { reviewEngine, reviewSettings } from "./consultation-review";
 import { memorySaver, sourceLinks, type SaveMemory } from "./memory-panel";
-import { plannedSend } from "./memory-send";
+import { engineBudget, plannedSend } from "./memory-send";
 import { acceptAll, proposalGroups, refuseAll, rereadControl, type RereadTarget } from "./memory-reread";
 
 /**
@@ -73,25 +73,37 @@ export async function runMemoryReview(context: MemoryReviewContext, engine: Engi
     const read = archive.memory?.reviewedUpTo ? line.findIndex(message => message.id === archive.memory!.reviewedUpTo) + 1 : 0;
     const answering = context.answering();
     const crowded = !!answering && answering.kind !== "relay" && (await plannedSend(answering, archive, origin, "")).uncovered > 0;
-    const scope: ReviewScope = {
-      line, from: read, fils: (await folderFils(archive)).map(fil => ({ id: fil.id, statement: fil.statement })), crowded,
-      ...(archive.memory ? { memory: archive.memory } : {})
-    };
-    if (stopped) return note("Examen arrêté.");
-    session = open(engine);
-    const outcome = await session.reply(memoryRequest(scope), () => {});
-    if (outcome.status === "failed") return note("« " + engine.name + " » n’a pas pu examiner la conversation : " + outcome.reason);
-    if (outcome.status !== "done") return note("Examen arrêté.");
-    // Read again inside the save: the memory may have changed while the moteur read.
+    const fils = (await folderFils(archive)).map(fil => ({ id: fil.id, statement: fil.statement }));
+    const from = reviewStart(archive.memory, line, read, crowded);
+    if (from >= line.length) return note("Rien de nouveau à examiner.");
+    // What the moteur reads goes in tranches that fit in it, beside the instructions and the memory:
+    // a long stretch, or the beginning of a conversation that no longer fits, is never sent whole.
+    const bare = tokensOf(memoryRequest({ line: [], from: 0, to: 0, fils, crowded, ...(archive.memory ? { memory: archive.memory } : {}) }));
+    const cut = reviewTranches(line, from, Math.max(1_000, engineBudget(engine) - bare - 600));
+    const save = memorySaver(context.key, context.changed);
     let made = 0;
     let unfound = 0;
-    await memorySaver(context.key, context.changed)(memory => {
-      const parsed = parseMemoryReply(outcome.markdown ?? "", { ...scope, memory }, engine.name);
-      made = parsed.proposals.length;
-      unfound = parsed.unfound;
-      memory.proposals.push(...parsed.proposals);
-      memory.reviewedUpTo = line.at(-1)!.id;
-    });
+    for (const [index, tranche] of cut.entries()) {
+      const where = cut.length > 1 ? " (tranche " + (index + 1) + " sur " + cut.length + ")" : "";
+      if (stopped) return note("Examen arrêté" + where + ".");
+      const memory = (await readArchive(context.key))?.memory;
+      const scope: ReviewScope = { line, from: tranche.from, to: tranche.to, fils, crowded, ...(memory ? { memory } : {}) };
+      session = open(engine);
+      const outcome = await session.reply(memoryRequest(scope), () => {});
+      await session.close().catch(() => {});
+      session = undefined;
+      if (outcome.status === "failed") return note("« " + engine.name + " » n’a pas pu examiner la conversation" + where + " : " + outcome.reason);
+      if (outcome.status !== "done") return note("Examen arrêté" + where + ".");
+      // Read again inside the save: the memory may have changed while the moteur read.
+      await save(memory => {
+        const parsed = parseMemoryReply(outcome.markdown ?? "", { ...scope, memory }, engine.name);
+        made += parsed.proposals.length;
+        unfound += parsed.unfound;
+        memory.proposals.push(...parsed.proposals);
+        const before = memory.reviewedUpTo ? line.findIndex(message => message.id === memory.reviewedUpTo) : -1;
+        if (tranche.to - 1 > before) memory.reviewedUpTo = line[tranche.to - 1]!.id;
+      });
+    }
     return note((made ? made + (made > 1 ? " propositions" : " proposition") + " à examiner." : "Rien à changer dans la mémoire.") +
       (unfound ? " " + unfound + (unfound > 1 ? " autres écartées : leurs citations" : " autre écartée : sa citation") + " ne se retrouvai" + (unfound > 1 ? "ent" : "t") + " pas mot pour mot." : ""));
   } catch (error) {
