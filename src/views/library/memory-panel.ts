@@ -26,6 +26,8 @@ export interface MemoryPanelContext {
   itemFil?: (item: MemoryItem, archive: StoredArchive) => Promise<string>;
   /** « Nouvelle conversation », by hand: from the memory. */
   split?: (archive: StoredArchive) => void;
+  /** In place of the title: the reader's tabs (Analyste, Mémoire). */
+  tabs?: () => HTMLElement;
   /** Extra parts of the panel (proposals, fils), drawn after the items. */
   extras?: (archive: StoredArchive, line: { id: string }[], save: SaveMemory, redraw: () => void) => Promise<HTMLElement[]>;
 }
@@ -136,47 +138,57 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
   const others = items.filter(item => item.state !== "active");
 
   const head = element("header", "memory-head");
-  head.append(element("h2", "", "Mémoire"), button("×", "memory-close", closeMemoryPanel, "Fermer la mémoire"));
-  const lead = element("p", "memory-lead",
-    "Ce que Brinfolio sait de cette conversation. Un modèle local ou une API le reçoit avec les derniers échanges quand elle ne tient plus entière.");
+  head.append(context.tabs?.() ?? element("strong", "panel-title", "Mémoire"), button("×", "memory-close panel-close", closeMemoryPanel, "Fermer"));
+  head.querySelector(".memory-close")!.setAttribute("aria-label", "Fermer");
 
-  const sections: HTMLElement[] = [await sendSection(archive, origin, context.engine())];
-
-  // Items: active first, the others folded.
+  // Items: active first; the others folded; the form behind « + Ajouter ».
   const itemsBox = element("section", "memory-items");
-  itemsBox.append(element("h3", "", "Éléments" + (active.length ? " (" + active.length + ")" : "")));
-  if (!active.length) itemsBox.append(element("p", "memory-empty", "Aucun élément pour l’instant. Ajoutez ce qui doit rester su : une décision, une contrainte, une préférence."));
+  const add = addForm(save);
+  const itemsHead = element("div", "memory-section-head");
+  const adding = button("+ Ajouter", "memory-add-open", () => {
+    add.hidden = !add.hidden;
+    adding.setAttribute("aria-expanded", String(!add.hidden));
+    if (!add.hidden) add.querySelector("textarea")?.focus();
+  }, "Écrire ce qui doit rester su : une décision, une contrainte, une préférence…");
+  adding.setAttribute("aria-expanded", "false");
+  itemsHead.append(element("h3", "", "Éléments" + (active.length ? " · " + active.length : "")), adding);
+  itemsBox.append(itemsHead);
+  add.hidden = active.length > 0;
+  if (!add.hidden) adding.setAttribute("aria-expanded", "true");
+  if (!active.length) itemsBox.append(element("p", "memory-empty", "Rien encore. Notez ce qui doit rester su de cette conversation : une décision, une contrainte, une préférence. Ce que vous écrivez ici est à vous : rien à confirmer."));
+  itemsBox.append(add);
   const list = element("ul", "memory-list");
   const toFil = context.itemFil && (async (item: MemoryItem) => {
     const filId = await context.itemFil!(item, archive);
     await save(memory => { touchItem(memory, item.id, { filId }); });
   });
   for (const item of active) list.append(itemRow(item, line, context.root, save, toFil));
+  if (active.length) itemsBox.append(list);
   const covered = covers(memory, line);
-  itemsBox.append(list);
-  if (covered) itemsBox.append(element("p", "memory-covered", (covered > 1 ? "La mémoire couvre les messages 1 à " + covered + " : ils peuvent" : "La mémoire couvre le message 1 : il peut") +
+  if (covered) itemsBox.append(element("p", "memory-covered", (covered > 1 ? "Couvre les messages 1 à " + covered + " : ils peuvent" : "Couvre le message 1 : il peut") +
     " ne plus partir sans qu’on vous le demande."));
-  itemsBox.append(addForm(save));
-  if (context.split && (active.length || (archive.brins ?? []).some(brin => !brin.deleted))) {
-    itemsBox.append(button("Nouvelle conversation avec cette mémoire", "memory-split", () => context.split!(archive),
-      "Pour un nouveau sujet : une conversation dont le premier message reprend les éléments actifs et les brins"));
-  }
   if (others.length) {
     const fold = element("details", "memory-others");
-    fold.append(element("summary", "", "Remplacés, mis de côté, clos (" + others.length + ")"));
+    fold.append(element("summary", "", "Remplacés, mis de côté, clos · " + others.length));
     const rest = element("ul", "memory-list");
     for (const item of others) rest.append(itemRow(item, line, context.root, save));
     fold.append(rest);
     itemsBox.append(fold);
   }
 
-  // Extras (proposals, fils) come before the items: what waits for the person first.
+  // What waits for the person first, then what the memory holds, then what goes with it.
   const extras = context.extras ? await context.extras(archive, line, save, redraw) : [];
+  const status = await sendSection(archive, origin, context.engine());
   if (open?.key !== context.key) return;
-  sections.push(...extras.filter(node => node.classList.contains("memory-review")), itemsBox, brinsSection(archive, line, context.root),
-    ...extras.filter(node => !node.classList.contains("memory-review")));
   const body = element("div", "memory-body");
-  body.append(lead, ...sections);
+  body.append(status, ...extras.filter(node => node.classList.contains("memory-review")), itemsBox, brinsSection(archive, line, context.root),
+    ...extras.filter(node => !node.classList.contains("memory-review")));
+  if (context.split && (active.length || (archive.brins ?? []).some(brin => !brin.deleted))) {
+    const foot = element("p", "memory-foot");
+    foot.append("Un nouveau sujet ? ", button("Ouvrir une conversation avec cette mémoire", "memory-split", () => context.split!(archive),
+      "Une nouvelle conversation dont le premier message reprend les éléments actifs et les brins"));
+    body.append(foot);
+  }
   const scroll = panel.querySelector(".memory-body")?.scrollTop ?? 0;
   panel.replaceChildren(head, body);
   body.scrollTop = scroll;
@@ -243,7 +255,7 @@ function addForm(save: SaveMemory): HTMLElement {
   field.rows = 2;
   field.placeholder = "Ce qui doit rester su, en une phrase";
   field.setAttribute("aria-label", "Nouvel élément");
-  const add = element("button", "memory-add-button", "Ajouter");
+  const add = element("button", "memory-add-button primary", "Ajouter");
   add.type = "submit";
   const row = element("div", "memory-add-row");
   row.append(kind, add);
@@ -259,11 +271,11 @@ function addForm(save: SaveMemory): HTMLElement {
 
 function brinsSection(archive: StoredArchive, line: { id: string }[], root: ShadowRoot): HTMLElement {
   const brins = (archive.brins ?? []).filter(brin => !brin.deleted);
-  const box = element("section", "memory-brins");
-  box.append(element("h3", "", "Brins retenus" + (brins.length ? " (" + brins.length + ")" : "")));
+  const box = element("details", "memory-brins memory-fold");
+  box.append(element("summary", "", "Brins retenus" + (brins.length ? " · " + brins.length : "")));
   box.append(element("p", "memory-hint", brins.length
     ? "Ils en font partie d’office : quand leur message ne part plus, ils partent mot pour mot."
-    : "Les passages que vous retenez ici en feront partie d’office."));
+    : "Les passages que vous retenez dans la conversation en feront partie d’office."));
   const list = element("ul", "memory-list");
   for (const brin of brins.slice(0, 40)) {
     const row = element("li", "memory-item memory-brin");
@@ -277,25 +289,37 @@ function brinsSection(archive: StoredArchive, line: { id: string }[], root: Shad
   return box;
 }
 
-/** « Ce qui part »: for the moteur chosen, what it would receive now, and why. */
+/** « Ce qui part »: for the moteur chosen, what it would receive now, and how full it is. */
 async function sendSection(archive: StoredArchive, origin: StoredArchive | undefined, engine: Engine | undefined): Promise<HTMLElement> {
-  const box = element("section", "memory-send");
-  box.append(element("h3", "", "Ce qui part"));
+  const box = element("section", "memory-status");
+  const title = element("p", "memory-status-title");
+  box.append(title);
   if (!engine) {
-    box.append(element("p", "memory-hint", "Choisissez un moteur sous la conversation pour voir ce qu’il recevrait."));
+    title.textContent = "Ce qui part";
+    box.append(element("p", "memory-hint", "Choisissez qui répond sous la conversation pour voir ce qu’il recevrait."));
     return box;
   }
   if (engine.kind === "relay") {
-    box.append(element("p", "memory-hint", "« " + engine.name + " » est un site : il garde sa propre conversation, et reçoit en un message ce qu’il n’a pas vu."));
+    title.textContent = "Pour « " + engine.name + " »";
+    box.append(element("p", "memory-hint", "Un site garde sa propre conversation : il reçoit en un message ce qu’il n’en a pas vu."));
     return box;
   }
   const plan = await plannedSend(engine, archive, origin, "");
-  const fits = "sur les " + tokenCount(plan.budget) + " que « " + engine.name + " » lit avant de répondre";
-  const summary = !plan.cut
-    ? "Toute la conversation part, environ " + tokenCount(plan.tokens) + " tokens " + fits + "."
-    : "Les " + plan.kept + " derniers messages partent tels quels, la mémoire avant eux : environ " + tokenCount(plan.tokens) + " tokens " + fits +
-      ". Les " + plan.cut + " premiers ne partent pas" + (plan.uncovered ? " ; la mémoire n’en couvre pas " + plan.uncovered + ", on vous le demandera à l’envoi." : ", la mémoire les couvre.");
-  box.append(element("p", "memory-plan", summary));
+  title.textContent = "Pour « " + engine.name + " » : " + (!plan.cut ? "toute la conversation part" : "les " + plan.kept + " derniers messages et la mémoire");
+  box.dataset.state = !plan.cut ? "whole" : plan.uncovered ? "ask" : "covered";
+  const meter = element("div", "memory-meter");
+  const fill = element("span");
+  const share = Math.min(1, plan.tokens / plan.budget);
+  fill.style.width = Math.max(2, Math.round(share * 100)) + "%";
+  meter.append(fill);
+  meter.setAttribute("role", "meter");
+  meter.setAttribute("aria-valuemin", "0");
+  meter.setAttribute("aria-valuemax", String(plan.budget));
+  meter.setAttribute("aria-valuenow", String(plan.tokens));
+  meter.setAttribute("aria-label", "Place prise dans ce que le moteur lit");
+  box.append(meter, element("p", "memory-plan", "≈ " + tokenCount(plan.tokens) + " tokens sur " + tokenCount(plan.budget) +
+    (!plan.cut ? "." : ". Les " + plan.cut + " premiers messages ne partent pas" +
+      (plan.uncovered ? " ; la mémoire n’en couvre pas " + plan.uncovered + " : on vous le demandera à l’envoi." : " : la mémoire les couvre."))));
   if (plan.memoryText) {
     const fold = element("details", "memory-preview");
     fold.append(element("summary", "", "Voir la mémoire telle qu’elle part"), element("pre", "", plan.memoryText));
@@ -303,4 +327,3 @@ async function sendSection(archive: StoredArchive, origin: StoredArchive | undef
   }
   return box;
 }
-

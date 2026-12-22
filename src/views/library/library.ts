@@ -22,6 +22,7 @@ import { analystEnabled, closeReaderAnalyst, openReaderAnalyst } from "./reader-
 import { cutQuestion, planSummary, plannedSend, tokenCount as countTokens } from "./memory-send";
 import { closeMemoryPanel, drawMemory, memoryPanelOpen, openMemoryPanel, type MemoryPanelContext } from "./memory-panel";
 import { filFromItem, memoryExtras, reviewAfterAnswer, splitDraft, type MemoryReviewContext } from "./memory-review";
+import { panelTabs, type ReaderPanel } from "./reader-panels";
 import { ANALYST_BACKUP, analystInBackups, sourceKeys, listConsultations, updateConsultation, type Consultation } from "./consultations";
 import { archiveBaseName, safeFilename } from "../export/filename";
 import { activateReader, activateContent } from "../export/reader";
@@ -4298,10 +4299,20 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     parsed.querySelector(".brins-export")?.remove();
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
     prepareReader(root);
+    // The Analyste and « Mémoire » share the column beside the reading, with two tabs.
+    const panels: ReaderPanel[] = withAnalyst ? ["analyst", "memory"] : ["memory"];
+    const showPanel = (panel: ReaderPanel) => panel === "memory" ? openMemory() : askAnalyst();
     const askAnalyst = (passage?: string) => { closeMemoryPanel(); void openReaderAnalyst(byId("reader-analyst"), root, archive, {
       ...(passage ? { passage } : {}),
-      disable: () => void openReader(key, "", "", { keepPlace: true })
+      disable: () => void openReader(key, "", "", { keepPlace: true }),
+      tabs: panelTabs("analyst", panels, showPanel),
+      showMemory: () => openMemory(),
+      changed: () => void backgroundSync()
     }); };
+    const openMemory = () => {
+      closeReaderAnalyst();
+      if (!memoryPanelOpen(key)) void openMemoryPanel(byId("reader-memory"), memoryShown!);
+    };
     (root as ShadowRoot & { bfAskAnalyst?: ((article: HTMLElement, passage: string) => void) | undefined }).bfAskAnalyst = withAnalyst
       ? (article, passage) => askAnalyst((article.classList.contains("user") ? "Question" : "Réponse") + "\n" + passage) : undefined;
     activateReader(root, readerControls, activateContent, evaluateDilExpression);
@@ -4390,6 +4401,7 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       key, root,
       engine: () => talk ? talkEngines().find(each => each.id === talk!.engineId) : undefined,
       changed: () => void backgroundSync(),
+      tabs: () => panelTabs("memory", panels, showPanel),
       itemFil: async (item, current) => (await filFromItem(current, item)).id,
       split: current => {
         const { lead, draft } = splitDraft(current);

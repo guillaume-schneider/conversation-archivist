@@ -13,7 +13,6 @@ import "./analyst-panel.css";
 
 /** « Afficher l’Analyste »: one setting for both readers, on unless unticked. */
 export const ANALYST_ENABLED = "consultation-analyst-enabled";
-const INTRO_SEEN = "analyst-intro-seen";
 
 export async function analystEnabled() {
   return await getSetting(ANALYST_ENABLED) !== false;
@@ -40,9 +39,13 @@ export interface AnalystSource {
    * Ready-made requests: each fills the draft, nothing is sent. `context` names what the request is about:
    * at the start of a dialogue, if nothing has been joined yet, it is joined with it, in view in the draft.
    */
-  requests: { label: string; text: string; context?: string }[];
-  /** Decisions the person confirmed, local to this source. */
-  decisions: { list(): string[]; save(next: string[]): Promise<void> };
+  requests: { label: string; text: string; context?: string; hint?: string }[];
+  /** Decisions the person confirmed, local to this source; none: the reader keeps them in the conversation's memory. */
+  decisions?: { list(): string[]; save(next: string[]): Promise<void> };
+  /** In place of the title: the reader's tabs (Analyste, Mémoire). */
+  tabs?: HTMLElement;
+  /** A button beside « + Contexte », such as « Mémoire » in the reader. */
+  tool?: HTMLButtonElement;
   /** The first draft, and what to show with it before anything is sent. */
   start(field: HTMLTextAreaElement, notice: HTMLElement, update: () => void): void;
   /** A draft asked for by the reader, such as a selected passage: it replaces any other. */
@@ -58,27 +61,28 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   dialog.classList.add("analyst");
   dialog.setAttribute("aria-label", source.label);
   dialog.innerHTML = `
-    <div class="compare-bar"><strong>✧ Analyste</strong><button data-dismiss>Fermer</button></div>
+    <div class="compare-bar analyst-head"><strong class="analyst-title">✧ Analyste</strong><button type="button" data-dismiss class="panel-close" aria-label="Fermer" title="Fermer">×</button></div>
     <div class="compare-history"></div>
     <form>
+      <div class="decision-list" hidden></div>
+      <label class="analyst-field"><span class="analyst-field-label">Texte transmis à l’analyste uniquement</span>
+        <textarea rows="5" required></textarea>
+      </label>
       <div class="compare-bar analyst-tools">
         <select aria-label="Insérer un contexte"><option value="">+ Contexte</option></select>
         <button type="button" data-decisions>Décisions</button>
       </div>
-      <div class="decision-list" hidden></div>
-      <label>Texte transmis à l’analyste uniquement
-        <textarea rows="7" required></textarea>
-      </label>
-      <div class="compare-bar">
+      <div class="compare-bar analyst-send">
         <select required aria-label="Moteur de l’analyste"><option value="">Choisir un moteur</option></select>
-        <button type="button" data-stop hidden>Arrêter le suivi</button>
+        <button type="button" data-stop hidden>Arrêter</button>
         <button type="submit">Envoyer</button>
       </div>
     </form>`;
   const kit = document.createElement("style");
   kit.textContent = "@scope (.analyst) {" + components + "}";
   dialog.prepend(kit);
-  const close = dialog.querySelector("button")!;
+  if (source.tabs) dialog.querySelector(".analyst-title")!.replaceWith(source.tabs);
+  const close = dialog.querySelector<HTMLButtonElement>("[data-dismiss]")!;
   const form = dialog.querySelector("form")!;
   const field = form.querySelector("textarea")!;
   const select = form.querySelector<HTMLSelectElement>('[aria-label="Moteur de l’analyste"]')!;
@@ -88,6 +92,8 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   const send = form.querySelector<HTMLButtonElement>("[type=submit]")!;
   const stop = form.querySelector<HTMLButtonElement>("[data-stop]")!;
   const history = dialog.querySelector<HTMLElement>(".compare-history")!;
+  if (!source.decisions) memory.remove();
+  if (source.tool) form.querySelector(".analyst-tools")!.append(source.tool);
   // The engines, read once: a dialogue whose engine was deleted since shows it, and cannot go on.
   let engines: Engine[] = [];
   const chosen = () => engines.find(engine => engine.id === select.value);
@@ -122,7 +128,7 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     context.value = "";
   };
   async function change(index: number, remove = false) {
-    if (run || saving) return;
+    if (run || saving || !source.decisions) return;
     const next = [...source.decisions.list()];
     if (remove) next.splice(index, 1);
     else {
@@ -142,9 +148,10 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
     source.contexts.forEach((choice, i) => { context.options[i + 1]!.disabled = !(choice.available ? choice.available() : choice.text()); });
   }
   function displayDecisions() {
+    displayContexts();
+    if (!source.decisions) return;
     const list = source.decisions.list();
     memory.textContent = "Décisions · " + list.length;
-    displayContexts();
     decisions.replaceChildren("Locales à ce dialogue. Utilisez « + Contexte » pour les joindre au brouillon.");
     list.forEach((text, i) => {
       const line = document.createElement("p");
@@ -155,17 +162,31 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   }
   displayDecisions();
   memory.onclick = () => { decisions.hidden = !decisions.hidden; };
+  // Ways to start, shown with the first draft. A request speaks of « the joined conversation »: at
+  // a dialogue's start, it joins it if nothing is. Later questions go on the same thread, where the site has it.
   const ideas = document.createElement("div");
-  ideas.className = "compare-bar analyst-tools";
-  // A request speaks of « the joined conversation »: at a dialogue's start, it joins it if nothing is.
-  // Later questions go on the same thread, where the site already has it.
-  ideas.append(...source.requests.map(request => action(request.label, () => {
-    const fresh = !continues(source.history()?.at(-1)?.answers[0]);
-    const about = fresh && !joined && request.context ? source.contexts.find(each => each.id === request.context)?.text() : "";
-    if (about) joined = true;
-    insert(...(about ? [about] : []), request.text);
-  })));
-  form.querySelector("label")!.before(ideas);
+  ideas.className = "analyst-ideas";
+  ideas.append(...source.requests.map(request => {
+    const idea = document.createElement("button");
+    idea.type = "button";
+    idea.className = "analyst-idea";
+    const name = document.createElement("strong");
+    name.textContent = request.label;
+    idea.append(name);
+    if (request.hint) {
+      const hint = document.createElement("span");
+      hint.textContent = request.hint;
+      idea.append(hint);
+    }
+    idea.title = "Écrit la demande dans le champ ; rien ne part avant « Envoyer »";
+    idea.onclick = () => {
+      const fresh = !continues(source.history()?.at(-1)?.answers[0]);
+      const about = fresh && !joined && request.context ? source.contexts.find(each => each.id === request.context)?.text() : "";
+      if (about) joined = true;
+      insert(...(about ? [about] : []), request.text);
+    };
+    return idea;
+  }));
   // What the draft weighs, said before it is sent: nothing is ever cut without the person.
   const volume = document.createElement("small");
   volume.className = "analyst-volume";
@@ -215,30 +236,13 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   off.textContent = "Désactiver l’Analyste";
   off.title = "Retire l’Analyste des lecteurs. Ses échanges restent gardés ; le réglage est dans Paramètres → Analyste.";
   off.onclick = () => void switchOff();
-  void getSetting(INTRO_SEEN).then(seen => {
-    if (seen || !history.isConnected) return;
-    const box = document.createElement("div");
-    box.className = "analyst-intro";
-    const text = document.createElement("p");
-    text.textContent = "L’Analyste discute de ce que vous lisez avec l’IA de votre choix, dans une conversation séparée. " +
-      "Rien ne part avant « Envoyer » : vous relisez le texte transmis et choisissez le site. Ses échanges restent liés à ce que vous lisez.";
-    const ok = document.createElement("button");
-    ok.type = "button";
-    ok.textContent = "Compris";
-    ok.onclick = () => { box.remove(); void setSetting(INTRO_SEEN, true); };
-    const no = document.createElement("button");
-    no.type = "button";
-    no.textContent = "Désactiver l’Analyste";
-    no.onclick = () => void switchOff();
-    box.append(text, ok, no);
-    history.prepend(box);
-  });
   function update() {
     off.disabled = !!run || saving;
     const last = source.history()?.at(-1)?.answers[0];
     if (continues(last)) select.value = answerEngine(last!).id;
     select.disabled = !!run || continues(last);
     close.disabled = field.disabled = context.disabled = memory.disabled = !!run || saving;
+    if (source.tool) source.tool.disabled = !!run || saving;
     for (const button of ideas.querySelectorAll("button")) button.disabled = !!run || saving;
     stop.hidden = !run;
     if (listed && listed !== select.value) {
@@ -288,13 +292,23 @@ export async function openAnalystPanel(dialog: HTMLElement, source: AnalystSourc
   }
   source.history()?.forEach(append);
   if (!continues(source.history()?.at(-1)?.answers[0])) {
+    // The first draft: what it is about, what the Analyste does, and ways to start.
     const notice = document.createElement("div");
     notice.className = "analysis-preview";
-    notice.textContent = "Le moteur choisi recevra ce brouillon dans une nouvelle conversation, avec le modèle choisi. Retirez les passages que vous ne souhaitez pas partager.";
-    history.append(notice);
     const topic = document.createElement("h3");
     topic.textContent = source.topic;
-    notice.prepend(topic);
+    const said = document.createElement("p");
+    said.className = "analyst-lead";
+    said.textContent = "Discutez-en avec l’IA de votre choix, dans un dialogue à part. Rien ne part avant « Envoyer » : " +
+      "vous relisez le texte transmis, et retirez ce que vous ne voulez pas partager.";
+    notice.append(topic, said);
+    if (source.requests.length) {
+      const begin = document.createElement("p");
+      begin.className = "analyst-ideas-title";
+      begin.textContent = "Pour commencer";
+      notice.append(begin, ideas);
+    }
+    history.append(notice);
     if (!source.draft) source.start(field, notice, update);
     joined ||= !!field.value.trim();
   }

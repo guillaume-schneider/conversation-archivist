@@ -302,10 +302,12 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   assert.equal(panel.getAttribute("aria-label"), "Analyste de la conversation");
   assert.equal(panel.querySelector(".analysis-preview h3").textContent, "Hébergement");
   assert.equal(panel.querySelector("textarea").value, "", "no draft sent or written for the person");
-  await until(() => panel.querySelector(".analyst-intro"), "said once what it does");
+  assert.match(panel.querySelector(".analyst-lead").textContent, /Rien ne part avant « Envoyer »/, "says what it does");
+  assert.deepEqual([...panel.querySelectorAll(".panel-tabs [role=tab]")].map(tab => [tab.textContent, tab.getAttribute("aria-selected")]),
+    [["✧ Analyste", "true"], ["Mémoire", "false"]], "beside « Mémoire », as tabs");
   // A request speaks of the conversation: at the start it joins it, in view, before the request itself.
   const field = panel.querySelector("textarea");
-  const ask = label => [...panel.querySelectorAll("form .analyst-tools button")].find(b => b.textContent === label).click();
+  const ask = label => [...panel.querySelectorAll(".analyst-ideas .analyst-idea")].find(b => b.querySelector("strong").textContent === label).click();
   ask("Retrouver");
   assert.match(field.value, /^---\ntitre: "Hébergement"[\s\S]*100 Go[\s\S]*\n\nTraite la conversation ci-dessus[\s\S]*Retrouve /);
   // Joined once: a second request adds only its words.
@@ -321,7 +323,9 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   context.onchange();
   assert.match(panel.querySelector("textarea").value, /100 Go/);
   assert.match(panel.querySelector(".analyst-volume").textContent, /^≈ \d+ tokens$/, "the draft's weight, before sending");
-  assert.deepEqual([...panel.querySelectorAll("form .analyst-tools")[1].querySelectorAll("button")].map(b => b.textContent), ["Retrouver", "Critiquer", "Distiller", "Extraire"]);
+  assert.deepEqual([...panel.querySelectorAll(".analyst-idea strong")].map(b => b.textContent), ["Retrouver", "Critiquer", "Distiller", "Extraire"]);
+  assert.equal(panel.querySelector("[data-decisions]"), null, "decisions are the conversation's memory");
+  assert.equal(panel.querySelector(".analyst-memory").textContent, "Mémoire · 0");
   assert.equal(panel.querySelector('option[value="last-3"]').disabled, true, "too short for three exchanges");
   // A range: numbered as in the whole conversation.
   panel.querySelector("textarea").value = "";
@@ -336,8 +340,6 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   // ✧ under a message, panel open: its text joins the draft.
   host.shadowRoot.querySelector('#a1 .bf-message-tools button[aria-label^="Demander"]').click();
   assert.match(panel.querySelector("textarea").value, /Réponse\nL’offre gratuite/);
-  panel.querySelector(".analyst-intro button").click();
-  assert.equal(panel.querySelector(".analyst-intro"), null);
   panel.querySelector("[data-dismiss]").click();
   await until(() => panel.hidden, "closed");
   assert.equal(doc.body.classList.contains("analyst-open"), false);
@@ -345,7 +347,13 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   // Opened again: no introduction; « Désactiver l’Analyste » takes it out of the reader.
   open.click();
   await until(() => !panel.hidden, "open again");
-  assert.equal(panel.querySelector(".analyst-intro"), null);
+  // The « Mémoire » tab takes its place in the column, and the Analyste's tab brings it back.
+  panel.querySelector('.panel-tabs [data-panel="memory"]').click();
+  const memory = doc.getElementById("reader-memory");
+  await until(() => !memory.hidden && panel.hidden && memory.querySelector(".panel-tabs"), "« Mémoire » in its place");
+  memory.querySelector('.panel-tabs [data-panel="analyst"]').click();
+  await until(() => memory.hidden && !panel.hidden, "the Analyste back");
+  await until(() => panel.querySelector(".analyst-off"), "drawn again");
   panel.querySelector(".analyst-off").click();
   await until(() => panel.hidden && doc.querySelector(".reader-analyst-open")?.hidden, "switched off");
   await until(() => host.shadowRoot?.querySelector("#a1 .bf-message-tools"), "reader shown again");

@@ -39,7 +39,7 @@ export function cutQuestion(engine: Engine, plan: SendPlan): { title: string; te
       "« " + engine.name + " » lit environ " + tokenCount(plan.budget) + " tokens avant de répondre ; la conversation entière en ferait " + tokenCount(plan.whole) + ".",
       "Recommandé : envoyer " + kept + memory + ". Les " + plan.cut + " premiers messages restent dans l’archive" +
         (plan.recalled.length ? " ; " + plan.recalled.length + " passage" + (plan.recalled.length > 1 ? "s" : "") + " ancien" + (plan.recalled.length > 1 ? "s" : "") + " proche" + (plan.recalled.length > 1 ? "s" : "") + " de votre question " + (plan.recalled.length > 1 ? "sont repris" : "est repris") + " mot pour mot." : "."),
-      "Pour que la mémoire couvre ce début, ouvrez « Mémoire » et lancez « Examiner la conversation » : chaque changement vous sera proposé avec sa raison."
+      "Pour que la mémoire couvre ce début, ouvrez « Mémoire » et lancez « Examiner » : chaque changement vous sera proposé avec sa raison."
     ],
     ok: plan.kept ? "Envoyer les " + plan.kept + " derniers messages" : "Envoyer la question seule"
   };

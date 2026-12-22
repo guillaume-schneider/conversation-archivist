@@ -178,7 +178,8 @@ export function memoryExtras(context: MemoryReviewContext, root: ShadowRoot) {
     // « À examiner »
     const review = element("section", "memory-review");
     const proposals = openProposals(archive.memory);
-    review.append(element("h3", "", "À examiner" + (proposals.length ? " (" + proposals.length + ")" : "")));
+    const reviewHead = element("div", "memory-section-head");
+    review.append(reviewHead);
     const busy = reviewing(context.key);
     const found = await memoryEngine(context.engines());
     const run = button(busy ? "Examen par « " + busy + " »…" : "Examiner la conversation", "memory-run", () => {
@@ -188,9 +189,12 @@ export function memoryExtras(context: MemoryReviewContext, root: ShadowRoot) {
       void runMemoryReview(context, found.engine).then(redraw);
     }, "engine" in found ? "« " + found.engine.name + " » propose ; rien ne change sans votre accord" : "");
     run.disabled = !!busy || !("engine" in found);
-    review.append(element("p", "memory-hint", "engine" in found
-      ? "« " + found.engine.name + " » propose des changements, chacun avec sa raison et ses passages ; rien ne change sans votre accord."
-      : found.reason), run, say);
+    run.textContent = busy ? "Examen par « " + busy + " »…" : "Examiner";
+    reviewHead.append(element("h3", "", "À examiner" + (proposals.length ? " · " + proposals.length : "")), run);
+    if (!("engine" in found)) review.append(element("p", "memory-hint", found.reason));
+    else if (!proposals.length && !say.textContent) review.append(element("p", "memory-hint",
+      "Rien en attente. « " + found.engine.name + " » relit la conversation après vos échanges et propose ce qui change ; rien ne change sans votre accord."));
+    review.append(say);
     const list = element("ul", "memory-list");
     for (const proposal of proposals) list.append(proposalCard(proposal, items, fils, line, root, {
       accept: async edited => {
@@ -213,8 +217,9 @@ export function memoryExtras(context: MemoryReviewContext, root: ShadowRoot) {
 
     // « Fils reliés »: in what is sent; linked or made by hand, by the person.
     const linked = new Set(archive.memory?.links ?? []);
-    const filsBox = element("section", "memory-fils");
-    filsBox.append(element("h3", "", "Fils reliés" + (linked.size ? " (" + linked.size + ")" : "")));
+    const filsBox = element("details", "memory-fils memory-fold");
+    filsBox.open = linked.size > 0;
+    filsBox.append(element("summary", "", "Fils reliés" + (linked.size ? " · " + linked.size : "")));
     filsBox.append(element("p", "memory-hint", "Leur énoncé part avec la mémoire : le savoir établi du dossier, sans recopier la conversation."));
     const filList = element("ul", "memory-list");
     for (const fil of fils.filter(each => linked.has(each.id))) {
