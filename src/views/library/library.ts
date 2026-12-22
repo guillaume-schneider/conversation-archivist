@@ -2,8 +2,8 @@ import { answerName, engineRef, implicitEngines, isLocalUrl, relayEngine, type E
 import { listEngines } from "../../data/engines";
 import { canAnswer, openEngine, prepareEngine, type EngineSession } from "./engines";
 import { knownChoices } from "./site-models";
-import { addEngineLink, engineFace, engineGroupBox, groupEngines } from "./engine-cards";
-import { choiceLabel, drawWho, engineGroup, engineIcon, engineTone, rememberRecent, type SiteMenu, type WhoChoice, type WhoPreview } from "./who-answers";
+import { addEngineLink, drawEngineSearch } from "./engine-search";
+import { choiceLabel, drawWho, engineGroup, engineIcon, engineTone, recentChoices, rememberRecent, type SiteMenu, type WhoChoice, type WhoPreview } from "./who-answers";
 import { costOf, monthOf, usageOf } from "../../data/engine-usage";
 import { catchUpMessage, CATCH_UP_LIMIT, continuedHistory, conversationLine, HELD, lastEngineId, newHeldConversation, siteThread, unseen, withExchange } from "../../data/held-conversations";
 import { CONSULTATIONS_FILE, serializeConsultations } from "../../sync/consultations";
@@ -56,7 +56,6 @@ import type { RelayChoices } from "../../capture/relay";
 import { readerStyles } from "../export/reader-styles";
 import replyBoxStyles from "./reply-box.css?raw";
 import relayStyles from "./relay.css?raw";
-import engineCardStyles from "./engine-cards.css?raw";
 import { endBrins, flashBrin, prepareReader, showBrins } from "./brin-reader";
 import { setUpPicker } from "./brin-picker";
 import { openGather } from "./gather-dialog";
@@ -2891,10 +2890,42 @@ function listed(names: string[]): string {
   return names.length > 1 ? names.slice(0, -1).join(", ") + " et " + names.at(-1) : names[0] ?? "";
 }
 
+/** The models known for a moteur on this device, without asking it: a site's as last read, a moteur's own. */
+function knownModels(engine: Engine): string[] {
+  const read = engine.kind === "relay" ? knownMenu(engine)?.models.map(each => each.label) ?? [] : [];
+  const recent = recentChoices().filter(each => each.engineId === engine.id).flatMap(each => each.model ? [each.model] : []);
+  return [...new Set([...(engine.model ? [engine.model] : []), ...read, ...recent])];
+}
+
+/**
+ * A moteur added: with the settings it was used with last. Already asked: the same settings would
+ * make no sense, so another model is offered, and its panel opens at once.
+ */
+function addPick(choice: WhoChoice, replacing?: number): { pick: Pick; settle: boolean } {
+  const others = composePicks.filter((_, index) => index !== replacing);
+  const twice = others.some(each => each.engineId === choice.engineId);
+  const last = recentChoices().find(each => each.engineId === choice.engineId);
+  const pick: Pick = choice.model || choice.power ? { ...choice } : { engineId: choice.engineId, ...(last?.model ? { model: last.model } : {}), ...(last?.power ? { power: last.power } : {}) };
+  if (twice && !choice.model) {
+    const engine = composable().find(each => each.id === choice.engineId);
+    const taken = others.filter(each => each.engineId === choice.engineId).map(each => each.model ?? engine?.model);
+    const other = engine && knownModels(engine).find(model => !taken.includes(model));
+    if (other) pick.model = other;
+    else delete pick.model;
+  }
+  return { pick, settle: twice };
+}
+
+/** The panel to open as the page is drawn again: a voice to settle, or the search. */
+let composeOpen: number | "search" | undefined;
+
 async function openComposer(wanted: string, folder: string, tag: string): Promise<void> {
   const asked = wanted.split(",").map(each => engineFrom(each)).filter((each): each is Engine => !!each);
-  // The same moteurs as on the page shown: their settings stay; otherwise each as it is.
-  if (composePicks.map(each => each.engineId).join() !== asked.map(each => each.id).join()) composePicks = asked.map(each => ({ engineId: each.id }));
+  // The same moteurs as on the page shown: their settings stay; otherwise each with its last ones.
+  if (composePicks.map(each => each.engineId).join() !== asked.map(each => each.id).join()) {
+    composePicks = [];
+    for (const each of asked) composePicks.push(addPick({ engineId: each.id }).pick);
+  }
   const multi = composePicks.length > 1;
   const engine = asked[0];
   const provider = (engine ? engine.site ?? HELD : wanted) as ArchiveSummary["provider"];
@@ -2908,75 +2939,16 @@ async function openComposer(wanted: string, folder: string, tag: string): Promis
   document.title = kind + " · Mes archives";
   byId("reader-title").textContent = kind;
   reader.querySelector(".reader-actions")!.replaceChildren();
-  const name = multi ? listed(composePicks.map(pickLabel)) : engine?.name ?? providers[provider] ?? provider;
+  const names = composePicks.map(each => composable().find(item => item.id === each.engineId)?.name ?? each.engineId);
+  const name = multi ? composePicks.length > 3 ? composePicks.length + " moteurs" : listed(new Set(names).size < names.length ? composePicks.map(pickLabel) : names)
+    : engine?.name ?? providers[provider] ?? provider;
   const style = document.createElement("style");
   style.textContent = readerStyles;
   const main = document.createElement("main");
   main.className = "composing";
-  main.innerHTML = '<div class="thread"><div class="heading"><div class="compose-eyebrow compose-only"></div><h1></h1><p class="compose-only"></p></div>' +
-    '<div class="sites compose-only" role="group" aria-label="Qui répond"></div></div>';
+  main.innerHTML = '<div class="thread"><div class="heading"><div class="compose-eyebrow compose-only"></div><h1></h1><p class="compose-only"></p></div></div>';
   main.querySelector(".compose-eyebrow")!.textContent = kind;
   const thread = main.querySelector(".thread")!;
-  const sites = main.querySelector(".sites")!;
-  const chosenPlace = () => ({ folder: composeControls?.folder.value ?? folder, tag: cleanTag(composeControls?.tag.value ?? tag) });
-  /** The page again, for other moteurs: the draft, the folder and the tag stay. */
-  const recompose = (picks: Pick[]) => {
-    if (relay?.sending || talk?.session || !picks.length) return;
-    composePicks = picks;
-    const chosen = chosenPlace();
-    const next = picks.map(each => engineParam(composable().find(item => item.id === each.engineId)!)).join(",");
-    const params = new URLSearchParams({ new: next });
-    if (chosen.folder) params.set("folder", chosen.folder);
-    if (chosen.tag) params.set("tag", chosen.tag);
-    history.replaceState(null, "", "?" + params.toString());
-    void openComposer(next, chosen.folder, chosen.tag);
-  };
-  // The moteurs by where they answer: a click asks this one; « + » adds it, for a consultation.
-  for (const [group, engines] of groupEngines(composable())) {
-    const { box, items } = engineGroupBox(group);
-    for (const each of engines) items.append(engineChoice(each));
-    sites.append(box);
-  }
-  const add = addEngineLink();
-  add.addEventListener("click", event => {
-    event.preventDefault();
-    history.pushState(null, "", add.getAttribute("href")!);
-    void route();
-  });
-  sites.append(add);
-  function engineChoice(each: Engine): HTMLElement {
-    const times = composePicks.filter(pick => pick.engineId === each.id).length;
-    const wrap = document.createElement("div");
-    wrap.className = "engine-pick";
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "engine-card";
-    button.dataset.provider = each.site ?? HELD;
-    button.dataset.engine = each.id;
-    button.setAttribute("aria-pressed", String(times > 0));
-    button.title = "Demander à " + each.name + " seulement (Ctrl + clic : l’ajouter)";
-    button.append(...engineFace(each));
-    if (times > 1) {
-      const count = document.createElement("span");
-      count.className = "engine-count";
-      count.textContent = "×" + times;
-      button.append(count);
-    }
-    button.addEventListener("click", event => {
-      if (event.ctrlKey || event.metaKey) return recompose([...composePicks, { engineId: each.id }]);
-      if (!multi && each.id === engine?.id) return;
-      recompose([{ engineId: each.id }]);
-    });
-    const more = document.createElement("button");
-    more.type = "button";
-    more.className = "engine-more";
-    more.textContent = "+";
-    more.setAttribute("aria-label", "Ajouter " + each.name + " à la question");
-    more.title = times ? "Demander aussi à " + each.name + ", réglé autrement" : "Demander aussi à " + each.name;
-    more.addEventListener("click", () => recompose([...composePicks, { engineId: each.id }]));
-    wrap.append(button, more);
-    return wrap;
-  }
   main.querySelector("h1")!.textContent = "Que voulez-vous demander à " + name + " ?";
   const root = readerRoot();
   endBrins();
@@ -2986,22 +2958,25 @@ async function openComposer(wanted: string, folder: string, tag: string): Promis
   if (talk && (multi || !local || talk.key || talk.session)) endRelay();
   const intro = main.querySelector(".heading p")!;
   if (!engine) {
-    intro.textContent = "Ce site ne permet pas encore d’ouvrir une conversation d’ici.";
+    intro.textContent = composable().length ? "Ce site ne permet pas encore d’ouvrir une conversation d’ici." : "Aucun moteur ne peut répondre ici : déclarez un modèle local ou une API dans Paramètres → Moteurs.";
     return;
   }
   const only = composePicks[0];
-  const fixed = [only?.model ?? engine.model, only?.power ?? engine.power].filter(Boolean).join(" · ");
+  const model = only?.model ?? engine.model, power = only?.power ?? engine.power;
   if (multi) {
     intro.textContent = "Une consultation : chacun répond dans sa propre conversation, et les réponses s’affichent côte à côte dans une seule archive.";
     localStorage.setItem(LAST_PICKS, JSON.stringify(composePicks));
   } else if (local) {
     const where = isLocalUrl(engine.url) ? "sur cette machine" : "depuis " + (URL.parse(engine.url ?? "")?.host ?? engine.url);
     intro.textContent = "La conversation est tenue ici, dans Brinfolio : " + name + " répond " + where +
-      ((only?.model ?? engine.model) ? " avec " + (only?.model ?? engine.model) : "") + ", et chaque réponse est gardée telle qu’il l’a écrite.";
+      (model ? " avec " + model : "") + ", et chaque réponse est gardée telle qu’il l’a écrite.";
     talk ??= { key: undefined, engineId: engine.id };
     if (only?.model) talk.model = only.model;
+    else delete talk.model;
     if (only?.power) talk.power = only.power;
+    else delete talk.power;
   } else {
+    const fixed = [model, power].filter(Boolean).join(" · ");
     intro.textContent = "La conversation s’ouvre sur " + new URL(newConversationUrls[provider]!).host +
       (fixed ? " avec " + fixed : "") + " dans une fenêtre en arrière-plan, et s’archive à chaque réponse.";
   }
@@ -3009,87 +2984,190 @@ async function openComposer(wanted: string, folder: string, tag: string): Promis
     localStorage.setItem(LAST_SITE, engineParam(engine));
     localStorage.removeItem(LAST_PICKS);
   }
-  if (!multi && !relay && !local) {
-    relay = RelaySession.fresh(provider);
-    const model = only?.model ?? engine.model, power = only?.power ?? engine.power;
+  if (!multi && !local) {
+    relay ??= RelaySession.fresh(provider);
     composerSetup = { session: relay, engineId: engine.id, ...(model ? { model } : {}), ...(power ? { power } : {}) };
   }
-  mountRelay(root, multi ? "Écrire à tous…" : "Écrire à " + name + "…", "", multi ? "Écrire à " + name : "Écrire à " + name, true);
+  mountRelay(root, multi ? "Écrire à tous…" : "Écrire à " + name + "…", "", "Écrire à " + name, true);
   relayForm.classList.toggle("multi", multi);
-  if (multi) relayForm.before(voicesRow(recompose));
+  relayForm.classList.add("picks");
+  const chosenPlace = () => ({ folder: composeControls?.folder.value ?? folder, tag: cleanTag(composeControls?.tag.value ?? tag) });
+  /** The page again, for other voices: the draft, the folder and the tag stay. */
+  const recompose = (picks: Pick[], open?: number | "search") => {
+    if (relay?.sending || talk?.session || !picks.length) return;
+    composePicks = picks;
+    composeOpen = open;
+    const chosen = chosenPlace();
+    const next = picks.map(each => engineParam(composable().find(item => item.id === each.engineId)!)).join(",");
+    const params = new URLSearchParams({ new: next });
+    if (chosen.folder) params.set("folder", chosen.folder);
+    if (chosen.tag) params.set("tag", chosen.tag);
+    history.replaceState(null, "", "?" + params.toString());
+    void openComposer(next, chosen.folder, chosen.tag);
+  };
+  relayForm.querySelector(".compose-voices")?.remove();
+  relayForm.querySelector(".relay-model-wrap")!.before(voicesRow(recompose));
+  const hint = document.createElement("p");
+  hint.className = "compose-hint compose-only";
+  hint.textContent = multi ? "Chaque pastille se règle à part ; à une seule, la question redevient une conversation."
+    : "« ＋ Ajouter » un autre moteur, ou le même réglé autrement, en fait une consultation.";
+  relayForm.after(hint);
   thread.append(composePlaceRow(folder, tag));
   relayText.value = draft;
   relayText.focus();
   // A gathered text (a folio, …) waits under its first line: the question goes there.
   if (composeCaret !== undefined && draft) relayText.setSelectionRange(composeCaret, composeCaret);
   composeCaret = undefined;
+  const open = composeOpen;
+  composeOpen = undefined;
+  if (open === "search") relayForm.querySelector<HTMLElement>(".compose-add")?.click();
+  else if (open !== undefined) relayForm.querySelectorAll<HTMLElement>(".compose-voice")[open]?.click();
 }
 
-/**
- * A consultation's voices, above its question: each its moteur, model and power, set in « Qui
- * répond », or taken away; two at least.
- */
-function voicesRow(recompose: (picks: Pick[]) => void): HTMLElement {
-  const row = document.createElement("div");
-  row.className = "compose-voices compose-only";
-  row.setAttribute("role", "list");
+/** The voices, in the composer's tools: each opens « Qui répond » for it; « ＋ Ajouter » finds another. */
+function voicesRow(recompose: (picks: Pick[], open?: number | "search") => void): HTMLElement {
+  const row = document.createElement("span");
+  row.className = "compose-voices";
+  row.setAttribute("role", "group");
   row.setAttribute("aria-label", "Destinataires");
   composePicks.forEach((pick, index) => {
     const engine = composable().find(each => each.id === pick.engineId);
     if (!engine) return;
-    const item = document.createElement("span");
-    item.className = "compose-voice";
-    item.setAttribute("role", "listitem");
-    item.dataset.tone = engineTone(engine);
     const chip = document.createElement("button");
     chip.type = "button";
-    chip.className = "compose-voice-chip";
-    chip.append(engineIcon(engine, 15), pickLabel(pick));
-    chip.title = "Choisir le modèle et la puissance de " + engine.name;
-    chip.addEventListener("click", () => openPickWho(pick, chip, () => recompose([...composePicks])));
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "compose-voice-remove";
-    remove.textContent = "×";
-    remove.setAttribute("aria-label", "Retirer " + pickLabel(pick));
-    remove.addEventListener("click", () => recompose(composePicks.filter((_, at) => at !== index)));
-    item.append(chip, remove);
-    row.append(item);
+    chip.className = "compose-voice";
+    chip.dataset.engine = engine.id;
+    chip.dataset.tone = engineTone(engine);
+    chip.setAttribute("aria-haspopup", "dialog");
+    chip.setAttribute("aria-expanded", "false");
+    const label = pickLabel(pick);
+    const meta = label.slice(engine.name.length).replace(/^ · /, "");
+    chip.append(engineIcon(engine, 15), engine.name);
+    if (meta) {
+      const small = document.createElement("span");
+      small.className = "compose-voice-meta";
+      small.textContent = meta;
+      chip.append(small);
+    }
+    chip.title = "Modèle et puissance de " + label;
+    chip.addEventListener("click", () => openPickWho(index, chip, recompose));
+    row.append(chip);
   });
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "compose-add";
+  add.textContent = "＋ Ajouter";
+  add.title = "Poser aussi la question à un autre moteur, ou au même réglé autrement";
+  add.setAttribute("aria-haspopup", "dialog");
+  add.setAttribute("aria-expanded", "false");
+  add.addEventListener("click", () => openEngineSearch(add, undefined, recompose));
+  row.append(add);
   return row;
 }
 
-/** « Qui répond » for one voice of a consultation to come: its moteur, model and power. */
-function openPickWho(pick: Pick, chip: HTMLElement, changed: () => void): void {
-  const box = relayForm.querySelector<HTMLElement>("#relay-who")!;
-  if (!box.hidden) return closeModels();
+/** « ＋ Ajouter », or « Changer de moteur… » for a voice: the search, above the composer. */
+function openEngineSearch(anchor: HTMLElement, replacing: number | undefined, recompose: (picks: Pick[], open?: number | "search") => void): void {
+  let box = relayForm.querySelector<HTMLElement>("#engine-search");
+  if (box && !box.hidden && anchor.getAttribute("aria-expanded") === "true") return closeEngineSearch();
+  closeModels();
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "engine-search";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", "Ajouter un moteur");
+    relayForm.querySelector(".relay-box")!.prepend(box);
+  }
   box.hidden = false;
   placeWho(box);
-  drawWho(box, {
+  anchor.setAttribute("aria-expanded", "true");
+  const add = addEngineLink();
+  add.addEventListener("click", event => {
+    event.preventDefault();
+    history.pushState(null, "", add.getAttribute("href")!);
+    void route();
+  });
+  drawEngineSearch(box, {
     engines: composable(),
+    known: knownModels,
+    add,
+    title: replacing === undefined ? "Ajouter un moteur" : "Changer de moteur",
+    choose: choice => {
+      closeEngineSearch();
+      const { pick, settle } = addPick(choice, replacing);
+      const picks = [...composePicks];
+      if (replacing === undefined) picks.push(pick);
+      else picks[replacing] = pick;
+      recompose(picks, settle ? (replacing ?? picks.length - 1) : undefined);
+    },
+    cancel: () => {
+      closeEngineSearch();
+      anchor.focus();
+    }
+  });
+}
+
+function closeEngineSearch(): void {
+  const box = relayForm.querySelector<HTMLElement>("#engine-search");
+  if (box) box.hidden = true;
+  relayForm.querySelectorAll(".compose-add, .compose-voice").forEach(each => each.setAttribute("aria-expanded", "false"));
+}
+
+/** « Qui répond » for one voice: its model and power only; « Changer de moteur… », « Retirer ». */
+function openPickWho(index: number, chip: HTMLElement, recompose: (picks: Pick[], open?: number | "search") => void): void {
+  const box = relayForm.querySelector<HTMLElement>("#relay-who")!;
+  const again = !box.hidden && chip.getAttribute("aria-expanded") === "true";
+  closeModels();
+  closeEngineSearch();
+  if (again) return;
+  const pick = composePicks[index];
+  const engine = composable().find(each => each.id === pick?.engineId);
+  if (!pick || !engine) return;
+  box.hidden = false;
+  placeWho(box);
+  chip.setAttribute("aria-expanded", "true");
+  const link = (text: string, act: () => void, className = "who-link") => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.textContent = text;
+    button.addEventListener("click", act);
+    return button;
+  };
+  const links = [link("Changer de moteur…", () => {
+    closeModels();
+    openEngineSearch(chip, index, recompose);
+  })];
+  if (composePicks.length > 1) links.push(link("Retirer", () => {
+    closeModels();
+    recompose(composePicks.filter((_, at) => at !== index));
+  }, "who-link danger"));
+  drawWho(box, {
+    engines: [engine],
     choice: { engineId: pick.engineId, ...(pick.model ? { model: pick.model } : {}), ...(pick.power ? { power: pick.power } : {}) },
     once: false,
     noOnce: true,
-    models: async engine => (await openEngine(engine).models()).models.map(({ label, detail }) => ({ label, ...(detail ? { detail } : {}) })),
+    footLinks: links,
+    models: async each => (await openEngine(each).models()).models.map(({ label, detail }) => ({ label, ...(detail ? { detail } : {}) })),
     siteMenu: knownMenu,
-    reread: async engine => {
-      const session = RelaySession.fresh(engine.site!);
+    reread: async each => {
+      const session = RelaySession.fresh(each.site!);
       try {
         await session.models();
       } finally {
         void session.end();
       }
     },
-    preview: async engine => ({ title: "Une voix de la consultation.", text: engine.name + " répond dans sa propre conversation, avec le modèle et la puissance choisis ici." }),
-    diagnose: engine => void diagnoseSite(RelaySession.fresh(engine.site!)),
+    preview: async each => composePicks.length > 1
+      ? { title: "Une voix de la consultation.", text: each.name + " répond dans sa propre conversation, avec le modèle et la puissance choisis ici." }
+      : each.kind === "relay"
+        ? { title: "Une nouvelle conversation.", text: "Sur " + (providers[each.site!] ?? each.name) + ", avec le modèle et la puissance choisis ici, réglés sur le site avant l’envoi." }
+        : { title: "Une conversation tenue ici.", text: each.name + " répond avec le modèle et la puissance choisis ici." },
+    diagnose: each => void diagnoseSite(RelaySession.fresh(each.site!)),
     use: choice => {
-      pick.engineId = choice.engineId;
-      if (choice.model) pick.model = choice.model;
-      else delete pick.model;
-      if (choice.power) pick.power = choice.power;
-      else delete pick.power;
       closeModels();
-      changed();
+      const picks = [...composePicks];
+      picks[index] = { engineId: choice.engineId, ...(choice.model ? { model: choice.model } : {}), ...(choice.power ? { power: choice.power } : {}) };
+      recompose(picks);
     },
     cancel: () => {
       closeModels();
@@ -3106,6 +3184,7 @@ function startConsultation(): void {
   pendingConsultation = { question, recipients: composePicks.map(each => ({ ...each })),
     ...(place.folder ? { folder: place.folder } : {}), ...(place.tag ? { tag: place.tag } : {}) };
   localStorage.setItem(LAST_PICKS, JSON.stringify(composePicks));
+  for (const each of composePicks) if (each.model || each.power) rememberRecent(each);
   relayText.value = "";
   composeControls = undefined;
   navigateConsultation();
@@ -3144,6 +3223,10 @@ function composePlaceRow(folder: string, tag: string): HTMLElement {
 function startThread(question: string): { folder: string; tag: string } {
   const place = composePlace = { folder: composeControls?.folder.value ?? "", tag: cleanTag(composeControls?.tag.value ?? "") };
   composeControls = undefined;
+  const pick = composePicks[0];
+  if (pick && (pick.model || pick.power)) rememberRecent(pick);
+  leaveComposer();
+  showModelLabel();
   const main = readerRoot().querySelector("main.composing");
   if (!main) return place;
   main.classList.remove("composing");
@@ -3204,7 +3287,7 @@ function mountRelay(root: ShadowRoot, placeholder: string, hint: string, label: 
   if (!root.querySelector("style.relay")) {
     const style = document.createElement("style");
     style.className = "relay";
-    style.textContent = replyBoxStyles + "\n" + liveMotion + "\n" + engineCardStyles + "\n" + relayStyles;
+    style.textContent = replyBoxStyles + "\n" + liveMotion + "\n" + relayStyles;
     root.append(style);
   }
   thread.append(relayForm);
@@ -3267,7 +3350,15 @@ function endRelay(): void {
   relayFolder = "";
   brinPicker.close();
   relayForm.hidden = true;
-  relayForm.classList.remove("multi");
+  leaveComposer();
+}
+
+/** The first question's page left, or its question sent: the chips go, the model's chip comes back. */
+function leaveComposer(): void {
+  relayForm.classList.remove("multi", "picks");
+  relayForm.querySelector(".compose-voices")?.remove();
+  const search = relayForm.querySelector<HTMLElement>("#engine-search");
+  if (search) search.hidden = true;
 }
 
 function showRelayState(text: string, { busy = false, failed = false } = {}): void {
@@ -3940,6 +4031,7 @@ function showModelLabel(): void {
 function closeModels(): void {
   relayForm.querySelector<HTMLElement>("#relay-who")!.hidden = true;
   relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "false");
+  relayForm.querySelectorAll(".compose-voice").forEach(each => each.setAttribute("aria-expanded", "false"));
 }
 
 /** « Qui répond »: the moteurs of a conversation held here, or a site's model and power in its own. */
@@ -4013,7 +4105,11 @@ document.addEventListener("click", event => {
   // A click outside the panel and its chip closes it.
   const who = relayForm.querySelector<HTMLElement>("#relay-who")!;
   const path = event.composedPath();
-  if (!who.hidden && !path.includes(who) && !path.includes(relayForm.querySelector("#relay-model")!)) closeModels();
+  const chips = (element: EventTarget) => element instanceof Element && element.matches(".compose-voice, .compose-add");
+  if (!who.hidden && !path.includes(who) && !path.includes(relayForm.querySelector("#relay-model")!) && !path.some(chips)) closeModels();
+  // So does « ＋ Ajouter »'s search, on the first question's page.
+  const search = relayForm.querySelector<HTMLElement>("#engine-search");
+  if (search && !search.hidden && !path.includes(search) && !path.includes(who) && !path.some(chips)) closeEngineSearch();
 });
 
 relayForm.addEventListener("submit", event => {
@@ -4033,12 +4129,6 @@ relayText.addEventListener("keydown", event => {
 /* « + Nouvelle conversation »: straight to the page for the first question, on the site used last. */
 const LAST_SITE = "archivist.relay.site";
 byId("new-conversation").addEventListener("click", () => startConversation());
-byId("consultations").addEventListener("click", () => {
-  // The same page, with two moteurs at least: those asked together last, else the first two.
-  let picks = lastPicks();
-  if (picks.length < 2) picks = composePicks = composable().slice(0, 2).map(each => ({ engineId: each.id }));
-  startConversation(undefined, "", { picks });
-});
 
 /** The moteurs asked together last, if they still can answer; else the one used last. */
 function lastPicks(): Pick[] {

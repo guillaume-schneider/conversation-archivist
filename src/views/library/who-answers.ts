@@ -37,6 +37,7 @@ const strokes = {
   site: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>',
   reread: '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>',
   sends: '<path d="M4 12h13M13 6l6 6-6 6"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>'
 };
 
@@ -162,6 +163,8 @@ export interface WhoPanel {
   live?: string;
   /** A choice that holds until changed: no « Pour ce message seulement ». */
   noOnce?: boolean;
+  /** At the foot, on the left: « Changer de moteur… », « Retirer »… */
+  footLinks?: HTMLElement[];
 }
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -273,6 +276,9 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     const scrolled = engine?.id === shown ? box.querySelector(".who-models")?.scrollTop ?? 0 : undefined;
     if (engine?.id !== shown) filter = "";
     box.replaceChildren();
+    // One moteur alone: no column to choose it from, only its model and power.
+    const single = panel.engines.length === 1 && !panel.extra;
+    box.classList.toggle("single", single);
     if (!engine) {
       box.append(make("p", "who-empty", "Aucun moteur ne peut répondre ici : déclarez un modèle local ou une API dans Paramètres → Moteurs."));
       return;
@@ -410,7 +416,7 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
       sends.replaceChildren(strokeIcon(preview.warn ? "warn" : "sends"), text);
     }, () => sends.remove());
 
-    body.append(list, side);
+    body.append(...(single ? [] : [list]), side);
     // A long list (a site's, a local server's): narrowed as one types, the chosen one in sight.
     const options = [...models.querySelectorAll<HTMLElement>('[data-kind="model"]')];
     if (options.length > 8) {
@@ -454,7 +460,11 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     use.dataset.kind = "use";
     use.addEventListener("click", () => panel.use({ ...draft, engineId: engine.id }, once));
     actions.append(cancel, use);
-    foot.append(...(panel.live || panel.noOnce ? [make("span")] : [label]), actions);
+    const links = make("div", "who-foot-links");
+    if (!panel.live && !panel.noOnce) links.append(label);
+    links.append(...(panel.footLinks ?? []));
+    if (single && engine.kind === "relay" && panel.diagnose) links.append(diagnoseButton(engine, "Diagnostiquer " + engine.name + "…", "who-link who-diagnose diagnose"));
+    foot.append(links, actions);
     box.append(foot);
   };
 
@@ -467,5 +477,5 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
   draw();
   const now = panel.engines.find(each => each.id === panel.readNow);
   if (now) readSite(now);
-  box.querySelector<HTMLElement>('.who-engines [aria-checked="true"]')?.focus();
+  box.querySelector<HTMLElement>('.who-engines [aria-checked="true"], .who-models [aria-checked="true"]')?.focus();
 }

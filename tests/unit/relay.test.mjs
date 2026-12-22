@@ -512,6 +512,16 @@ const until = async (check, label) => {
 /** An element of the page, or of the reader's shadow root, where the « Répondre » field goes. */
 const byId = (doc, id) => doc.getElementById(id) ?? doc.getElementById("reader-content").shadowRoot?.getElementById(id);
 
+/** On the first question's page: another moteur for its voice (« Changer de moteur… »), or one more (« ＋ Ajouter »). */
+async function pickEngine(root, engineId, add = false) {
+  if (add) root.querySelector(".compose-add").click();
+  else {
+    root.querySelector(".compose-voice").click();
+    [...root.querySelectorAll("#relay-who .who-foot-links button")].find(button => button.textContent === "Changer de moteur…").click();
+  }
+  await until(() => root.querySelector(`#engine-search:not([hidden]) .engine-row[data-engine="${engineId}"]`), "the moteur offered: " + engineId);
+  root.querySelector(`#engine-search .engine-row[data-engine="${engineId}"]`).click();
+}
 const press = (page, field) => field.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
 for (const site of Object.keys(sites)) test("« Répondre » sends a message into the real " + sites[site].name + " conversation, shows the reply as it comes, then archives it", async t => {
@@ -694,14 +704,19 @@ for (const site of Object.keys(sites)) test("a new " + sites[site].name + " conv
   await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector("main.composing"), "composer shown");
   const root = doc.getElementById("reader-content").shadowRoot;
   if (site !== "chatgpt") {
-    root.querySelector(`.sites [data-provider="${site}"]`).click();
+    await pickEngine(root, "relay:" + site);
     await until(() => root.querySelector(".heading h1").textContent.includes(name), "site switched");
   }
   assert.equal(page.location.search, "?new=" + site + "&tag=id%C3%A9es");
   assert.equal(doc.getElementById("list-view").hidden, true);
   assert.equal(root.querySelector(".heading h1").textContent, "Que voulez-vous demander à " + name + " ?");
-  assert.deepEqual([...root.querySelectorAll(".sites .engine-card")].map(button => [button.querySelector(".engine-card-name").textContent, button.getAttribute("aria-pressed")]),
-    [["ChatGPT", String(site === "chatgpt")], ["Claude", String(site === "claude")], ["Gemini", String(site === "gemini")]]);
+  assert.deepEqual([...root.querySelectorAll(".compose-voice")].map(chip => chip.textContent), [name], "one chip: who answers");
+  assert.equal(doc.getElementById("consultations"), null, "one button in the list");
+  root.querySelector(".compose-add").click();
+  await until(() => root.querySelector("#engine-search:not([hidden]) .engine-row"), "the moteurs offered");
+  assert.deepEqual([...root.querySelectorAll("#engine-search .engine-row-name")].map(row => row.textContent), ["ChatGPT", "Claude", "Gemini"]);
+  root.querySelector("#engine-search input").dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(root.querySelector("#engine-search").hidden, true);
   assert.equal(root.querySelector(".compose-place select").value, "", "no folder shown: none");
   assert.equal(root.querySelector(".compose-place input").value, "idées", "the tag shown in the list");
   assert.equal(byId(doc, "relay").hidden, false);
@@ -822,9 +837,9 @@ test("a new conversation with the person's engine: its model, then its power, se
     return send(id, message);
   };
   doc.getElementById("new-conversation").click();
-  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector(`main.composing [data-engine="${engine.id}"]`), "the engine offered");
+  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector("main.composing .compose-voice"), "composer shown");
   const root = doc.getElementById("reader-content").shadowRoot;
-  root.querySelector(`[data-engine="${engine.id}"]`).click();
+  await pickEngine(root, engine.id);
   await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Opus · High ?", "engine chosen");
   assert.equal(page.location.search, "?new=" + encodeURIComponent(engine.id) + "&tag=x");
   assert.match(root.querySelector(".heading p").textContent, /claude\.ai avec Opus · High/);
@@ -858,9 +873,9 @@ test("a new conversation with a local moteur: held here, the whole conversation 
   const doc = page.document;
   await until(() => !doc.getElementById("list-view").hidden, "list shown");
   doc.getElementById("new-conversation").click();
-  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector(`main.composing [data-engine="${home.id}"]`), "the local moteur offered");
+  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector("main.composing .compose-voice"), "composer shown");
   const root = doc.getElementById("reader-content").shadowRoot;
-  root.querySelector(`[data-engine="${home.id}"]`).click();
+  await pickEngine(root, home.id);
   await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Maison ?", "moteur chosen");
   assert.match(root.querySelector(".heading p").textContent, /tenue ici, dans Brinfolio : Maison répond sur cette machine avec llama/);
   byId(doc, "relay-text").value = "1 + 1 ?";
@@ -931,19 +946,18 @@ test("the first question's page makes a consultation of several voices: one mote
   const doc = page.document;
   await until(() => !doc.getElementById("list-view").hidden, "list shown");
   doc.getElementById("new-conversation").click();
-  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector(`main.composing [data-engine="${home.id}"]`), "the local moteur offered");
+  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector("main.composing .compose-voice"), "composer shown");
   const root = doc.getElementById("reader-content").shadowRoot;
-  root.querySelector(`.engine-card[data-engine="${home.id}"]`).click();
+  await pickEngine(root, home.id);
   await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Maison ?", "one moteur: a conversation");
-  root.querySelector(`.engine-card[data-engine="${home.id}"]`).closest(".engine-pick").querySelector(".engine-more").click();
+  // The same moteur once more: its panel opens at once, alone, to set it otherwise.
+  await pickEngine(root, home.id, true);
   await until(() => root.querySelectorAll(".compose-voice").length === 2, "two voices: a consultation");
   assert.equal(root.querySelector(".compose-eyebrow").textContent, "Nouvelle consultation");
-  assert.equal(root.querySelector(".heading h1").textContent, "Que voulez-vous demander à Maison · llama et Maison · llama (2) ?");
   assert.match(page.location.search, new RegExp("^\\?new=" + encodeURIComponent(home.id + "," + home.id) + "&tag=x$"));
-  // The second voice set on another model, in « Qui répond ».
-  root.querySelectorAll(".compose-voice-chip")[1].click();
   const who = byId(doc, "relay-who");
-  await until(() => [...who.querySelectorAll(`[data-kind="model"]`)].length === 2, "its models read");
+  await until(() => !who.hidden && [...who.querySelectorAll(`[data-kind="model"]`)].length === 2, "its models read");
+  assert.ok(who.classList.contains("single") && !who.querySelector(".who-engines"), "one moteur: no column to choose it from");
   [...who.querySelectorAll(`[data-kind="model"]`)].find(item => /qwen/.test(item.textContent)).click();
   who.querySelector(`[data-kind="use"]`).click();
   await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Maison · llama et Maison · qwen ?", "set");
@@ -1061,7 +1075,7 @@ test("the first question's page switches site without losing what was typed or w
   const setup = setUp(t, { site: "claude", turns: [], reply: "Bien sûr.", address: "?new=claude&tag=" + encodeURIComponent("idées") });
   const page = setup.open();
   const doc = page.document;
-  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector("main.composing .sites button"), "composer shown");
+  await until(() => doc.getElementById("reader-content").shadowRoot?.querySelector("main.composing .compose-voice"), "composer shown");
   const root = doc.getElementById("reader-content").shadowRoot;
   byId(doc, "relay-text").value = "Un brouillon";
   root.querySelector(".compose-place input").value = "projets";
@@ -1069,11 +1083,11 @@ test("the first question's page switches site without losing what was typed or w
   let flashed = false;
   new page.MutationObserver(() => { if (!doc.getElementById("list-view").hidden) flashed = true; })
     .observe(doc.getElementById("list-view"), { attributes: true, attributeFilter: ["hidden"] });
-  root.querySelector('.sites [data-provider="gemini"]').click();
+  await pickEngine(root, "relay:gemini");
   await until(() => root.querySelector(".heading h1")?.textContent === "Que voulez-vous demander à Gemini ?", "switched");
   assert.equal(flashed, false, "the archive list flashed by while switching");
   assert.equal(page.location.search, "?new=gemini&tag=projets");
-  assert.equal(root.querySelector('.sites [aria-pressed="true"] .engine-card-name').textContent, "Gemini");
+  assert.equal(root.querySelector(".compose-voice").textContent, "Gemini");
   assert.equal(byId(doc, "relay-text").value, "Un brouillon", "the draft stays");
   assert.equal(byId(doc, "relay-text").placeholder, "Écrire à Gemini…");
   assert.equal(root.querySelector(".compose-place input").value, "projets");
