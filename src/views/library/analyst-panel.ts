@@ -64,6 +64,8 @@ export interface AnalystSource {
   blocks?: ContextBlock[];
   /** The empty field’s hint. */
   placeholder?: string;
+  /** The moteur offered when none was chosen before: the conversation's own site, say. */
+  engine?: string;
   /** Once « Désactiver l’Analyste » has switched it off: the reader takes its commands away. */
   disable(): void;
 }
@@ -85,26 +87,29 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
   dialog.classList.add("analyst");
   dialog.setAttribute("aria-label", source.label);
   dialog.innerHTML = `
-    <div class="compare-bar analyst-head"><strong class="analyst-title">✧ Analyste</strong><button type="button" data-dismiss class="panel-close" aria-label="Fermer" title="Fermer">×</button></div>
+    <div class="compare-bar analyst-head"><strong class="analyst-title">✧ Analyste</strong>
+      <div class="analyst-more"><button type="button" class="analyst-more-open panel-close" aria-label="Plus d’options" title="Plus d’options" aria-haspopup="menu" aria-expanded="false">⋯</button>
+        <div class="analyst-more-menu" role="menu" hidden><button type="button" class="analyst-off" role="menuitem">Désactiver l’Analyste</button><small>Retire l’Analyste des lecteurs ; ses échanges restent gardés. Le réglage est aussi dans Paramètres → Analyste.</small></div></div>
+      <button type="button" data-dismiss class="panel-close" aria-label="Fermer" title="Fermer">×</button></div>
     <div class="compare-history"></div>
     <form>
       <div class="decision-list" hidden></div>
       <div class="analyst-compose">
+        <div class="who-panel analyst-who-panel" role="dialog" aria-label="Qui répond" hidden></div>
         <ul class="analyst-blocks" aria-label="Contexte joint"></ul>
         <label class="analyst-field"><span class="analyst-field-label">Texte transmis à l’analyste uniquement</span>
-          <textarea rows="4"></textarea>
+          <textarea rows="2"></textarea>
         </label>
+        <small class="analyst-volume" aria-live="polite"></small>
         <div class="analyst-tools">
-          <select aria-label="Joindre un contexte"><option value="">+ Contexte</option></select>
+          <label class="analyst-attach" title="Joindre un contexte : il devient un bloc, à ouvrir pour le relire ou le modifier"><span class="analyst-attach-icon"></span><select aria-label="Joindre un contexte"><option value="">Contexte</option></select></label>
           <button type="button" data-decisions>Décisions</button>
-          <small class="analyst-volume" aria-live="polite"></small>
+          <span class="analyst-spacer"></span>
+          <kbd class="analyst-keys">Ctrl+Entrée</kbd>
+          <button type="button" class="analyst-who" aria-haspopup="dialog" aria-expanded="false"><span class="analyst-who-icon" hidden></span><span class="analyst-who-label">Choisir qui répond</span><span aria-hidden="true">▾</span></button>
+          <button type="button" data-stop hidden>Arrêter</button>
+          <button type="submit">Envoyer</button>
         </div>
-      </div>
-      <div class="analyst-send">
-        <div class="who-panel analyst-who-panel" role="dialog" aria-label="Qui répond" hidden></div>
-        <button type="button" class="analyst-who" aria-haspopup="dialog" aria-expanded="false"><span class="analyst-who-icon" hidden></span><span class="analyst-who-label">Choisir qui répond</span><span aria-hidden="true">▾</span></button>
-        <button type="button" data-stop hidden>Arrêter</button>
-        <button type="submit">Envoyer</button>
       </div>
     </form>`;
   const kit = document.createElement("style");
@@ -125,7 +130,31 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
   const stop = form.querySelector<HTMLButtonElement>("[data-stop]")!;
   const history = dialog.querySelector<HTMLElement>(".compare-history")!;
   if (!source.decisions) memory.remove();
-  if (source.tool) volume.before(source.tool);
+  if (source.tool) memory.before(source.tool);
+  form.querySelector(".analyst-attach-icon")!.append(strokeIcon("clip", 15));
+  // Rare and lasting: « Désactiver l’Analyste » is in the head's « ⋯ », away from « Envoyer ».
+  const more = dialog.querySelector<HTMLButtonElement>(".analyst-more-open")!;
+  const moreMenu = dialog.querySelector<HTMLElement>(".analyst-more-menu")!;
+  const off = dialog.querySelector<HTMLButtonElement>(".analyst-off")!;
+  const closeMore = () => {
+    moreMenu.hidden = true;
+    more.setAttribute("aria-expanded", "false");
+    removeEventListener("pointerdown", outsideMore, true);
+  };
+  const outsideMore = (event: Event) => { if (!event.composedPath().includes(more.parentElement!)) closeMore(); };
+  more.onclick = () => {
+    if (!moreMenu.hidden) return closeMore();
+    moreMenu.hidden = false;
+    more.setAttribute("aria-expanded", "true");
+    addEventListener("pointerdown", outsideMore, true);
+    off.focus();
+  };
+  moreMenu.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    closeMore();
+    more.focus();
+  });
 
   // Who answers: a chip, as under a conversation, opening the same « Qui répond ». The engines are
   // read once: a dialogue whose engine was deleted since shows it, and cannot go on.
@@ -145,7 +174,12 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
         const kept = JSON.parse(localStorage.getItem(LAST_CHOICE) ?? "null") as WhoChoice | null;
         if (kept && list.some(engine => engine.id === kept.engineId)) who = kept;
       } catch {
-        // Nothing kept: the person chooses.
+        // Nothing kept: offered below.
+      }
+      // Nothing chosen yet: a moteur is offered, shown on the chip, changed there before « Envoyer ».
+      if (!who) {
+        const offered = list.find(engine => engine.id === source.engine) ?? list[0];
+        if (offered) who = { engineId: offered.id };
       }
     }
     update();
@@ -297,6 +331,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
 
   function insert(text: string) {
     field.value = [field.value.trim(), text].filter(Boolean).join("\n\n");
+    grow();
     field.focus();
     update();
   }
@@ -360,16 +395,13 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     };
     return idea;
   }));
-  // Said once in the panel's foot: switching it off.
   const switchOff = async () => {
     if (run || saving) return;
+    closeMore();
     await setSetting(ANALYST_ENABLED, false);
     dismiss();
     source.disable();
   };
-  const off = make("button", "analyst-off", "Désactiver l’Analyste");
-  off.type = "button";
-  off.title = "Retire l’Analyste des lecteurs. Ses échanges restent gardés ; le réglage est dans Paramètres → Analyste.";
   off.onclick = () => void switchOff();
   function update() {
     off.disabled = !!run || saving;
@@ -399,7 +431,8 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
         : " · long : certains sites coupent ou refusent un tel volume. Rien n’est retiré sans vous : ouvrez un bloc pour le raccourcir, ou retirez-le.") : "";
     volume.classList.toggle("long", long);
     send.disabled = !!run || saving || !engine || !text;
-    send.textContent = engine ? "Envoyer à " + engine.name : "Envoyer";
+    send.textContent = "Envoyer";
+    send.title = engine ? "Envoyer à " + engine.name + " (Ctrl+Entrée)" : "Choisissez d’abord qui répond";
   }
   function append(entry: Turn) {
     const question = document.createElement("p");
@@ -444,7 +477,18 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
   if (source.draft) field.value = source.draft;
   drawBlocks();
   field.placeholder = source.placeholder ?? "Discuter du bilan…";
-  field.oninput = update;
+  // The field grows with what is written, from two lines.
+  const grow = () => {
+    field.style.height = "auto";
+    field.style.height = Math.min(field.scrollHeight + 2, Math.round(innerHeight * 0.4)) + "px";
+  };
+  field.oninput = () => { grow(); update(); };
+  field.addEventListener("keydown", event => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
   const warn = (event: BeforeUnloadEvent) => { if (run) event.preventDefault(); };
   adjustable(dialog, "Largeur de l’analyste");
   stop.onclick = () => run?.stop();
@@ -462,6 +506,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
         history.querySelector(".analysis-preview")?.remove();
         draw = append(entry);
         field.value = "";
+        grow();
         blocks.length = 0;
         drawBlocks();
         history.scrollTop = history.scrollHeight;
@@ -474,8 +519,8 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
       field.focus();
     }
   };
-  dialog.append(off);
   update();
+  grow();
   dialog.hidden = false;
   try {
     close.focus();
@@ -488,6 +533,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     signal?.removeEventListener("abort", leave);
     window.removeEventListener("beforeunload", warn);
     removeEventListener("pointerdown", outside, true);
+    removeEventListener("pointerdown", outsideMore, true);
     delete dialog.bfAddContext;
     dialog.hidden = true;
     dialog.classList.remove("analyst");

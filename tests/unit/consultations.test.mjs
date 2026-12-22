@@ -485,9 +485,11 @@ test("comparison dialog sends only to checked sites and restores Markdown safely
   assert.equal(block.querySelector(".analyst-block-name").textContent, "Décisions confirmées");
   assert.match(block.querySelector(".analyst-block-excerpt").textContent, /Conserver les sources/);
   assert.doesNotMatch(analyst.querySelector(".analyst-field textarea").value, /Conserver les sources/, "a block, not words in the question");
-  assert.equal(analyst.querySelector("[type=submit]").disabled, true);
-  // Who answers: the chip opens « Qui répond », as under a conversation.
+  // Who answers: a moteur is offered on the chip, which opens « Qui répond », as under a conversation.
   const provider = analyst.querySelector(".analyst-who");
+  for (let i = 0; i < 50 && !provider.dataset.tone; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(provider.dataset.tone, "a moteur offered");
+  assert.equal(analyst.querySelector("[type=submit]").disabled, false);
   provider.click();
   const who = analyst.querySelector(".analyst-who-panel");
   [...who.querySelectorAll('[data-kind="engine"]')].find(option => /Claude/.test(option.textContent)).click();
@@ -503,7 +505,7 @@ test("comparison dialog sends only to checked sites and restores Markdown safely
   assert.doesNotMatch(who.textContent, /ChatGPT|Gemini/);
   who.querySelector(".who-cancel").click();
   assert.equal(who.hidden, true);
-  analyst.querySelector("button").click();
+  analyst.querySelector("[data-dismiss]").click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(find(".compare-analyst").textContent, "Discuter du bilan");
   const picker = find("select");

@@ -93,8 +93,6 @@ body:has(> .consultation) > .masthead { width: 100%; max-width: none; flex: none
 .new-consultation .compare-start { text-align: left; padding: 0; }
 .new-consultation .compare-thread > form { max-height: none; border: 0; }
 .new-consultation textarea { min-height: 130px; }
-.analyst .analyst-tools { margin-bottom: 8px; }
-.analyst .analyst-tools button { background: var(--accent-wash); color: var(--accent); }
 .decision-list { font-size: 13px; padding: 8px; background: var(--sunken); margin-bottom: 10px; overflow-wrap: anywhere; }
 .decision-list button { margin: 4px; }
 .compare-drawer .passages textarea { resize: vertical; }

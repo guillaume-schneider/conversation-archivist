@@ -341,7 +341,8 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   assert.equal(field.value, "", "the question stays the person's");
   assert.deepEqual([...panel.querySelectorAll(".analyst-idea strong")].map(b => b.textContent), ["Retrouver", "Critiquer", "Distiller", "Extraire"]);
   assert.equal(panel.querySelector("[data-decisions]"), null, "decisions are the conversation's memory");
-  assert.equal(panel.querySelector(".analyst-memory").textContent, "Mémoire · 0");
+  assert.equal(panel.querySelector(".analyst-memory"), null, "the memory is a tab, not a tool");
+  assert.equal(panel.querySelector('.panel-tabs [data-panel="memory"]').textContent, "Mémoire", "an empty memory: no count");
   assert.equal(panel.querySelector('option[value="last-3"]').disabled, true, "too short for three exchanges");
   // A range: numbered as in the whole conversation, named by it.
   page.prompt = () => "2-2";
@@ -351,9 +352,12 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   blocks()[1].querySelector(".analyst-block-head").click();
   assert.match(panel.querySelector(".analyst-block-text").value, /Extrait : messages 2 à 2 sur 2\./);
   assert.doesNotMatch(panel.querySelector(".analyst-block-text").value, /Quelle offre/);
-  // Who answers: a chip, as under a conversation; nothing chosen yet, nothing can leave.
-  assert.equal(panel.querySelector(".analyst-who-label").textContent, "Choisir qui répond");
-  assert.equal(panel.querySelector("[type=submit]").disabled, true);
+  // Who answers: a chip in the line of tools, as under a conversation; the conversation's site is offered.
+  await until(() => panel.querySelector(".analyst-who-label").textContent !== "Choisir qui répond", "a moteur offered");
+  assert.match(panel.querySelector(".analyst-who-label").textContent, /^Claude/);
+  assert.ok(panel.querySelector(".analyst-compose .analyst-tools .analyst-who"), "inside the box");
+  assert.equal(panel.querySelector("[type=submit]").textContent, "Envoyer");
+  assert.equal(panel.querySelector("[type=submit]").disabled, false);
   // ✧ under a message, panel open: its passage joins the draft as a block.
   host.shadowRoot.querySelector('#a1 .bf-message-tools button[aria-label^="Demander"]').click();
   assert.equal(names().at(-1), "Passage d’une réponse");
@@ -372,6 +376,10 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   memory.querySelector('.panel-tabs [data-panel="analyst"]').click();
   await until(() => memory.hidden && !panel.hidden, "the Analyste back");
   await until(() => panel.querySelector(".analyst-off"), "drawn again");
+  // « Désactiver l’Analyste » is in the head's « ⋯ », not beside « Envoyer ».
+  assert.equal(panel.querySelector(".analyst-more-menu").hidden, true);
+  panel.querySelector(".analyst-more-open").click();
+  assert.equal(panel.querySelector(".analyst-more-menu").hidden, false);
   panel.querySelector(".analyst-off").click();
   await until(() => panel.hidden && doc.querySelector(".reader-analyst-open")?.hidden, "switched off");
   await until(() => host.shadowRoot?.querySelector("#a1 .bf-message-tools"), "reader shown again");

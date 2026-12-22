@@ -26,7 +26,7 @@ function readingPlace(root: ShadowRoot) {
  * Opened again on the same conversation, the panel only takes the new passage into its draft.
  */
 export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, archive: StoredArchive,
-  { passage, disable, tabs, showMemory, changed }: { passage?: string; disable: () => void; tabs?: HTMLElement; showMemory?: () => void; changed?: () => void }) {
+  { passage, disable, tabs, changed }: { passage?: string; disable: () => void; tabs?: HTMLElement; changed?: () => void }) {
   const block = passage ? passageBlock(archive.conversation.title, passage) : undefined;
   if (open?.key === archive.key && !panel.hidden) {
     const field = panel.querySelector<HTMLTextAreaElement>(".analyst-field textarea");
@@ -53,15 +53,9 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     }
   }
   const items = () => liveItems(archive.memory).filter(item => item.state === "active");
-  let tool: HTMLButtonElement | undefined;
-  if (showMemory) {
-    tool = document.createElement("button");
-    tool.type = "button";
-    tool.className = "analyst-memory";
-    tool.textContent = "Mémoire · " + items().length;
-    tool.title = "Ce que Brinfolio retient de cette conversation : décisions, contraintes, questions ouvertes";
-    tool.addEventListener("click", showMemory);
-  }
+  // What the memory holds, on its tab: said only when there is something.
+  const memoryTab = tabs?.querySelector<HTMLElement>('[data-panel="memory"]');
+  if (memoryTab && items().length) memoryTab.textContent = "Mémoire · " + items().length;
   const persist = async () => {
     // The archive's version each question was asked about: an update since shows on it.
     for (const turn of analysis.turns) turn.archiveVersion ??= archive.updatedAt;
@@ -92,11 +86,11 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
         ? "Mémoire de la conversation\n" + items().map(item => "- " + kindLabel(item.kind) + " : " + item.text).join("\n") : "" }
     ],
     ...(tabs ? { tabs } : {}),
-    ...(tool ? { tool } : {}),
     draft: block && "Quelles sont les forces et les limites de ce passage ? Qu’est-ce qui reste à vérifier ?",
     ...(block ? { blocks: [block] } : {}),
     disable,
-    placeholder: "Votre question sur cette conversation. Joignez-la avec « + Contexte », ou un passage avec ✧ sous un message.",
+    placeholder: "Votre question sur cette conversation…",
+    engine: "relay:" + archive.provider,
     start() {}
   }, stop.signal);
   fit();

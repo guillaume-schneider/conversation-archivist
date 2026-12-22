@@ -4307,7 +4307,6 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       ...(passage ? { passage } : {}),
       disable: () => void openReader(key, "", "", { keepPlace: true }),
       tabs: panelTabs("analyst", panels, showPanel),
-      showMemory: () => openMemory(),
       changed: () => void backgroundSync()
     }); };
     const openMemory = () => {
