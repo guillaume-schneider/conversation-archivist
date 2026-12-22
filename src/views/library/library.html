@@ -17,7 +17,7 @@
       <span class="archive-mark" aria-hidden="true"></span>
       <h1 id="space-title">Mes archives</h1>
       <p id="total" aria-live="polite"></p>
-      <a id="sync-indicator" class="sync-indicator" href="?settings" hidden><span class="sync-dot" aria-hidden="true"></span><span class="sync-label"></span></a>
+      <a id="sync-indicator" class="sync-indicator" href="?settings#sauvegarde" hidden><span class="sync-dot" aria-hidden="true"></span><span class="sync-label"></span></a>
       <span id="sync-running" class="sync-running" hidden><span class="sync-spinner" aria-hidden="true"></span><span id="sync-running-text"></span><button id="sync-stop" type="button">Annuler</button></span>
       <a id="open-settings" class="open-settings" href="?settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Paramètres</span></a>
       <button id="theme" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g><path class="moon" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/><g class="auto"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></g></svg><span class="theme-label">Automatique</span></button>
@@ -105,91 +105,134 @@
       </div>
       <p id="settings-status" role="status"></p>
 
-      <section class="settings-group" aria-labelledby="settings-analyst-title">
-        <h3 id="settings-analyst-title" class="settings-group-title">Analyste</h3>
-        <label><input type="checkbox" id="consultation-analyst-enabled"> Proposer l’Analyste à côté des conversations et des consultations</label>
-        <p>Vous choisissez ce qui est transmis et le moteur destinataire avant chaque envoi, sauf pour le bilan de fin de tour ci-dessous. Décochée, aucun bouton ✧, panneau ni bilan n’apparaît, et rien ne part ; les dialogues déjà tenus restent gardés.</p>
-        <div id="review-settings" class="review-settings"></div>
-        <label><input type="checkbox" id="analyst-in-backups"> Inclure l’Analyste dans les sauvegardes et synchronisations</label>
-        <p>Décochée, la copie de vos archives ne garde que les conversations et les réponses des sites : ni les dialogues avec l’Analyste, ni ses conversations, ni les décisions. Elles restent dans ce navigateur. Les autres navigateurs gardent les leurs, sans recevoir celles d’ici. Une copie dans un dossier retire celles qui y étaient déjà.</p>
-      </section>
+      <div class="settings-layout">
+        <nav class="settings-nav" aria-label="Sections des paramètres">
+          <a href="#moteurs" data-pane="moteurs"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg><span><b>Moteurs</b><small>Qui répond à vos questions</small></span></a>
+          <a href="#sauvegarde" data-pane="sauvegarde"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z"/><path d="M4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span><b>Sauvegarde</b><small>Copie et synchronisation</small></span></a>
+          <a href="#analyste" data-pane="analyste"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg><span><b>Analyste</b><small>Bilans et dialogues</small></span></a>
+          <a href="#affichage" data-pane="affichage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 13h8M8 16h5"/></svg><span><b>Affichage</b><small>La liste des conversations</small></span></a>
+        </nav>
 
-      <section class="settings-group" aria-labelledby="settings-engines-title">
-        <h3 id="settings-engines-title" class="settings-group-title">Moteurs</h3>
-        <div id="engine-settings" class="settings-card engine-settings"></div>
-      </section>
+        <div class="settings-panes">
+          <section id="pane-moteurs" class="settings-pane" data-pane="moteurs" aria-labelledby="settings-engines-title">
+            <header class="pane-head">
+              <h3 id="settings-engines-title">Moteurs</h3>
+              <p>Ce qui répond quand Brinfolio pose une question : vos comptes sur les sites, un modèle sur cette machine, ou une API avec votre clé.</p>
+            </header>
+            <div id="engine-settings" class="engine-settings"></div>
+          </section>
 
-      <section class="settings-group" aria-labelledby="settings-list-title">
-        <h3 id="settings-list-title" class="settings-group-title">Liste des conversations</h3>
-        <div class="settings-card list-prefs">
-          <p class="settings-hint list-prefs-intro">Ce que montre chaque conversation de la liste, et dans quel ordre. Gardé pour ce navigateur.</p>
-          <div id="list-shown" class="list-shown" role="group" aria-label="Informations affichées"></div>
-          <div class="list-choices">
-            <label>Trier par
-              <select id="list-sort"></select>
-            </label>
-            <label>Boutons d’action
-              <select id="list-actions">
-                <option value="always">Toujours visibles</option>
-                <option value="hover">Au survol seulement</option>
-              </select>
-            </label>
-            <label>Densité
-              <select id="list-density">
-                <option value="comfortable">Confortable</option>
-                <option value="compact">Compacte</option>
-              </select>
-            </label>
-            <button id="list-reset" type="button">Rétablir l’affichage par défaut</button>
-          </div>
+          <section id="pane-sauvegarde" class="settings-pane" data-pane="sauvegarde" aria-labelledby="settings-store-title" hidden>
+            <header class="pane-head">
+              <h3 id="settings-store-title">Sauvegarde</h3>
+              <p>Où sont copiées vos archives, et quand elles le sont. Sans copie, elles ne vivent que dans ce navigateur.</p>
+            </header>
+            <section id="backup" class="backup" aria-labelledby="backup-title" hidden>
+              <div class="backup-text">
+                <h2 id="backup-title">Copie des archives <span id="backup-state" class="state"></span></h2>
+                <p id="backup-status"></p>
+              </div>
+              <div class="backup-actions">
+                <button id="backup-sync" type="button" hidden>Synchroniser</button>
+                <button id="backup-import" type="button" hidden>Importer depuis le dossier</button>
+                <button id="change-base" type="button" aria-haspopup="dialog">Changer de base</button>
+              </div>
+            </section>
+            <h4 class="pane-sub" id="settings-sync-title">Synchronisation</h4>
+            <div class="setting-list" aria-labelledby="settings-sync-title">
+              <div class="setting">
+                <div class="setting-text">
+                  <label class="setting-label" for="sync-auto">Synchroniser automatiquement</label>
+                  <p id="sync-auto-detail" class="setting-hint">Après chaque archivage, au démarrage du navigateur, à l’ouverture des archives, et toutes les
+                    <select id="sync-every" aria-label="Intervalle de synchronisation">
+                      <option value="15">15 minutes</option>
+                      <option value="30">30 minutes</option>
+                      <option value="60">heures</option>
+                      <option value="240">4 heures</option>
+                    </select>.</p>
+                  <p id="sync-manual-detail" class="setting-hint" hidden>Désactivée : rien n’est copié tant que vous ne cliquez pas « Synchroniser maintenant ».</p>
+                </div>
+                <label class="switch setting-control"><input id="sync-auto" type="checkbox" role="switch" /><span class="switch-track" aria-hidden="true"></span></label>
+              </div>
+              <div class="setting sync-now-card">
+                <div class="setting-text">
+                  <p class="setting-label">Synchroniser maintenant</p>
+                  <p id="sync-last" class="setting-hint"></p>
+                </div>
+                <button id="sync-now" class="setting-control" type="button">Synchroniser maintenant</button>
+                <div id="sync-progress" class="sync-progress" hidden>
+                  <progress id="sync-bar" max="1" value="0"></progress>
+                  <span id="sync-progress-text" role="status"></span>
+                  <button id="sync-cancel" type="button">Annuler</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="pane-analyste" class="settings-pane" data-pane="analyste" aria-labelledby="settings-analyst-title" hidden>
+            <header class="pane-head">
+              <h3 id="settings-analyst-title">Analyste</h3>
+              <p>Un moteur qui relit vos conversations et vos consultations avec vous. Vous choisissez ce qui lui est transmis avant chaque envoi.</p>
+            </header>
+            <div class="setting-list">
+              <div class="setting">
+                <div class="setting-text">
+                  <label class="setting-label" for="consultation-analyst-enabled">Proposer l’Analyste</label>
+                  <p class="setting-hint">À côté des conversations et des consultations. Désactivé, aucun bouton ✧, panneau ni bilan n’apparaît et rien ne part ; les dialogues déjà tenus restent gardés.</p>
+                </div>
+                <label class="switch setting-control"><input type="checkbox" role="switch" id="consultation-analyst-enabled"><span class="switch-track" aria-hidden="true"></span></label>
+              </div>
+            </div>
+            <div class="needs-analyst">
+            <h4 class="pane-sub">Bilan de fin de tour</h4>
+            <div id="review-settings" class="review-settings setting-list"></div>
+            <h4 class="pane-sub">Copies</h4>
+            <div class="setting-list">
+              <div class="setting">
+                <div class="setting-text">
+                  <label class="setting-label" for="analyst-in-backups">Inclure l’Analyste dans les sauvegardes</label>
+                  <p class="setting-hint">Ses dialogues, ses conversations et les décisions voyagent avec vos archives. Désactivé, ils restent dans ce navigateur ; une copie dans un dossier retire ceux qui y étaient.</p>
+                </div>
+                <label class="switch setting-control"><input type="checkbox" role="switch" id="analyst-in-backups"><span class="switch-track" aria-hidden="true"></span></label>
+              </div>
+            </div>
+            </div>
+          </section>
+
+          <section id="pane-affichage" class="settings-pane" data-pane="affichage" aria-labelledby="settings-list-title" hidden>
+            <header class="pane-head">
+              <h3 id="settings-list-title">Affichage</h3>
+              <p>Ce que montre chaque conversation de la liste, et dans quel ordre. Gardé pour ce navigateur.</p>
+            </header>
+            <div class="list-prefs">
+              <h4 class="pane-sub">Sur chaque ligne</h4>
+              <div id="list-shown" class="list-shown setting-list" role="group" aria-label="Informations affichées"></div>
+              <h4 class="pane-sub">Disposition</h4>
+              <div class="setting-list list-choices">
+                <div class="setting">
+                  <div class="setting-text"><label class="setting-label" for="list-sort">Trier par</label></div>
+                  <select id="list-sort" class="setting-control"></select>
+                </div>
+                <div class="setting">
+                  <div class="setting-text"><label class="setting-label" for="list-actions">Boutons d’action</label><p class="setting-hint">Déplacer, mettre à jour, supprimer…</p></div>
+                  <select id="list-actions" class="setting-control">
+                    <option value="always">Toujours visibles</option>
+                    <option value="hover">Au survol seulement</option>
+                  </select>
+                </div>
+                <div class="setting">
+                  <div class="setting-text"><label class="setting-label" for="list-density">Densité</label></div>
+                  <select id="list-density" class="setting-control">
+                    <option value="comfortable">Confortable</option>
+                    <option value="compact">Compacte</option>
+                  </select>
+                </div>
+              </div>
+              <button id="list-reset" type="button">Rétablir l’affichage par défaut</button>
+            </div>
+          </section>
         </div>
-      </section>
-
-      <section class="settings-group" aria-labelledby="settings-store-title">
-        <h3 id="settings-store-title" class="settings-group-title">Copie des archives</h3>
-        <section id="backup" class="backup" aria-labelledby="backup-title" hidden>
-          <div class="backup-text">
-            <h2 id="backup-title">Sauvegarde <span id="backup-state" class="state"></span></h2>
-            <p id="backup-status"></p>
-          </div>
-          <div class="backup-actions">
-            <button id="backup-sync" type="button" hidden>Synchroniser</button>
-            <button id="backup-import" type="button" hidden>Importer depuis le dossier</button>
-            <button id="change-base" type="button" aria-haspopup="dialog">Changer de base</button>
-          </div>
-        </section>
-        </section>
-
-      <section class="settings-group" aria-labelledby="settings-sync-title">
-        <h3 id="settings-sync-title" class="settings-group-title">Synchronisation</h3>
-        <div class="settings-card">
-          <label class="switch">
-            <input id="sync-auto" type="checkbox" role="switch" />
-            <span class="switch-track" aria-hidden="true"></span>
-            <span class="switch-text">Synchroniser automatiquement</span>
-          </label>
-          <p id="sync-auto-detail" class="settings-hint">Après chaque archivage, au démarrage du navigateur, à l’ouverture des archives, et toutes les
-            <select id="sync-every" aria-label="Intervalle de synchronisation">
-              <option value="15">15 minutes</option>
-              <option value="30">30 minutes</option>
-              <option value="60">heures</option>
-              <option value="240">4 heures</option>
-            </select>.</p>
-          <p id="sync-manual-detail" class="settings-hint" hidden>Désactivée : rien n’est copié tant que vous ne cliquez pas « Synchroniser maintenant ».</p>
-        </div>
-        <div class="settings-card sync-now-card">
-          <div>
-            <p class="sync-now-title">Synchronisation manuelle</p>
-            <p id="sync-last" class="settings-hint"></p>
-          </div>
-          <button id="sync-now" type="button">Synchroniser maintenant</button>
-          <div id="sync-progress" class="sync-progress" hidden>
-            <progress id="sync-bar" max="1" value="0"></progress>
-            <span id="sync-progress-text" role="status"></span>
-            <button id="sync-cancel" type="button">Annuler</button>
-          </div>
-        </div>
-      </section>
+      </div>
     </main>
 
     <dialog id="base-dialog" class="base-dialog" aria-labelledby="base-dialog-title">

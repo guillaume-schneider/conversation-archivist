@@ -126,7 +126,7 @@ test("Paramètres → Moteurs: a new engine is created from the form", async () 
   control("Site").value = "claude";
   await submit("Sonnet sur Claude");
   assert.ok(names().includes("Sonnet sur Claude"));
-  assert.match(card.textContent, /Relais · Claude · Sonnet 5\.5/);
+  assert.match(card.querySelector("[data-group=site]").textContent, /Sonnet sur Claude.*Claude · Sonnet 5\.5/s, "with the sites");
 
   // A model installed on this computer.
   open();
@@ -139,7 +139,7 @@ test("Paramètres → Moteurs: a new engine is created from the form", async () 
   control("Modèle").value = "qwen3:4b";
   control("Taille de contexte (tokens)").value = "8192";
   await submit("Qwen3 4B local");
-  assert.match(card.textContent, /Compatible OpenAI · http:\/\/localhost:11434\/v1 · qwen3:4b · 8\s192 tokens · sur cette machine/);
+  assert.match(card.querySelector("[data-group=local]").textContent, /Qwen3 4B local.*sur cette machine.*http:\/\/localhost:11434\/v1 · qwen3:4b · 8\s192 tokens/s, "on this machine");
 
   // Anthropic's API, its key typed here: kept on this device, never in the engine that travels.
   open();
@@ -162,7 +162,7 @@ test("Paramètres → Moteurs: a new engine is created from the form", async () 
   assert.equal(records.find(r => r.name === "Claude API").usesKey, true);
   assert.deepEqual(records.find(r => r.name === "Claude API").prices, { input: 3, output: 15 });
   assert.match(card.textContent, /: 0 tokens, ≈ 0,00 \$, plafond 2\s000\s000/, "this month's count, its estimate and its cap");
-  assert.match(card.textContent, /API Anthropic · https:\/\/api\.anthropic\.com\/v1 · claude-opus-5-5 · clé sur cet appareil · hors de cette machine/);
+  assert.match(card.querySelector("[data-group=api]").textContent, /Claude API.*clé sur cet appareil.*hors de cette machine.*https:\/\/api\.anthropic\.com\/v1 · claude-opus-5-5/s, "with a key");
 
   // Changed with the field left empty: the key stays; forgotten: gone from this device.
   [...card.querySelectorAll(".engine-item")].find(i => /Claude API/.test(i.textContent)).querySelector("button").click();

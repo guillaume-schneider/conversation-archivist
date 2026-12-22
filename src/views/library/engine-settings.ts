@@ -4,8 +4,8 @@ import { sites, type Site } from "../../data/consultations";
 import { capabilities, defaultUrls, directApis, engineKinds, implicitEngines, isDirectApi, relayEngine, type Engine } from "../../engines/engine";
 import { engineKey, forgetEngineKey, keyedEngines, setEngineKey } from "../../engines/keys";
 import { costOf, monthOf, usageOf, type MonthUsage } from "../../data/engine-usage";
-import { providerIcon } from "../../shared/provider-icons";
 import { openDraft } from "./engines";
+import { engineGroup, engineIcon, groupTitles, strokeIcon, type EngineGroup } from "./who-answers";
 
 /**
  * « Moteurs » in the settings (docs/moteurs.md): what answers when Brinfolio asks an AI. Each
@@ -53,18 +53,41 @@ function button(text: string, onclick: () => void, className = ""): HTMLButtonEl
   return node;
 }
 
-/** « Relais · Claude · Opus 5.5 · puissance High » */
-export function engineDetail(engine: Engine, keyed?: Set<string>): string {
+/** « Claude · Opus 5.5 · puissance High », « http://localhost:11434/v1 · qwen3:4b · 8 192 tokens »: its group says the rest. */
+export function engineDetail(engine: Engine): string {
   return [
-    engineKinds[engine.kind],
-    engine.site ? sites[engine.site] : engine.url,
+    // « Claude » for the relay named Claude would say it twice.
+    engine.site ? (sites[engine.site] === engine.name ? "" : sites[engine.site]) : engine.url,
     engine.model ?? "modèle par défaut",
     engine.power ? "puissance " + engine.power : "",
-    engine.contextTokens ? engine.contextTokens.toLocaleString("fr-FR") + " tokens" : "",
-    engine.usesKey && keyed ? (keyed.has(engine.id) ? "clé sur cet appareil" : "clé à saisir sur cet appareil") : "",
-    engine.kind === "relay" ? "" : capabilities(engine).leavesDevice ? "hors de cette machine" : "sur cette machine"
+    engine.contextTokens ? engine.contextTokens.toLocaleString("fr-FR") + " tokens" : ""
   ].filter(Boolean).join(" · ");
 }
+
+/** Its tags: what the line would not say at a glance (where it answers, its key). */
+function engineTags(engine: Engine, keyed: Set<string>, builtIn: boolean): [string, string][] {
+  const tags: [string, string][] = [];
+  if (builtIn) tags.push(["intégré", "quiet"]);
+  else if (engineGroup(engine) === "api") tags.push([engineKinds[engine.kind], "quiet"]);
+  if (engine.usesKey) tags.push(keyed.has(engine.id) ? ["clé sur cet appareil", "ok"] : ["clé à saisir sur cet appareil", "warn"]);
+  if (engine.kind !== "relay") tags.push(capabilities(engine).leavesDevice ? ["hors de cette machine", "away"] : ["sur cette machine", "ok"]);
+  return tags;
+}
+
+/** What each group is, and what to add to an empty one. */
+const groupNotes: Record<EngineGroup, { empty: string; genre: Genre }> = {
+  site: { empty: "", genre: "relay" },
+  local: { empty: "Aucun modèle sur cette machine. Ollama, LM Studio ou llama.cpp en font tourner un : rien ne sort de l’ordinateur.", genre: "local" },
+  api: { empty: "Aucune API. Avec votre clé : Anthropic, OpenAI, Mistral, OpenRouter… Les tokens sont comptés.", genre: "anthropic" }
+};
+
+/** The kinds the form offers, as tiles. */
+const genreTiles: { genre: Genre; title: string; text: string; icon: () => Element }[] = [
+  { genre: "relay", title: "Un site", text: "Claude, ChatGPT ou Gemini avec votre compte, un modèle et une puissance fixés", icon: () => strokeIcon("site", 20) },
+  { genre: "local", title: "Un modèle local", text: "Ollama, LM Studio… sur cette machine, rien ne sort", icon: () => strokeIcon("local", 20) },
+  { genre: "api", title: "Une API compatible OpenAI", text: "OpenAI, Mistral, OpenRouter… avec votre clé", icon: () => strokeIcon("api", 20) },
+  { genre: "anthropic", title: "L’API d’Anthropic", text: "Claude par l’API, avec votre clé", icon: () => engineIcon({ id: "", name: "", kind: "anthropic" }, 20) }
+];
 
 const count = (n: number) => n.toLocaleString("fr-FR");
 
@@ -93,43 +116,64 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     changed();
   };
 
-  const list = make("ul", "engine-list");
-  list.setAttribute("aria-label", "Moteurs");
-  for (const engine of engines) {
-    const item = make("li", "engine-item");
-    const name = make("span", "engine-name");
-    if (engine.site) name.insertAdjacentHTML("beforeend", providerIcon(engine.site));
-    name.append(engine.name);
+  const item = async (engine: Engine) => {
+    const row = make("li", "engine-item");
+    const icon = make("span", "engine-icon");
+    icon.dataset.group = engineGroup(engine);
+    icon.append(engineIcon(engine, 18));
     const text = make("div", "engine-text");
-    text.append(name, make("small", "engine-detail", engineDetail(engine, keyed)));
+    const head = make("div", "engine-head");
+    head.append(make("span", "engine-name", engine.name));
+    for (const [label, tone] of engineTags(engine, keyed, implicit.has(engine.id) && !renamed.has(engine.id))) {
+      const tag = make("span", "engine-tag", label);
+      tag.dataset.tone = tone;
+      head.append(tag);
+    }
+    text.append(head, make("small", "engine-detail", engineDetail(engine)));
     // What it used, on this device: what the API counted.
     if (engine.usesKey) text.append(make("small", "engine-usage", usageText(await usageOf(engine.id).catch(() => []), engine)));
     const actions = make("div", "engine-actions");
-    actions.append(button("Modifier", () => edit(engine)));
+    actions.append(button("Modifier", () => edit(engine), "engine-edit"));
     if (implicit.has(engine.id)) {
-      if (renamed.has(engine.id)) actions.append(button("Rétablir", () => void deleteEngine(engine.id).then(() => redraw("« " + implicit.get(engine.id)!.name + " » rétabli."))));
+      if (renamed.has(engine.id)) actions.append(button("Rétablir", () => void deleteEngine(engine.id).then(() => redraw("« " + implicit.get(engine.id)!.name + " » rétabli.")), "engine-quiet"));
     } else {
       actions.append(button("Supprimer", () => void (async () => {
         if (!confirm("Supprimer le moteur « " + engine.name + " » ? Les réponses qu’il a écrites gardent son nom.")) return;
         await deleteEngine(engine.id);
         await forgetEngineKey(engine.id);
         await redraw("« " + engine.name + " » supprimé.");
-      })()));
+      })(), "engine-quiet engine-delete"));
     }
-    item.append(text, actions);
-    list.append(item);
+    row.append(icon, text, actions);
+    return row;
+  };
+
+  const groups: HTMLElement[] = [];
+  for (const group of ["site", "local", "api"] as EngineGroup[]) {
+    const members = engines.filter(engine => engineGroup(engine) === group);
+    const title = make("h4", "pane-sub engine-group-title", groupTitles[group]);
+    title.id = "engine-group-" + group;
+    if (members.length) title.append(make("span", "pane-count", String(members.length)));
+    const list = make("ul", "engine-list setting-list");
+    list.setAttribute("aria-labelledby", title.id);
+    list.dataset.group = group;
+    for (const engine of members) list.append(await item(engine));
+    if (!members.length) {
+      const empty = make("li", "engine-empty");
+      empty.append(make("span", "", groupNotes[group].empty), button("Ajouter…", () => edit(undefined, groupNotes[group].genre), "engine-quiet"));
+      list.append(empty);
+    }
+    groups.push(title, list);
   }
 
-  const add = button("Nouveau moteur", () => edit(undefined), "engine-add");
-  card.replaceChildren(
-    make("p", "settings-hint engine-intro",
-      "Un moteur est ce qui répond quand Brinfolio pose une question. Aujourd’hui, ce sont les sites, par le relais et avec vos comptes. " +
-      "Créez-en un pour fixer un modèle et une puissance, par exemple « Opus · High sur Claude », pour un modèle installé sur cet ordinateur (Ollama, LM Studio…), " +
-      "ou pour une API avec votre clé (Anthropic, OpenAI, Mistral, OpenRouter…). Une clé reste sur l’appareil où vous la saisissez : elle n’est ni sauvegardée ni synchronisée."),
-    list, add, status);
+  const bar = make("div", "engine-bar");
+  bar.append(make("p", "engine-count", engines.length + (engines.length > 1 ? " moteurs" : " moteur")), button("Nouveau moteur", () => edit(undefined), "engine-add"));
+  const keyNote = make("p", "engine-keynote");
+  keyNote.append(strokeIcon("api", 15), "Une clé d’API reste sur l’appareil où vous la saisissez : elle n’est ni sauvegardée, ni synchronisée, ni exportée.");
+  card.replaceChildren(bar, status, ...groups, keyNote);
 
   /** The form, in place of the list: a new engine, or one to change. */
-  function edit(engine: Engine | undefined) {
+  function edit(engine: Engine | undefined, preset?: Genre) {
     const fixedSite = engine && implicit.has(engine.id);
     const form = make("form", "engine-form");
     form.noValidate = true;
@@ -151,8 +195,29 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     kind.add(new Option("Un modèle local (Ollama, LM Studio… compatible OpenAI)", "local"));
     kind.add(new Option("Une API compatible OpenAI, avec une clé (OpenAI, Mistral, OpenRouter…)", "api"));
     kind.add(new Option("L’API d’Anthropic, avec une clé", "anthropic"));
-    kind.value = genreOf(engine);
+    kind.value = engine ? genreOf(engine) : preset ?? "relay";
     kind.disabled = !!engine;
+    // The kinds as tiles; the list behind them, kept for the form's reading.
+    const tiles = make("div", "engine-genres");
+    tiles.setAttribute("role", "radiogroup");
+    tiles.setAttribute("aria-label", "Genre");
+    const radios = genreTiles.map(({ genre: value, title, text, icon }) => {
+      const tile = make("label", "engine-genre");
+      const radio = make("input");
+      radio.type = "radio";
+      radio.name = "engine-genre";
+      radio.value = value;
+      radio.disabled = !!engine;
+      radio.addEventListener("change", () => {
+        kind.value = value;
+        shape();
+      });
+      const words = make("span", "engine-genre-text");
+      words.append(make("b", "", title), make("small", "", text));
+      tile.append(radio, icon(), words);
+      tiles.append(tile);
+      return radio;
+    });
     const genre = () => kind.value as Genre;
     const needsKey = () => genre() === "api" || genre() === "anthropic";
     const nameInput = input(engine?.name, "Opus · High sur Claude");
@@ -204,8 +269,9 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const priceIn = number(engine?.prices?.input, "Par exemple 3", "any");
     const priceOut = number(engine?.prices?.output, "Par exemple 15", "any");
     const cap = number(engine?.monthlyTokens, "Aucun", "100000");
+    const keyTitle = make("p", "engine-form-section", "Clé et dépenses");
     const keyFields = [field("Clé d’API", key), forgetButton, field("Prix en entrée ($ par million de tokens)", priceIn),
-      field("Prix en sortie ($ par million de tokens)", priceOut), field("Plafond par mois (tokens)", cap)];
+      field("Prix en sortie ($ par million de tokens)", priceOut), field("Plafond par mois (tokens)", cap), keyTitle];
     /** The engine as the form now says it, for reading its models. */
     const draft = (): Engine => genre() === "relay" ? relayEngine(site.value as Site) : {
       id: engine?.id ?? "draft", name: nameInput.value || "Ce moteur", kind: genre() === "anthropic" ? "anthropic" : "openai",
@@ -221,6 +287,10 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     };
     const shape = () => {
       const local = genre() !== "relay";
+      for (const radio of radios) {
+        radio.checked = radio.value === genre();
+        radio.closest("label")!.hidden = !!engine && !radio.checked;
+      }
       for (const each of relayFields) each.hidden = local;
       for (const each of localFields) each.hidden = !local;
       for (const each of keyFields) each.hidden = !needsKey() || (each === forgetButton && (!stored || forget));
@@ -263,7 +333,8 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
       await reading?.close().catch(() => {});
       await redraw();
     })());
-    const save = make("button", "", engine ? "Enregistrer" : "Créer");
+    cancel.className = "engine-quiet";
+    const save = make("button", "engine-save", engine ? "Enregistrer" : "Créer");
     save.type = "submit";
     form.addEventListener("submit", event => {
       event.preventDefault();
@@ -299,10 +370,18 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
       })();
     });
     const title = make("h4", "engine-form-title", engine ? "Modifier « " + engine.name + " »" : "Nouveau moteur");
-    const actions = make("div", "editor-actions");
+    const actions = make("div", "engine-form-actions");
     actions.append(cancel, save);
-    form.append(title, field("Genre", kind), field("Nom", nameInput), relayFields[0]!, localFields[0]!, keyFields[0]!, keyFields[1]!, field("Modèle", model),
-      relayFields[1]!, localFields[1]!, ...keyFields.slice(2), read, note, models, powers, actions);
+    const genreField = field("Genre", kind);
+    genreField.hidden = true;
+    const wide = (node: HTMLElement) => { node.classList.add("wide"); return node; };
+    read.className = "engine-read";
+    const reading_ = make("div", "engine-reading wide");
+    reading_.append(read, note);
+    const fields = make("div", "engine-fields");
+    fields.append(wide(field("Nom", nameInput)), wide(relayFields[0]!), wide(localFields[0]!), field("Modèle", model), relayFields[1]!, localFields[1]!, reading_,
+      wide(keyTitle), wide(keyFields[0]!), wide(keyFields[1]!), ...keyFields.slice(2, 5));
+    form.append(title, genreField, tiles, fields, models, powers, actions);
     card.replaceChildren(form);
     shape();
     nameInput.focus();

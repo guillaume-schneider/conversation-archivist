@@ -1,6 +1,7 @@
 import { listEngines } from "../../data/engines";
 import { capabilities } from "../../engines/engine";
 import { reviewCandidates, reviewEngine, reviewSettings, saveReviewSettings, type ReviewSettings } from "./consultation-review";
+import { settingNote, settingRow, settingSwitch } from "./settings-rows";
 
 /**
  * « Paramètres → Analyste → Bilan de fin de tour »: on or off for every consultation, the engine
@@ -8,18 +9,27 @@ import { reviewCandidates, reviewEngine, reviewSettings, saveReviewSettings, typ
  */
 export async function renderReviewSettings(box: HTMLElement): Promise<void> {
   const [engines, settings] = await Promise.all([listEngines(), reviewSettings()]);
-  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "") => Object.assign(document.createElement(tag), text ? { textContent: text } : {});
-  const on = make("input");
-  on.type = "checkbox";
+  const on = document.createElement("input");
+  const away = document.createElement("input");
+  const onRow = settingRow({
+    label: "Préparer un bilan à la fin de chaque tour",
+    hint: "Le moteur relit la question et les réponses du tour et propose des passages à retenir, cités mot pour mot. Il se coupe aussi pour une seule consultation, sous son titre.",
+    control: settingSwitch(on)
+  });
   on.checked = !settings.off;
-  const away = make("input");
-  away.type = "checkbox";
+  const engine = document.createElement("select");
+  const engineRow = settingRow({
+    label: "Moteur du bilan",
+    hint: "Un moteur sans fenêtre : un modèle de cette machine, ou une API si vous l’autorisez. Jamais un site.",
+    control: engine
+  });
+  const awayRow = settingRow({
+    label: "Autoriser un moteur hors de cette machine",
+    hint: "Une API : les réponses de chaque tour lui partiront sans clic.",
+    control: settingSwitch(away)
+  });
   away.checked = !!settings.leaveDevice;
-  const engine = make("select");
-  engine.setAttribute("aria-label", "Moteur du bilan");
-  const state = make("p");
-  state.className = "settings-hint";
-  state.setAttribute("role", "status");
+  const { row: noteRow, line: state } = settingNote();
   const draw = (current: ReviewSettings) => {
     engine.replaceChildren(new Option("Le premier modèle de cette machine", ""), ...reviewCandidates(engines, current).map(({ engine: each, allowed }) => {
       const option = new Option(each.name + (capabilities(each).leavesDevice ? " — hors de cette machine" : " — sur cette machine"), each.id);
@@ -30,6 +40,8 @@ export async function renderReviewSettings(box: HTMLElement): Promise<void> {
     if (engine.value !== (current.engineId ?? "")) engine.add(new Option("(moteur supprimé)", current.engineId!), 1);
     engine.value = current.engineId ?? "";
     engine.disabled = away.disabled = !!current.off;
+    engineRow.classList.toggle("is-off", !!current.off);
+    awayRow.classList.toggle("is-off", !!current.off);
     const chosen = reviewEngine(engines, current);
     state.textContent = current.off ? "Aucun bilan : les réponses ne partent nulle part sans vous."
       : "engine" in chosen ? "Les réponses de chaque tour partent sans clic à « " + chosen.engine.name + " », " +
@@ -41,14 +53,6 @@ export async function renderReviewSettings(box: HTMLElement): Promise<void> {
     draw(next);
   };
   on.onchange = engine.onchange = away.onchange = () => void change();
-  const title = make("label");
-  title.append(on, " Préparer un bilan à la fin de chaque tour de consultation");
-  const pick = make("label", "Moteur du bilan ");
-  pick.append(engine);
-  const allow = make("label");
-  allow.append(away, " Autoriser un moteur hors de cette machine (une API) : les réponses lui partiront sans clic");
-  box.replaceChildren(title,
-    make("p", "Le moteur reçoit la question et les réponses du tour, et propose des passages à retenir, cités mot pour mot. Ils attendent sous le tour que vous les reteniez ou les écartiez. Seul un moteur sans fenêtre peut le faire : un modèle local, ou une API si vous l’autorisez, jamais un site. Le bilan se coupe aussi pour une seule consultation, sous son titre."),
-    pick, allow, state);
+  box.replaceChildren(onRow, engineRow, awayRow, noteRow);
   draw(settings);
 }

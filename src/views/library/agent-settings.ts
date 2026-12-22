@@ -1,5 +1,6 @@
 import "./agent-settings.css";
 import { connectHost } from "../../sync/central";
+import { settingRow, settingSwitch } from "./settings-rows";
 import {
   agentPrefs,
   HOST_AGENTS,
@@ -18,7 +19,7 @@ import {
  */
 
 export interface AgentSettingsHooks {
-  /** The settings page, the section goes at its end. */
+  /** The settings' pane the section goes at the end of. */
   view: HTMLElement;
   /** The installer's command, to update the program. */
   installCommand(): string;
@@ -62,20 +63,21 @@ export function renderAgentSettings(hooks: AgentSettingsHooks): Promise<void> {
 async function draw(hooks: AgentSettingsHooks): Promise<void> {
   let section = hooks.view.querySelector<HTMLElement>("#agent-settings");
   if (!section) {
-    section = make("section", "settings-group agent-settings");
+    section = make("section", "agent-settings");
     section.id = "agent-settings";
     section.setAttribute("aria-labelledby", "agent-settings-title");
-    const title = make("h3", "settings-group-title", "Sessions Claude Code");
+    const title = make("h4", "pane-sub", "Sessions Claude Code");
     title.id = "agent-settings-title";
-    section.append(title, make("div", "settings-card"));
+    section.append(title, make("div", "setting-list agent-card"));
     hooks.view.append(section);
   }
-  const card = section.querySelector<HTMLElement>(".settings-card")!;
+  const card = section.querySelector<HTMLElement>(".agent-card")!;
+  const label = "Archiver mes sessions Claude Code";
   const host = await connectHost();
   if (!host) {
-    card.replaceChildren(make("p", "settings-hint agent-intro",
-      "Brinfolio peut archiver vos sessions Claude Code tout seul, à chaque synchronisation. Il lui faut la base centrale : installez-la depuis « Changer de base », plus haut. " +
-      "En attendant, « Importer une archive » prend un fichier .jsonl."));
+    card.replaceChildren(settingRow({ label, className: "agent-intro",
+      hint: "Brinfolio peut les archiver tout seul, à chaque synchronisation. Il lui faut la base centrale : installez-la depuis « Changer de base », plus haut. " +
+        "En attendant, « Importer une archive » prend un fichier .jsonl." }));
     return;
   }
   if (host.version < HOST_AGENTS) {
@@ -85,38 +87,31 @@ async function draw(hooks: AgentSettingsHooks): Promise<void> {
     copy.addEventListener("click", () => void navigator.clipboard.writeText(hooks.installCommand()).then(() => { copy.textContent = "Copiée"; }));
     const pre = make("pre");
     pre.append(command);
-    card.replaceChildren(
-      make("p", "settings-hint agent-intro", "Pour archiver vos sessions Claude Code toutes seules, le programme de la base centrale doit être mis à jour, une seule fois. Dans le dossier du projet, ouvrez PowerShell, collez cette commande, puis rechargez cette page :"),
-      pre,
-      copy
-    );
+    const row = settingRow({ label, className: "agent-intro", hint: "Le programme de la base centrale doit d’abord être mis à jour, une seule fois. Dans le dossier du projet, ouvrez PowerShell, collez cette commande, puis rechargez cette page :" });
+    row.querySelector(".setting-text")!.append(pre, copy);
+    card.replaceChildren(row);
     return;
   }
   const [{ folder, sessions }, prefs, last] = await Promise.all([listAgentSessions(host), agentPrefs(), lastAgentImport()]);
   if (!sessions.length) {
-    card.replaceChildren(make("p", "settings-hint agent-intro", "Aucune session Claude Code trouvée sur cet ordinateur (" + folder + "). Elles apparaîtront ici dès la première."));
+    card.replaceChildren(settingRow({ label, className: "agent-intro", hint: "Aucune session trouvée sur cet ordinateur (" + folder + "). Elles apparaîtront ici dès la première." }));
     return;
   }
   const projects = new Map<string, AgentSession[]>();
   for (const session of sessions) projects.set(session.project, [...(projects.get(session.project) ?? []), session]);
 
-  const toggle = make("label", "switch");
-  const input = make("input");
-  input.type = "checkbox";
-  input.setAttribute("role", "switch");
-  input.className = "agent-on";
+  const input = make("input", "agent-on");
+  const toggle = settingSwitch(input);
   input.checked = prefs.on;
-  toggle.append(input, make("span", "switch-track"), make("span", "switch-text", "Archiver mes sessions Claude Code"));
-  toggle.querySelector(".switch-track")!.setAttribute("aria-hidden", "true");
 
-  const found = make("p", "settings-hint agent-found",
+  const found = make("span", "agent-found",
     plural(sessions.length, "session trouvée", "sessions trouvées") + " dans " + plural(projects.size, "projet", "projets") + ". " +
     (prefs.on
-      ? "Chaque synchronisation archive les nouvelles et celles qui ont avancé ; rangez-les, renommez-les et tirez-en des brins comme une conversation."
-      : "Activé, chaque synchronisation archive les nouvelles sessions et celles qui ont avancé, sans rien avoir à choisir."));
+      ? "Chaque synchronisation archive les nouvelles et celles qui ont avancé ; rangez-les et tirez-en des brins comme d’une conversation."
+      : "Activé, chaque synchronisation archive les nouvelles et celles qui ont avancé, sans rien avoir à choisir."));
   found.title = folder;
 
-  const state = make("p", "settings-hint agent-state", resultText(last));
+  const state = make("p", "setting-hint agent-state", resultText(last) || "Aucune lecture pour l’instant.");
   state.setAttribute("role", "status");
   const failures = make("details", "agent-failures");
   const fillFailures = (result: AgentResult | undefined) => {
@@ -176,7 +171,10 @@ async function draw(hooks: AgentSettingsHooks): Promise<void> {
     await renderAgentSettings(hooks);
   })());
 
-  const actions = make("div", "agent-actions");
-  actions.append(now, state);
-  card.replaceChildren(toggle, found, list, actions, failures);
+  const projectsRow = settingRow({ label: "Projets suivis", hint: "Décochez un projet pour ne plus archiver ses sessions.", className: "agent-projects-row" });
+  projectsRow.hidden = !prefs.on;
+  projectsRow.querySelector(".setting-text")!.append(list);
+  const actions = settingRow({ label: "Dernière lecture", control: now, className: "agent-actions" });
+  actions.querySelector(".setting-text")!.append(state, failures);
+  card.replaceChildren(settingRow({ label, hint: found, control: toggle }), projectsRow, actions);
 }

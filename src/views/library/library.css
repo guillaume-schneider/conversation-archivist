@@ -80,53 +80,97 @@ body:has(#list-view:not([hidden])) > .masthead { max-width: none; padding-inline
 .open-settings svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 760px) { .open-settings span, .sync-label { display: none; } }
 
-.settings > * { max-width: 920px; }
+/* « Paramètres »: a sticky list of sections at the left, one section shown at a time. */
+.settings-head, #settings-status, .settings-layout { max-width: 1060px; }
 .settings-head { display: flex; align-items: baseline; gap: 18px; margin: 10px 0 4px; }
-.settings-head h2 { margin: 0; font: 500 24px/1.2 Georgia, serif; }
+.settings-head h2 { margin: 0; font: 500 26px/1.2 Georgia, serif; }
 .settings-back { color: var(--accent); font-size: 14px; font-weight: 600; text-decoration: none; }
 .settings-back:hover { text-decoration: underline; }
 #settings-status:empty { display: none; }
-#settings-status { margin: 12px 0 0; padding: 10px 14px; background: var(--hover); border-radius: 6px; white-space: pre-line; }
-.settings-group { margin-top: 26px; }
-.settings-group-title { margin: 0 0 8px; color: var(--text-muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.settings-group .backup { margin-top: 0; }
-/* « Bilan de fin de tour », under the Analyste (review-settings.ts). */
-.review-settings { margin: 14px 0 0; }
-.review-settings label { display: block; margin: 6px 0; }
-.review-settings p { color: var(--text-muted); font-size: 14px; }
-.settings-card { margin-bottom: 8px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
-.settings-hint { margin: 6px 0 0; color: var(--text-muted); font-size: 14px; }
-.settings-hint select { padding: 2px 6px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 5px; font-size: 14px; }
-.sync-now-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
-.sync-now-title { margin: 0; font-weight: 600; color: var(--text-strong); }
-.sync-now-card .settings-hint { margin-top: 2px; }
-#sync-now { padding: 7px 14px; color: white; background: var(--accent-solid); border: 1px solid var(--accent-line); border-radius: 6px; font-weight: 600; }
+#settings-status { margin: 12px 0 0; padding: 10px 14px; background: var(--hover); border-radius: 8px; white-space: pre-line; }
+.settings-layout { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 40px; align-items: start; margin-top: 22px; }
+.settings-nav { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 2px; }
+.settings-nav a {
+  display: grid; grid-template-columns: 20px 1fr; align-items: start; gap: 12px;
+  padding: 9px 12px; color: var(--text-strong); text-decoration: none; border-radius: 9px;
+  transition: background .12s, color .12s;
+}
+.settings-nav a:hover { background: var(--hover); }
+.settings-nav a:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.settings-nav svg { width: 20px; height: 20px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--text-muted); }
+.settings-nav span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.settings-nav b { font-size: 14.5px; font-weight: 600; }
+.settings-nav small { color: var(--text-muted); font-size: 12.5px; line-height: 1.35; }
+.settings-nav a[aria-current="page"] { color: var(--accent); background: var(--accent-wash); box-shadow: inset 3px 0 0 var(--accent-line); }
+.settings-nav a[aria-current="page"] svg { color: var(--accent); }
+.settings-pane:not([hidden]) { animation: pane-in .18s ease-out; }
+@keyframes pane-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .settings-pane:not([hidden]), .settings-nav a { animation: none; transition: none; } }
+.pane-head { margin-bottom: 18px; }
+.pane-head h3 { margin: 0; font: 500 22px/1.25 Georgia, serif; color: var(--text-strong); }
+.pane-head p { margin: 6px 0 0; max-width: 64ch; color: var(--text-muted); font-size: 14.5px; line-height: 1.5; }
+.pane-sub { display: flex; align-items: baseline; gap: 8px; margin: 30px 0 8px; color: var(--text-muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.pane-sub .pane-count { font-weight: 600; letter-spacing: 0; text-transform: none; opacity: .8; }
+/* One setting a row: what it does at the left, its switch or its list at the right. */
+.setting-list { margin: 0; padding: 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 28px; padding: 14px 18px; border-top: 1px solid var(--border); }
+.setting:first-child { border-top: 0; }
+.setting-text { flex: 1 1 280px; min-width: 0; }
+.setting-label { display: block; margin: 0; color: var(--text-strong); font-size: 14.5px; font-weight: 600; cursor: default; }
+label.setting-label { cursor: pointer; }
+.setting-hint { margin: 3px 0 0; max-width: 62ch; color: var(--text-muted); font-size: 13.5px; line-height: 1.45; }
+.setting-hint select { padding: 1px 6px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; font-size: 13.5px; }
+.setting-control { flex: none; }
+select.setting-control { min-width: 190px; padding: 6px 10px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; font: inherit; font-size: 14px; }
+select.setting-control:disabled { opacity: .55; }
+.setting.is-off .setting-text, .setting.is-off .setting-control { opacity: .5; }
+/* What the row's settings come to, at the foot of its list. */
+.setting.setting-note { padding: 10px 18px; background: var(--sunken); border-radius: 0 0 11px 11px; }
+.setting-note p { margin: 0; color: var(--text-muted); font-size: 13.5px; line-height: 1.45; }
+/* The sections that depend on the Analyste, quieter while it is off. */
+.analyst-off .needs-analyst { opacity: .55; }
+.analyst-off .needs-analyst::before { content: "Sans effet tant que l’Analyste est désactivé."; display: block; margin-top: 14px; color: var(--text-muted); font-size: 13px; font-style: italic; }
+.sync-now-card #sync-now { padding: 7px 14px; color: white; background: var(--accent-solid); border: 1px solid var(--accent-line); border-radius: 8px; font-weight: 600; }
 #sync-now:hover:enabled { background: var(--accent-solid-hover); }
 #sync-now:disabled { opacity: .5; cursor: default; }
 .sync-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; flex: 1 1 100%; }
+.sync-progress[hidden] { display: none; }
 #sync-bar { flex: 1 1 200px; height: 8px; accent-color: var(--accent-line); }
 #sync-progress-text { color: var(--text-muted); font-size: 13.5px; }
-#sync-cancel { padding: 6px 14px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; font-weight: 600; }
+#sync-cancel { padding: 6px 14px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; font-weight: 600; }
 #sync-cancel:hover:enabled { background: var(--hover); }
-
+#pane-sauvegarde .backup { margin: 0; border-radius: 12px; }
 .switch { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; color: var(--text-strong); cursor: pointer; }
 .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.switch-track { position: relative; flex: none; width: 36px; height: 20px; background: var(--border-strong); border-radius: 10px; transition: background .15s; }
-.switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; background: white; border-radius: 50%; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .15s; }
+.switch-track { position: relative; flex: none; width: 38px; height: 22px; background: var(--border-strong); border-radius: 11px; transition: background .15s; }
+.switch-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; background: white; border-radius: 50%; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .15s; }
 .switch input:checked + .switch-track { background: var(--accent-solid); }
 .switch input:checked + .switch-track::after { transform: translateX(16px); }
+.switch input:disabled + .switch-track { opacity: .5; }
 .switch input:focus-visible + .switch-track { outline: 3px solid var(--focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .switch-track, .switch-track::after { transition: none; } }
-/* « Liste des conversations »: what each row shows, and how. */
-.list-prefs-intro { margin: 0 0 12px; }
-.list-shown { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 18px; }
-.list-shown .switch { font-weight: 500; }
-.list-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
-.list-choices label { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; color: var(--text-strong); }
-.list-choices select { padding: 4px 8px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 5px; }
-#list-reset { margin-left: auto; padding: 5px 11px; color: var(--accent); background: none; border: 1px solid transparent; border-radius: 6px; }
+/* The switches of « Sur chaque ligne », two a row while there is room. */
+.list-prefs .list-shown { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.list-shown .setting { padding: 11px 18px; }
+.list-shown .setting:nth-child(2) { border-top: 0; }
+.list-shown .setting:nth-child(odd) { border-right: 1px solid var(--border); }
+@media (max-width: 1000px) {
+  .list-prefs .list-shown { grid-template-columns: minmax(0, 1fr); }
+  .list-shown .setting:nth-child(2) { border-top: 1px solid var(--border); }
+  .list-shown .setting:nth-child(odd) { border-right: 0; }
+}
+#list-reset { margin-top: 14px; padding: 6px 12px; color: var(--accent); background: none; border: 1px solid var(--border-strong); border-radius: 8px; font-weight: 600; }
 #list-reset:hover:enabled { background: var(--hover); }
 #list-reset:disabled { visibility: hidden; }
+/* Narrow: the sections in a row above, scrolled sideways. */
+@media (max-width: 820px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .settings-nav { position: static; flex-direction: row; overflow-x: auto; gap: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+  .settings-nav a { grid-template-columns: 18px auto; align-items: center; gap: 8px; padding: 7px 12px; white-space: nowrap; }
+  .settings-nav a[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--accent-line); }
+  .settings-nav svg { width: 18px; height: 18px; margin: 0; }
+  .settings-nav small { display: none; }
+}
 /* Tighter rows: less room above and below, a smaller title. */
 #archives.compact .archive { padding-top: 5px; padding-bottom: 5px; row-gap: 4px; }
 #archives.compact .archive h2 { margin: 0; font-size: 15.5px; }

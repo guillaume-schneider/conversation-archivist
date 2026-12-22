@@ -355,7 +355,7 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   await until(() => !doc.getElementById("settings-view").hidden, "settings opened");
   const box = doc.getElementById("consultation-analyst-enabled");
   assert.equal(box.closest("section").querySelector("h3").textContent, "Analyste");
-  assert.match(box.parentElement.textContent, /conversations et des consultations/);
+  assert.match(box.closest(".setting").textContent, /conversations et des consultations/);
   await until(() => box.checked === false, "shown as off");
   box.checked = true;
   box.dispatchEvent(new page.Event("change"));

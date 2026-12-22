@@ -1,17 +1,79 @@
-/* « Moteurs » in the settings. */
-.engine-list { margin: 10px 0 0; padding: 0; list-style: none; }
-.engine-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
-.engine-item:first-child { border-top: 0; }
-.engine-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.engine-name { display: inline-flex; align-items: center; gap: 6px; color: var(--text-strong); font-size: 14px; font-weight: 600; }
-.engine-detail, .engine-usage { color: var(--text-muted); font-size: 13px; }
-.engine-usage { display: block; }
-.engine-actions { display: flex; flex-shrink: 0; gap: 6px; }
-.engine-add { margin-top: 10px; }
+/* « Paramètres → Moteurs »: grouped by where they answer, each a row with its logo. */
+.engine-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.engine-count { margin: 0; color: var(--text-muted); font-size: 13.5px; }
+.engine-add, .engine-save {
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 15px;
+  color: white; background: var(--accent-solid); border: 1px solid var(--accent-line); border-radius: 8px; font-weight: 600;
+}
+.engine-add::before { content: "+"; font-size: 17px; line-height: 1; font-weight: 500; }
+.engine-add:hover, .engine-save:hover { background: var(--accent-solid-hover); }
 .engine-status:empty { display: none; }
-.engine-form { display: grid; gap: 8px; max-width: 460px; }
-.engine-form-title { margin: 0 0 4px; color: var(--text-strong); font-size: 15px; }
-.engine-field { display: grid; gap: 3px; color: var(--text-muted); font-size: 13px; }
-.engine-field input, .engine-field select { padding: 5px 8px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 5px; font-size: 14px; }
-.engine-form > button { justify-self: start; }
+.engine-status { margin: 18px 0 0; padding: 9px 14px; color: var(--text-strong); background: var(--accent-wash); border-radius: 8px; font-size: 14px; }
+.engine-group-title:first-of-type { margin-top: 22px; }
+.engine-item { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--border); }
+.engine-item:first-child, .engine-empty:first-child { border-top: 0; }
+.engine-item:hover { background: color-mix(in oklch, var(--hover) 55%, transparent); }
+.engine-list > :first-child { border-radius: 11px 11px 0 0; }
+.engine-list > :last-child { border-radius: 0 0 11px 11px; }
+.engine-list > :only-child { border-radius: 11px; }
+.engine-icon { display: grid; place-items: center; width: 36px; height: 36px; color: var(--text-muted); background: var(--sunken); border: 1px solid var(--border); border-radius: 10px; }
+.engine-icon svg { display: block; }
+.engine-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.engine-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.engine-name { color: var(--text-strong); font-size: 14.5px; font-weight: 600; }
+.engine-tag { padding: 1px 8px; color: var(--text-muted); background: var(--sunken); border: 1px solid var(--border); border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.engine-tag[data-tone="ok"] { color: var(--accent); background: var(--accent-wash); border-color: transparent; }
+.engine-tag[data-tone="warn"] { color: var(--warning); background: var(--warning-wash); border-color: transparent; }
+.engine-tag[data-tone="away"] { color: var(--info); background: var(--info-wash); border-color: transparent; }
+.engine-detail { overflow: hidden; color: var(--text-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.engine-usage { color: var(--text-muted); font-size: 12.5px; }
+.engine-actions { display: flex; flex-shrink: 0; gap: 4px; }
+.engine-edit, .engine-quiet { padding: 6px 12px; color: var(--text-strong); background: none; border: 1px solid transparent; border-radius: 7px; font-weight: 600; font-size: 13.5px; }
+.engine-edit { border-color: var(--border-strong); }
+.engine-edit:hover, .engine-quiet:hover { background: var(--hover); }
+.engine-quiet { color: var(--text-muted); }
+.engine-delete:hover { color: var(--danger); background: var(--danger-wash); }
+.engine-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 18px; color: var(--text-muted); font-size: 13.5px; }
+.engine-empty .engine-quiet { color: var(--accent); }
+.engine-keynote { display: flex; align-items: center; gap: 8px; margin: 22px 0 0; color: var(--text-muted); font-size: 13px; }
+.engine-keynote svg { flex: none; }
+@media (max-width: 620px) {
+  .engine-item { grid-template-columns: 36px minmax(0, 1fr); }
+  .engine-actions { grid-column: 2; }
+  .engine-detail { white-space: normal; }
+}
+
+/* The form, in place of the list. */
+.engine-form { display: grid; gap: 18px; max-width: 720px; padding: 22px 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.engine-form-title { margin: 0; font: 500 19px/1.25 Georgia, serif; color: var(--text-strong); }
+.engine-genres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 620px) { .engine-genres { grid-template-columns: minmax(0, 1fr); } }
+.engine-genre { position: relative; display: grid; grid-template-columns: 20px 1fr; gap: 10px; align-items: start; padding: 12px 14px; color: var(--text-muted); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; cursor: pointer; transition: border-color .12s, background .12s; }
+.engine-genre[hidden] { display: none; }
+.engine-genre input { position: absolute; opacity: 0; pointer-events: none; }
+.engine-genre svg { margin-top: 1px; }
+.engine-genre-text { display: flex; flex-direction: column; gap: 2px; }
+.engine-genre b { color: var(--text-strong); font-size: 14px; }
+.engine-genre small { font-size: 12.5px; line-height: 1.35; }
+.engine-genre:hover { background: var(--hover); }
+.engine-genre:has(input:checked) { color: var(--accent); background: var(--accent-wash); border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line); }
+.engine-genre:has(input:disabled) { cursor: default; }
+.engine-genre:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.engine-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+.engine-fields .wide { grid-column: 1 / -1; }
+.engine-fields [hidden] { display: none; }
+.engine-field { display: grid; gap: 5px; color: var(--text-strong); font-size: 13px; font-weight: 600; }
+.engine-field input, .engine-field select { padding: 8px 10px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; font: inherit; font-size: 14px; font-weight: 400; }
+.engine-field input:focus, .engine-field select:focus { outline: 2px solid var(--accent-line); outline-offset: 0; border-color: var(--accent-line); }
+.engine-field select:disabled { opacity: .7; }
+.engine-reading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.engine-read { padding: 6px 12px; color: var(--accent); background: var(--accent-wash); border: 1px solid transparent; border-radius: 7px; font-weight: 600; font-size: 13.5px; }
+.engine-read:hover:enabled { border-color: var(--accent-line); }
+.engine-read:disabled { opacity: .6; }
+.engine-note { margin: 0; color: var(--text-muted); font-size: 13px; }
 .engine-note:empty { display: none; }
+.engine-form-section { margin: 8px 0 -4px; padding-top: 16px; color: var(--text-muted); border-top: 1px solid var(--border); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.engine-forget { justify-self: start; padding: 4px 10px; color: var(--danger); background: none; border: 1px solid var(--danger-line); border-radius: 7px; font-size: 13px; }
+.engine-form-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+@media (max-width: 620px) { .engine-fields { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .engine-genre { transition: none; } }

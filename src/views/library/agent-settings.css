@@ -1,12 +1,13 @@
-/* « Sessions Claude Code » in the settings. */
-.agent-settings .agent-found { margin-top: 8px; }
-.agent-settings pre { margin: 10px 0; padding: 8px 10px; overflow-x: auto; background: var(--sunken); border-radius: 5px; font-size: 13px; }
-.agent-projects { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 0; padding: 0; list-style: none; }
-.agent-project { display: inline-flex; align-items: baseline; gap: 6px; color: var(--text-strong); font-size: 14px; cursor: pointer; }
-.agent-project input { margin: 0; align-self: center; }
-.agent-project-count { color: var(--text-muted); font-size: 13px; }
-.agent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 12px; }
-.agent-actions .agent-state { margin: 0; }
-.agent-actions[hidden], .agent-now[hidden] { display: none; }
+/* « Sessions Claude Code », in « Paramètres → Sauvegarde ». */
+.agent-settings pre { margin: 10px 0; padding: 8px 10px; overflow-x: auto; background: var(--sunken); border-radius: 6px; font-size: 13px; }
+.agent-projects { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.agent-projects[hidden], .agent-projects-row[hidden] { display: none; }
+.agent-project { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 8px; color: var(--text-strong); font-size: 13.5px; background: var(--sunken); border: 1px solid var(--border); border-radius: 999px; cursor: pointer; }
+.agent-project:has(input:checked) { background: var(--accent-wash); border-color: var(--accent-line); }
+.agent-project input { margin: 0; accent-color: var(--accent-solid); }
+.agent-project-count { color: var(--text-muted); font-size: 12.5px; }
+.agent-now { padding: 7px 14px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; font-weight: 600; }
+.agent-now:hover:enabled { background: var(--hover); }
+.agent-now[hidden] { display: none; }
 .agent-failures { margin-top: 8px; color: var(--text-muted); font-size: 13px; }
 .agent-failures ul { margin: 4px 0 0; padding-left: 18px; }

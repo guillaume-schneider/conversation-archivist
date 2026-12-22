@@ -13,6 +13,7 @@ import "./library.css";
 import { renderAgentSettings } from "./agent-settings";
 import { renderEngineSettings } from "./engine-settings";
 import { renderReviewSettings } from "./review-settings";
+import { settingRow, settingSwitch } from "./settings-rows";
 import { openConsultations, type ConsultationStart } from "./consultation-dialog";
 import { consultationRow, openOnRow, groupMatches, libraryItems, type Group } from "./consultation-list";
 import { analysisRecords, analysisThreads, listAnalyses, readAnalysis, type Analysis } from "../../data/analyses";
@@ -320,7 +321,8 @@ directoryInput.addEventListener("change", () => {
 for (const link of ["open-settings", "sync-indicator", "space-settings"]) {
   byId(link).addEventListener("click", event => {
     event.preventDefault();
-    history.pushState(null, "", "?settings");
+    // The indicator: straight to where the archives are copied.
+    history.pushState(null, "", "?settings" + (link === "sync-indicator" ? "#sauvegarde" : ""));
     void route();
   });
 }
@@ -397,25 +399,56 @@ function since(iso: string): string {
 
 /** The settings page: where the archives are copied, and how they are synced. */
 for (const box of [analystPreference, analystBackup]) box.onchange = async () => {
+  showAnalystOff();
   try { await setSetting(box.id, box.checked); }
-  catch (error) { box.checked = !box.checked; settingsStatus.textContent = String(error); }
+  catch (error) { box.checked = !box.checked; showAnalystOff(); settingsStatus.textContent = String(error); }
 };
+/** The Analyste off: what depends on it, quieter. */
+function showAnalystOff(): void {
+  byId("pane-analyste").classList.toggle("analyst-off", !analystPreference.checked);
+}
+
+/** The settings' sections, one shown at a time; the address says which (?settings#sauvegarde). */
+const SETTINGS_PANES = ["moteurs", "sauvegarde", "analyste", "affichage"] as const;
+type SettingsPane = typeof SETTINGS_PANES[number];
+const LAST_PANE = "archivist.settings.pane";
+function paneNamed(name: string | null | undefined): SettingsPane | undefined {
+  return SETTINGS_PANES.find(each => each === name);
+}
+function showPane(name: SettingsPane): void {
+  for (const pane of settingsView.querySelectorAll<HTMLElement>(".settings-pane")) pane.hidden = pane.dataset.pane !== name;
+  for (const link of settingsView.querySelectorAll<HTMLAnchorElement>(".settings-nav a")) {
+    if (link.dataset.pane === name) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  try { localStorage.setItem(LAST_PANE, name); } catch { /* kept for this visit only */ }
+}
+for (const link of settingsView.querySelectorAll<HTMLAnchorElement>(".settings-nav a")) {
+  link.addEventListener("click", event => {
+    const name = paneNamed(link.dataset.pane);
+    if (!name) return;
+    event.preventDefault();
+    history.replaceState(history.state, "", "?settings#" + name);
+    showPane(name);
+  });
+}
 async function openSettings(): Promise<void> {
   endRelay();
   closeReader();
   byId("list-view").hidden = true;
   settingsView.hidden = false;
+  let stored: string | null = null;
+  try { stored = localStorage.getItem(LAST_PANE); } catch { /* none kept */ }
+  showPane(paneNamed(location.hash.slice(1)) ?? paneNamed(stored) ?? "moteurs");
   analystPreference.checked = await getSetting(analystPreference.id) !== false;
+  showAnalystOff();
   analystBackup.checked = await analystInBackups();
   document.title = "Paramètres · Mes archives";
   showSpace("parametres");
   settingsStatus.textContent = "";
-  void renderEngineSettings(byId("engine-settings")).then(() => {
-    // Come to add one, from the page that starts a conversation or a consultation.
-    if (location.hash === "#moteurs") byId("settings-engines-title").scrollIntoView?.({ block: "start" });
-  });
+  void renderEngineSettings(byId("engine-settings"));
   void renderReviewSettings(byId("review-settings"));
-  void renderAgentSettings({ view: settingsView, installCommand, changed: renderList });
+  void renderAgentSettings({ view: byId("pane-sauvegarde"), installCommand, changed: renderList });
   await renderBackup();
 }
 
@@ -1553,21 +1586,10 @@ function showListPrefs(): void {
   const box = byId("list-shown");
   if (!box.childElementCount) {
     box.replaceChildren(...LIST_SHOWN.map(({ key, label }) => {
-      const item = document.createElement("label");
-      item.className = "switch";
       const input = document.createElement("input");
-      input.type = "checkbox";
-      input.setAttribute("role", "switch");
       input.dataset.pref = key;
       input.addEventListener("change", () => setListPrefs({ ...shownPrefs, [key]: input.checked }));
-      const track = document.createElement("span");
-      track.className = "switch-track";
-      track.setAttribute("aria-hidden", "true");
-      const text = document.createElement("span");
-      text.className = "switch-text";
-      text.textContent = label;
-      item.append(input, track, text);
-      return item;
+      return settingRow({ label, control: settingSwitch(input) });
     }));
   }
   for (const input of box.querySelectorAll<HTMLInputElement>("input[data-pref]")) input.checked = shownPrefs[input.dataset.pref as keyof ListPrefs] === true;
