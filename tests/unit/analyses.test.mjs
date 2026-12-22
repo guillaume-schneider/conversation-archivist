@@ -116,6 +116,10 @@ test("the Analyste's own memory: its dialogue as a line, dated items, kept apart
   assert.equal(rows[0].memory.items.length, 1);
   assert.equal(rows[0].memory.items[0].about, 2);
   assert.equal(rows[1].memory, undefined);
+  // What a moteur that came into the dialogue was given is marked, and read back from a copy.
+  const caught = {...stored, key:"claude:suite", turns:[ask("Échanges\n\nEt toi ?", 2, "Oui.", [{label:"L’échange 1 du dialogue", chars:9, catchUp:true}])]};
+  assert.equal(api.parseAnalyses(api.serializeAnalyses([caught]))[0].turns[0].context[0].catchUp, true);
+  assert.throws(() => api.parseAnalyses(api.serializeAnalyses([{...caught, turns:[{...caught.turns[0], context:[{label:"x", chars:9, catchUp:"oui"}]}]}])));
   await api.forgetAnalysis(key);
 });
 

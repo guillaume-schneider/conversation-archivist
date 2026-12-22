@@ -158,3 +158,27 @@
 @media (prefers-reduced-motion: reduce) { .analyst .compare-history .message.awaiting > small::before { animation: none; } }
 .analyst .compare-history .compare-actions:empty { display: none; }
 .analyst .compare-history .compare-actions { margin-top: 4px; }
+/* Another moteur comes into the dialogue: what it receives first, each part with its weight. */
+.analyst .analyst-catchup { display: grid; gap: 8px; padding: 12px 14px; margin-bottom: 8px; font-size: 13px; line-height: 1.4; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 6px 18px #0000001f; }
+.analyst .analyst-catchup[hidden] { display: none; }
+.analyst .analyst-catchup p { margin: 0; }
+.analyst .analyst-catchup-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--text-strong); }
+.analyst .analyst-catchup-lead, .analyst .analyst-catchup-total { color: var(--text-muted); }
+.analyst .analyst-catchup-parts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.analyst .analyst-catchup-parts li { display: grid; gap: 2px; padding: 6px 8px; border-radius: 8px; background: var(--bg); }
+.analyst .analyst-catchup-parts label { display: flex; align-items: center; gap: 8px; }
+.analyst .analyst-catchup-parts input { margin: 0; }
+/* Ticked, not checkboxes, until « Modifier ». */
+.analyst .analyst-catchup:not(.editing) .analyst-catchup-parts input { appearance: none; width: 0; margin-right: -8px; }
+.analyst .analyst-catchup-parts svg { color: var(--accent); flex: none; }
+.analyst .analyst-catchup-name { flex: 1; color: var(--text-strong); }
+.analyst .analyst-catchup-weight { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.analyst .analyst-catchup-note { padding-left: 22px; color: var(--text-muted); font-size: 12px; }
+.analyst .analyst-catchup.editing .analyst-catchup-note { padding-left: 44px; }
+.analyst .analyst-catchup-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.analyst .analyst-catchup-actions button { width: auto; margin: 0; padding: 5px 12px; border-radius: 8px; }
+.analyst .analyst-catchup-actions .analyst-catchup-go { color: white; background: var(--accent-solid); border-color: var(--accent-solid); font-weight: 600; }
+.analyst .analyst-catchup-stay { margin-left: auto !important; }
+/* Where the moteur changed in the history. */
+.analyst .analyst-switched { display: flex; align-items: center; gap: 10px; margin: 18px 0 4px; font-size: 12px; color: var(--text-muted); }
+.analyst .analyst-switched::before, .analyst .analyst-switched::after { content: ""; flex: 1; border-top: 1px solid var(--border); }

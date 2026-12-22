@@ -17,7 +17,7 @@ export function validTurn(turn: Turn, analysis = false): boolean {
     (turn.archiveMessages === undefined || (analysis && Number.isSafeInteger(turn.archiveMessages) && turn.archiveMessages >= 0)) &&
     (turn.context === undefined || (analysis && Array.isArray(turn.context) && turn.context.length <= 50 &&
       turn.context.every(part => !!part && typeof part.label === "string" && part.label.length <= 200 &&
-        Number.isSafeInteger(part.chars) && part.chars >= 0) &&
+        Number.isSafeInteger(part.chars) && part.chars >= 0 && (part.catchUp === undefined || part.catchUp === true)) &&
       turn.context.reduce((sum, part) => sum + part.chars, 0) <= turn.question.length)) &&
     Array.isArray(turn.answers) && turn.answers.length > 0 && turn.answers.every(a => {
       if (!a || typeof a.markdown !== "string" ||

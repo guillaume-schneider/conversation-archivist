@@ -26,6 +26,15 @@ export async function analystEnabled() {
 }
 
 /** A context joined to the draft: shown as a block, opened to change its text, removed by ×. */
+/** A part of what a moteur that comes into a dialogue receives first. */
+export interface CatchUpPart {
+  label: string;
+  text: string;
+  icon?: StrokeName;
+  /** Said under it: what it covers. */
+  note?: string;
+}
+
 export interface ContextBlock {
   label: string;
   text: string;
@@ -56,6 +65,12 @@ export interface AnalystSource {
   suggestions?: { label: string; text: string }[];
   /** What a turn was about, said under it: « Sur les messages 1 à 12 ». */
   scope?(turn: Turn): string | undefined;
+  /**
+   * The moteur can change in a dialogue begun: what `engine` has not seen of it, sent first as
+   * blocks, once the person has seen each part and its weight (Continuer / Modifier / Rester).
+   * None: it has seen everything. Without it, a dialogue begun keeps its moteur.
+   */
+  catchUp?(engine: Engine): CatchUpPart[] | undefined;
   /**
    * What has changed in what is analysed since the last turn, said above the field: « La conversation
    * a 8 messages de plus… », with a way to join what is new.
@@ -135,6 +150,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
       <div class="analyst-moved" role="status" hidden></div>
       <div class="decision-list" hidden></div>
       <div class="analyst-compose">
+        <div class="analyst-catchup" role="dialog" aria-label="Ce que le moteur reçoit d’abord" hidden></div>
         <div class="who-panel analyst-who-panel" role="dialog" aria-label="Qui répond" hidden></div>
         <div class="engine-search analyst-engine-search" role="dialog" aria-label="Changer de moteur" hidden></div>
         <div class="analyst-attach-menu" role="menu" aria-label="Joindre au brouillon" hidden></div>
@@ -277,6 +293,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
   const opened = (box: HTMLElement) => {
     closeWho();
     closeAttach();
+    closeCatchUp();
     box.hidden = false;
     whoButton.setAttribute("aria-expanded", "true");
     addEventListener("pointerdown", outside, true);
@@ -307,8 +324,11 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     if (!whoBox.hidden || !searchBox.hidden) return closeWho();
     const engine = chosen();
     if (!engine) return openSearch();
-    // A dialogue goes on with the moteur it started with: only its model and power change.
-    const fixed = continues(last());
+    // A dialogue goes on with the moteur it started with, unless what it is about says how another
+    // one catches up: then « Changer de moteur… » stays, and the next « Envoyer » shows what goes.
+    const begun = continues(last());
+    const fixed = begun && !source.catchUp;
+    const same = begun && answerEngine(last()!).id === engine.id;
     opened(whoBox);
     const change = make("button", "who-link analyst-change-engine", "Changer de moteur…");
     change.type = "button";
@@ -334,7 +354,8 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
         }
       },
       preview: async () => ({ title: "Reçoit", text: (fullText() ? tokens(fullText()) + ", " : "votre texte, ") +
-        (fixed ? "dans le dialogue déjà ouvert avec lui." : "dans un dialogue à part : la conversation lue n’est pas touchée.") }),
+        (same ? "dans le dialogue déjà ouvert avec lui." : begun ? "dans ce dialogue ; ce qu’il n’en a pas vu vous sera montré avant l’envoi."
+          : "dans un dialogue à part : la conversation lue n’est pas touchée.") }),
       use: choice => {
         closeWho();
         keep(choice);
@@ -746,7 +767,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     whoButton.querySelector(".analyst-who-label")!.textContent = engine
       ? choiceLabel(engine, { ...(who?.model ? { model: who.model } : {}), ...(who?.power ? { power: who.power } : {}) }) : gone || "Choisir qui répond";
     whoButton.title = engine ? "Qui répond : le moteur, son modèle et sa puissance" : "Choisir le moteur qui répond à l’Analyste";
-    whoButton.disabled = !!run || saving || !engines.length || !!gone;
+    whoButton.disabled = !!run || saving || !engines.length || (!!gone && !source.catchUp);
     // Measured against the engine's context when it says it (a local model), otherwise against what sites take.
     const text = fullText();
     const count = estimateTokens(text);
@@ -760,7 +781,15 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     send.textContent = "Envoyer";
     send.title = engine ? "Envoyer à " + engine.name + " (Ctrl+Entrée)" : "Choisissez d’abord qui répond";
   }
+  // Where the moteur changed, the history says so: « Suite avec Mistral ».
+  let shownEngine: string | undefined;
   function append(entry: Turn) {
+    const answerer = entry.answers[0];
+    if (answerer) {
+      const id = answerEngine(answerer).id;
+      if (shownEngine && id !== shownEngine) history.append(make("div", "analyst-switched", "Suite avec " + answerName(answerer)));
+      shownEngine = id;
+    }
     // The person's words, and the blocks joined as chips that open on their text.
     const { blocks: joinedBlocks, ask } = turnParts(entry);
     const question = document.createElement("div");
@@ -836,21 +865,110 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
   const warn = (event: BeforeUnloadEvent) => { if (run) event.preventDefault(); };
   adjustable(dialog, "Largeur de l’analyste");
   stop.onclick = () => run?.stop();
+  // Another moteur in a dialogue begun: what it has not seen goes first, each part shown with its
+  // weight; nothing is sent before « Continuer ». « Modifier » unchecks parts, « Rester » goes back.
+  const catchUpBox = form.querySelector<HTMLElement>(".analyst-catchup")!;
+  const closeCatchUp = () => {
+    catchUpBox.hidden = true;
+    catchUpBox.replaceChildren();
+  };
+  catchUpBox.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    closeCatchUp();
+    send.focus();
+  });
+  function askCatchUp(engine: Engine, parts: CatchUpPart[], before: Answer) {
+    closeWho();
+    closeAttach();
+    const title = make("p", "analyst-catchup-title");
+    title.append(engineIcon(engine, 16), make("span", "", "Passer à « " + engine.name + " »"));
+    const known = source.history()?.some(turn => turn.answers.some(answer => answerEngine(answer).id === engine.id && continues(answer)));
+    const lead = make("p", "analyst-catchup-lead", (known ? "Il n’a pas vu la suite du dialogue depuis sa dernière réponse." : "Il n’a rien vu de ce dialogue.") +
+      " Avant votre question, il recevra :");
+    const list = make("ul", "analyst-catchup-parts");
+    const rows = parts.map(part => {
+      const row = make("li");
+      const label = make("label");
+      const box = make("input");
+      box.type = "checkbox";
+      box.checked = true;
+      box.disabled = true;
+      box.onchange = () => sum();
+      label.append(box, strokeIcon(part.icon ?? "page", 14), make("span", "analyst-catchup-name", part.label), make("small", "analyst-catchup-weight", tokens(part.text)));
+      row.append(label);
+      if (part.note) row.append(make("small", "analyst-catchup-note", part.note));
+      list.append(row);
+      return { part, box };
+    });
+    const total = make("p", "analyst-catchup-total");
+    const sum = () => {
+      const taken = rows.filter(row => row.box.checked).map(row => row.part.text);
+      total.textContent = taken.length ? "En tout " + tokens(taken.join("\n\n")) + ", puis votre question." : "Rien d’autre que votre question : il ne saura rien de ce qui précède.";
+    };
+    const actions = make("div", "analyst-catchup-actions");
+    const go = make("button", "analyst-catchup-go primary", "Continuer");
+    go.type = "button";
+    go.onclick = () => {
+      const taken = rows.filter(row => row.box.checked).map(({ part }) => ({ label: part.label, text: part.text }));
+      closeCatchUp();
+      void sendNow(engine, taken);
+    };
+    const modify = make("button", "analyst-catchup-modify", "Modifier");
+    modify.type = "button";
+    modify.title = "Choisir les parties qu’il reçoit";
+    modify.onclick = () => {
+      for (const row of rows) row.box.disabled = false;
+      catchUpBox.classList.add("editing");
+      modify.remove();
+      rows[0]?.box.focus();
+    };
+    actions.append(go, modify);
+    // Back to the moteur that answered last, as long as it is still there.
+    const previous = engines.find(each => each.id === answerEngine(before).id);
+    if (previous) {
+      const stay = make("button", "analyst-catchup-stay", "Rester avec « " + previous.name + " »");
+      stay.type = "button";
+      stay.onclick = () => {
+        closeCatchUp();
+        keep({ engineId: previous.id, ...(before.requestedModel ? { model: before.requestedModel } : {}), ...(before.requestedPower ? { power: before.requestedPower } : {}) });
+        send.focus();
+      };
+      actions.append(stay);
+    }
+    catchUpBox.classList.remove("editing");
+    catchUpBox.replaceChildren(title, lead, list, total, actions);
+    sum();
+    catchUpBox.hidden = false;
+    go.focus();
+  }
   form.onsubmit = async event => {
     event.preventDefault();
     if (run || send.disabled) return;
     const engine = chosen()!;
+    const before = last();
+    if (source.catchUp && continues(before) && answerEngine(before!).id !== engine.id) {
+      const parts = source.catchUp(engine);
+      if (parts?.length) return askCatchUp(engine, parts, before!);
+    }
+    await sendNow(engine, []);
+  };
+  async function sendNow(engine: Engine, first: ContextBlock[]) {
+    if (run) return;
     run = new ConsultationRun();
     closeWho();
     closeAttach();
+    closeCatchUp();
     update();
     let draw: ((step?: RelayProgress) => void) | undefined;
     try {
       // The power chosen goes with the moteur itself: prepareEngine applies it before the question.
       // The blocks by name and length, kept with the turn: their text is already the start of the question.
-      const joined = blocks.map(block => block.text.trim()).filter(Boolean);
-      const context = blocks.filter(block => block.text.trim()).map((block, index) => ({ label: block.label, chars: joined[index]!.length }));
-      await source.send(run, fullText(), who?.power ? { ...engine, power: who.power } : engine, entry => {
+      const all = [...first, ...blocks].filter(block => block.text.trim());
+      // What the moteur had not seen is marked: it is never given again, to it or to another.
+      const context = all.map(block => ({ label: block.label, chars: block.text.trim().length, ...(first.includes(block) ? { catchUp: true as const } : {}) }));
+      const text = [...all.map(block => block.text.trim()), field.value.trim()].filter(Boolean).join("\n\n");
+      await source.send(run, text, who?.power ? { ...engine, power: who.power } : engine, entry => {
         history.querySelector(".analysis-preview")?.remove();
         draw = append(entry);
         field.value = "";
@@ -867,7 +985,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
       if (signal?.aborted) leave();
       field.focus();
     }
-  };
+  }
   update();
   grow();
   dialog.hidden = false;

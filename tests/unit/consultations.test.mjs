@@ -100,17 +100,20 @@ test("the analyst keeps a separate conversation even when using a participant's 
   const turn = row.turns[0];
   await send("selected passages", to("claude"), turn);
   await send("explain", to("claude"), turn);
-  await assert.rejects(send("private", to("gemini"), turn), /autre moteur/);
+  // Another moteur in the dialogue: a conversation of its own; the first one's goes on after.
+  await send("private", to("gemini"), turn);
+  await send("again", to("claude"), turn);
   await send("follow up", to("claude"));
   assert.deepEqual(calls.slice(2), [
-    ["claude", undefined, "selected passages"], ["claude", "analyst", "explain"], ["claude", "claude", "follow up"]
+    ["claude", undefined, "selected passages"], ["claude", "analyst", "explain"], ["gemini", undefined, "private"],
+    ["claude", "analyst", "again"], ["claude", "claude", "follow up"]
   ]);
   const restored = (await listConsultations()).find(item => item.id === row.id);
   assert.equal(restored.turns.length, 2);
-  assert.equal(restored.turns[0].analysis.length, 2);
+  assert.equal(restored.turns[0].analysis.length, 4);
 });
 
-test("a conversation's dialogue with the Analyste: one site, one thread, kept wherever its owner keeps it", async () => {
+test("a conversation's dialogue with the Analyste: each moteur its own thread, kept wherever its owner keeps it", async () => {
   const turns = [];
   const saved = [];
   const calls = [];
@@ -123,11 +126,14 @@ test("a conversation's dialogue with the Analyste: one site, one thread, kept wh
   })).discuss(turns, async () => saved.push(structuredClone(turns)), question, to(site), noop, noop);
   await ask("Quelle hypothèse ?", "claude");
   await ask("Et les limites ?", "claude");
-  await assert.rejects(ask("Ailleurs", "gemini"), /autre moteur/);
+  // Each moteur its own thread in the dialogue: another one starts its own, the first goes on in its.
+  await ask("Ailleurs", "gemini");
+  await ask("Retour", "claude");
   await assert.rejects(new ConsultationRun().discuss(turns, async () => {}, "Deux", to("claude", "gemini"), noop, noop), /analyste/);
-  assert.deepEqual(calls, [["claude", undefined, "Quelle hypothèse ?"], ["claude", "bilan", "Et les limites ?"]]);
-  assert.equal(turns.length, 2);
-  assert.equal(saved.at(-1).length, 2, "each question and its answer saved by the owner");
+  assert.deepEqual(calls, [["claude", undefined, "Quelle hypothèse ?"], ["claude", "bilan", "Et les limites ?"],
+    ["gemini", undefined, "Ailleurs"], ["claude", "bilan", "Retour"]]);
+  assert.equal(turns.length, 4);
+  assert.equal(saved.at(-1).length, 4, "each question and its answer saved by the owner");
 });
 
 test("only sends after the site confirms the requested model", async () => {

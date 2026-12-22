@@ -10,7 +10,7 @@ L’Analyste existe dans les [consultations](consultations.md). Ce plan l’amè
 | 4 | Portée, destinataire et premières demandes | Fait |
 | 5 | Un seul réglage pour les deux lecteurs | Fait |
 | 6 | Essais | À faire |
-| 7 | Un moteur qui change en cours de dialogue, une mémoire de l’Analyste à part : voir [Deux mémoires](memoire.md#deux-mémoires--la-conversation-et-lanalyste) | À faire |
+| 7 | Un moteur qui change en cours de dialogue, une mémoire de l’Analyste à part : voir [Deux mémoires](memoire.md#deux-mémoires--la-conversation-et-lanalyste) | Fait, sauf « Reprendre dans la conversation » (A6) |
 
 **Choix arrêtés.** Il y a un seul dialogue avec l’Analyste par conversation. Le moteur choisi au premier envoi garde ce fil ; il peut en changer en cours de dialogue (étape 7) : le nouveau moteur reçoit la mémoire de la conversation, celle de l’Analyste et les derniers échanges, après confirmation. L’Analyste lit la mémoire de la conversation sans y écrire ; « Reprendre dans la conversation » y ramène une remarque. « Tirer les fils » reste un bouton distinct. Il pourra devenir l’action « Extraire » de l’Analyste après essai.
 

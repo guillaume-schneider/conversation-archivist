@@ -1425,6 +1425,7 @@ async function analystSetUp(t, replies = ["Analyse : solide."], memoryReply = ()
   other.navigator.locks = { request: (_, options, callback) => callback({}) };
   const engines = other.eval(bundles["data/engines"] + ";engines");
   const home = await engines.saveEngine({ name: "Maison", kind: "openai", url: "http://localhost:11434/v1", model: "llama" });
+  const workshop = await engines.saveEngine({ name: "Atelier", kind: "openai", url: "http://localhost:1234/v1", model: "mistral" });
   const store = other.eval(bundles["data/store"] + ";store");
   const at = "2026-12-22T10:00:00.000Z";
   const message = (id, index, role, text) => ({ id, index, role, text, markdown: text, html: "<p>" + text + "</p>", sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [],
@@ -1442,8 +1443,9 @@ async function analystSetUp(t, replies = ["Analyse : solide."], memoryReply = ()
   const stream = text => new Response("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\ndata: [DONE]\n\n");
   let next = 0;
   Object.assign(page, { TextDecoder, fetch: async (url, init) => {
-    if (url.endsWith("/models")) return Response.json({ data: [{ id: "llama" }] });
+    if (url.endsWith("/models")) return Response.json({ data: [{ id: "llama" }, { id: "mistral" }] });
     const body = JSON.parse(init.body);
+    Object.defineProperty(body, "to", { value: url.includes(":1234") ? "Atelier" : "Maison" });
     sent.push(body);
     const last = body.messages.at(-1).content;
     return stream(/Tu tiens la mémoire/.test(last) ? memoryReply(last) : replies[Math.min(next++, replies.length - 1)]);
@@ -1471,7 +1473,7 @@ async function analystSetUp(t, replies = ["Analyse : solide."], memoryReply = ()
     panel.querySelector("form").requestSubmit();
     await until(() => panel.querySelectorAll(".compare-body").length > count && !panel.querySelector("[data-stop]:not([hidden])"), "answered");
   };
-  return { page, doc, panel, store, archive, home, sent, open, ask };
+  return { page, doc, panel, store, archive, home, workshop, sent, open, ask };
 }
 
 test("the Analyste of a conversation keeps each turn's blocks apart, and what the conversation was", async t => {
@@ -1580,4 +1582,79 @@ test("the Analyste keeps its own memory: proposed from its exchanges, dated, apa
   await ask("Et maintenant ?");
   assert.match(sent.slice(before).map(body => body.messages.at(-1).content).join("\n"), /Mémoire de l’Analyste\n- Fait établi \(sur les messages 1 à 2\) : Le plafond de 1 To est le vrai risque\./);
   void page;
+});
+
+test("the Analyste changes moteur in a dialogue begun: what the new one did not see, shown and confirmed, then sent", async t => {
+  const { doc, panel, sent, open, ask } = await analystSetUp(t, ["Maison : solide.", "Maison : encore.", "Atelier : un doute.", "Maison : vu."]);
+  // The questions only: the memory's review, in the background, is not the dialogue.
+  const asked = () => sent.filter(body => !/Tu tiens la mémoire/.test(body.messages.at(-1).content));
+  await open();
+  await ask("Qu’en penses-tu ?", ["conversation"]);
+  const choose = async name => {
+    panel.querySelector(".analyst-who").click();
+    panel.querySelector(".analyst-change-engine").click();
+    [...panel.querySelectorAll(".analyst-engine-search .engine-row")].find(row => row.querySelector(".engine-row-name").textContent.startsWith(name)).click();
+    await until(() => new RegExp(name).test(panel.querySelector(".analyst-who").textContent), name + " chosen");
+  };
+  const write = text => {
+    const field = panel.querySelector(".analyst-field textarea");
+    field.value = text;
+    field.dispatchEvent(new field.ownerDocument.defaultView.Event("input"));
+  };
+  // « Changer de moteur… » stays in a dialogue begun; « Envoyer » first shows what the new one receives.
+  await choose("Atelier");
+  write("Et toi ?");
+  const before = sent.length;
+  panel.querySelector("form").requestSubmit();
+  const box = panel.querySelector(".analyst-catchup");
+  assert.equal(box.hidden, false);
+  assert.equal(sent.length, before, "nothing sent before « Continuer »");
+  assert.match(box.querySelector(".analyst-catchup-title").textContent, /Passer à « Atelier »/);
+  const names = () => [...box.querySelectorAll(".analyst-catchup-name")].map(name => name.textContent);
+  assert.deepEqual(names(), ["L’échange 1 du dialogue"], "no memory yet: only the exchange");
+  assert.match(box.querySelector(".analyst-catchup-note").textContent, /telle qu’elle est aujourd’hui \(2 messages\)/);
+  assert.ok([...box.querySelectorAll("input")].every(input => input.checked && input.disabled), "all of it, until « Modifier »");
+  box.querySelector(".analyst-catchup-modify").click();
+  assert.ok(box.classList.contains("editing"));
+  assert.ok([...box.querySelectorAll("input")].every(input => !input.disabled));
+  // « Rester »: back to the moteur that answered, the draft kept.
+  box.querySelector(".analyst-catchup-stay").click();
+  assert.equal(box.hidden, true);
+  assert.match(panel.querySelector(".analyst-who").textContent, /Maison/);
+  assert.equal(panel.querySelector(".analyst-field textarea").value, "Et toi ?");
+  await ask("Et toi ?");
+  assert.equal(asked().at(-1).to, "Maison");
+  // Atelier, confirmed: its own conversation, the exchanges first, each block's text once.
+  await choose("Atelier");
+  write("Ton avis ?");
+  panel.querySelector("form").requestSubmit();
+  assert.deepEqual(names(), ["Les échanges 1 à 2 du dialogue"]);
+  const count = panel.querySelectorAll(".compare-body").length;
+  box.querySelector(".analyst-catchup-go").click();
+  await until(() => panel.querySelectorAll(".compare-body").length > count && !panel.querySelector("[data-stop]:not([hidden])"), "Atelier answered");
+  const atelier = asked().at(-1);
+  assert.equal(atelier.to, "Atelier");
+  assert.equal(atelier.messages.filter(message => message.role === "assistant").length, 0, "nothing of Maison's conversation as its own");
+  const said = atelier.messages.at(-1).content;
+  assert.match(said, /Échanges précédents de ce dialogue d’analyse/);
+  assert.match(said, /Échange 1 \(sur les messages 1 à 2\)\nQuestion :\n\[Joint : Toute la conversation\]\n/);
+  assert.match(said, /Réponse de Maison :\nMaison : solide\./);
+  assert.match(said, /Ton avis \?$/);
+  assert.equal(said.match(/L’offre Pro limite à 1 To par mois/g).length, 1, "the conversation joined once");
+  assert.deepEqual([...panel.querySelectorAll(".analyst-switched")].map(line => line.textContent), ["Suite avec Atelier"]);
+  // The joined parts read back folded, as any block.
+  assert.equal([...panel.querySelectorAll(".analyst-asked")].at(-1).querySelector(".analyst-asked-block summary span").textContent, "Les échanges 1 à 2 du dialogue");
+  // Back to Maison: its conversation goes on, and only what it did not see is offered.
+  await choose("Maison");
+  write("Alors ?");
+  panel.querySelector("form").requestSubmit();
+  assert.deepEqual(names(), ["L’échange 3 du dialogue"]);
+  box.querySelector(".analyst-catchup-go").click();
+  await until(() => asked().at(-1).to === "Maison" && !panel.querySelector("[data-stop]:not([hidden])"), "Maison again");
+  const home = asked().at(-1);
+  assert.equal(home.messages.filter(message => message.role === "assistant").length, 2, "its own two answers, as its conversation");
+  assert.match(home.messages.at(-1).content, /Échange 3 \(sur les messages 1 à 2\)[\s\S]*Réponse de Atelier :\nAtelier : un doute\./);
+  assert.doesNotMatch(home.messages.at(-1).content, /Échange 1/);
+  assert.deepEqual([...panel.querySelectorAll(".analyst-switched")].map(line => line.textContent), ["Suite avec Atelier", "Suite avec Maison"]);
+  void doc;
 });

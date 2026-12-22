@@ -83,14 +83,17 @@ export class ConsultationRun {
       question, voices, started, progress);
   }
 
-  /** One analyst dialogue: a single engine, whose conversation every later question continues. */
+  /**
+   * One analyst dialogue: one engine per question. Each engine keeps its own conversation in it:
+   * changed for another, then back, the first one goes on in its own. What it did not see in the
+   * meantime is sent with the question, as blocks (docs/memoire.md, « Changer le moteur »).
+   */
   async discuss(turns: Turn[], persist: () => Promise<void>, question: string, recipients: Engine[],
     started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void, model?: string,
     about?: Pick<Turn, "context" | "archiveMessages">) {
-    const analyst = turns.at(-1)?.answers[0];
     if (recipients.length !== 1) throw new Error("Choisissez un analyste pour cette question.");
-    if (continues(analyst) && answerEngine(analyst!).id !== recipients[0]!.id) throw new Error("Ce dialogue appartient à un autre moteur.");
-    return this.relay({ turns, persist, source: () => analyst?.source }, question,
+    const source = (voice: string) => [...turns].reverse().map(turn => turn.answers.find(answer => voiceOf(answer) === voice)).find(answer => answer?.source)?.source;
+    return this.relay({ turns, persist, source }, question,
       recipients.map(engine => toRecipient(engine, model ? { [engine.id]: model } : {})), started, progress, about);
   }
 
