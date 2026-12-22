@@ -2,7 +2,7 @@
    each reader's: consultation-layout.css, and library.css for a conversation. */
 .analyst { --gutter: clamp(16px, 2vw, 42px); }
 .analyst, .analyst * { box-sizing: border-box; }
-.analyst :is(button, select) { font-size: 13px; font-weight: 550; }
+.analyst :is(button, select):where(:not(.who-panel *)) { font-size: 13px; font-weight: 550; }
 .analyst form { margin: 0; }
 .analyst > .analyst-off { margin: 0 16px 12px auto; padding: 2px 0; border: 0; background: none; color: var(--text-muted); font-size: 12px; font-weight: 400; justify-self: end; }
 .analyst > .analyst-off:hover:enabled { color: var(--text); text-decoration: underline; background: none; }
@@ -22,19 +22,51 @@
 .analyst .analyst-idea strong { font-size: 14px; font-weight: 600; color: var(--text-strong); }
 .analyst .analyst-idea span { font-size: 13px; line-height: 1.4; color: var(--text-muted); }
 .analyst .analyst-ideas .analyst-idea:hover:enabled { background: var(--accent-wash); border-color: var(--accent-line, var(--border-strong)); }
-/* The draft, then what to join, then who answers and « Envoyer ». */
-.analyst form { display: grid; gap: 8px; }
+/* The draft: one box, as under a conversation, holding the blocks joined, the field, then « + Contexte »
+   and the weight of what will leave. Below it, who answers and « Envoyer ». The form does not scroll:
+   « Qui répond » opens above it, over the dialogue. */
+.analyst form { display: grid; gap: 10px; max-height: none; overflow: visible; }
+.analyst .analyst-compose { display: grid; gap: 6px; padding: 8px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px; }
+.analyst .analyst-compose:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 16%, transparent); }
 .analyst .analyst-field { display: block; }
 .analyst .analyst-field-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.analyst .analyst-field textarea { margin: 0; min-height: 96px; resize: vertical; }
-.analyst .analyst-tools, .analyst .analyst-send { gap: 6px; }
-.analyst .analyst-tools > select { margin-right: 0; }
-.analyst .analyst-volume { display: block; margin: -4px 0 0; font-size: 12px; color: var(--text-muted); }
+.analyst .analyst-compose .analyst-field textarea { margin: 0; padding: 4px 6px; min-height: 64px; max-height: 22vh; resize: none; background: none; border: 0; border-radius: 0; outline: none; }
+.analyst .analyst-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.analyst .analyst-tools > :is(select, button) { padding: 4px 10px; font-size: 12.5px; color: var(--text); background: none; border: 1px solid var(--border); border-radius: 999px; margin: 0; width: auto; }
+.analyst .analyst-tools > :is(select, button):hover:enabled { background: var(--hover); }
+.analyst .analyst-tools > select { appearance: none; field-sizing: content; flex: none; padding-right: 12px; cursor: pointer; }
+.analyst .analyst-volume { margin-left: auto; font-size: 12px; color: var(--text-muted); text-align: right; }
 .analyst .analyst-volume:empty { display: none; }
-.analyst .analyst-volume.long { color: var(--danger); }
-/* The moteur and its model side by side, « Envoyer » at the end of the row. */
-.analyst .analyst-send > select { margin-right: 0; max-width: 40%; min-width: 0; flex: 1 1 0; }
-.analyst .analyst-send > [type=submit] { margin-left: auto; font-weight: 600; }
+.analyst .analyst-volume.long { color: var(--danger); flex-basis: 100%; text-align: left; }
+/* Each context joined: a block, folded to its name, weight and first words; opened, its text, to change. */
+.analyst .analyst-blocks { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; }
+.analyst .analyst-blocks[hidden] { display: none; }
+.analyst .analyst-block { position: relative; background: var(--accent-wash); border: 1px solid color-mix(in oklch, var(--accent) 28%, transparent); border-radius: 10px; }
+.analyst .analyst-block-head { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: center; width: 100%; padding: 7px 34px 7px 10px; text-align: left; font-weight: 400; color: var(--text); background: none; border: 0; border-radius: 10px; }
+.analyst .analyst-block-head:hover:enabled { background: color-mix(in oklch, var(--accent) 10%, transparent); }
+.analyst .analyst-block-head > svg { color: var(--accent); }
+.analyst .analyst-block-names { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.analyst .analyst-block-name { overflow: hidden; font-size: 13px; font-weight: 600; color: var(--text-strong); text-overflow: ellipsis; white-space: nowrap; }
+.analyst .analyst-block-meta { flex: none; font-size: 12px; color: var(--text-muted); }
+.analyst .analyst-block-excerpt { grid-column: 2; overflow: hidden; font-size: 12px; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.analyst .analyst-block-remove { position: absolute; top: 4px; right: 4px; padding: 0 7px; font-size: 17px; font-weight: 400; line-height: 1.5; color: var(--text-muted); background: none; border: 0; border-radius: 6px; }
+.analyst .analyst-block-remove:hover:enabled { color: var(--danger); background: var(--hover); }
+.analyst .analyst-block-text { display: block; width: calc(100% - 16px); margin: 0 8px; min-height: 120px; max-height: 26vh; resize: vertical; font-size: 12.5px; font-family: ui-monospace, monospace; background: var(--surface); }
+.analyst .analyst-block-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px 8px; }
+.analyst .analyst-block-foot small { margin-right: auto; font-size: 12px; }
+.analyst .analyst-block-foot button { padding: 2px 10px; font-size: 12.5px; }
+/* Who answers, and « Envoyer ». */
+.analyst .analyst-send { position: relative; container-type: inline-size; display: flex; align-items: center; gap: 8px; }
+.analyst .analyst-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 6px 10px; font-size: 13px; font-weight: 500; color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: 10px; }
+.analyst .analyst-who[data-tone] { color: var(--text); }
+.analyst .analyst-who:hover:enabled { background: var(--hover); }
+.analyst .analyst-who-icon { display: inline-flex; color: var(--tone, var(--text-muted)); }
+.analyst .analyst-who-icon[hidden] { display: none; }
+.analyst .analyst-who-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.analyst .analyst-send > [type=submit] { flex: none; margin-left: auto; font-weight: 600; }
+.analyst .analyst-who-panel { max-height: min(560px, 70dvh); }
+.analyst .who-panel button { width: auto; }
+.analyst .who-panel { font-size: 14px; }
 /* « avec l’Analyste » beside an export button: in a consultation and for a conversation alike. */
 .export-analyst { display: inline-flex; align-items: center; gap: 4px; margin-left: -4px; font-size: 13px; color: var(--text-muted); cursor: pointer; white-space: nowrap; }
 .export-analyst[hidden] { display: none; }

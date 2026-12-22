@@ -1,5 +1,6 @@
 import { apiPowers, isLocalUrl, type Engine } from "../../engines/engine";
 import { providerIcon } from "../../shared/provider-icons";
+import "./who-answers.css";
 
 /**
  * « Qui répond », in a conversation held here: a panel in two columns opened from the moteur's chip.
@@ -38,7 +39,8 @@ const strokes = {
   reread: '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>',
   sends: '<path d="M4 12h13M13 6l6 6-6 6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
-  warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>'
+  warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  page: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>'
 };
 
 function svg(markup: string): Element {

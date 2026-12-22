@@ -305,41 +305,59 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   assert.match(panel.querySelector(".analyst-lead").textContent, /Rien ne part avant « Envoyer »/, "says what it does");
   assert.deepEqual([...panel.querySelectorAll(".panel-tabs [role=tab]")].map(tab => [tab.textContent, tab.getAttribute("aria-selected")]),
     [["✧ Analyste", "true"], ["Mémoire", "false"]], "beside « Mémoire », as tabs");
-  // A request speaks of the conversation: at the start it joins it, in view, before the request itself.
-  const field = panel.querySelector("textarea");
+  // A request speaks of the conversation: at the start it joins it, as a block, before the request itself.
+  const field = panel.querySelector(".analyst-field textarea");
+  const blocks = () => [...panel.querySelectorAll(".analyst-block")];
+  const names = () => blocks().map(block => block.querySelector(".analyst-block-name").textContent);
   const ask = label => [...panel.querySelectorAll(".analyst-ideas .analyst-idea")].find(b => b.querySelector("strong").textContent === label).click();
   ask("Retrouver");
-  assert.match(field.value, /^---\ntitre: "Hébergement"[\s\S]*100 Go[\s\S]*\n\nTraite la conversation ci-dessus[\s\S]*Retrouve /);
+  assert.deepEqual(names(), ["Toute la conversation"]);
+  assert.match(blocks()[0].querySelector(".analyst-block-excerpt").textContent, /Quelle offre \? L’offre gratuite/, "its first words, tags aside");
+  assert.match(field.value, /^Traite la conversation ci-dessus[\s\S]*Retrouve /);
   // Joined once: a second request adds only its words.
   const length = field.value.length;
   ask("Critiquer");
-  assert.equal(field.value.match(/100 Go/g).length, 1);
+  assert.equal(blocks().length, 1);
   assert.ok(field.value.length > length);
+  // A block opens on its text, to change it; « Rétablir » brings it back; × takes it away.
+  blocks()[0].querySelector(".analyst-block-head").click();
+  const text = panel.querySelector(".analyst-block-text");
+  assert.match(text.value, /^---\ntitre: "Hébergement"[\s\S]*100 Go/);
+  text.value = "Seulement : l’offre Pro limite à 1 To.";
+  text.dispatchEvent(new page.Event("input"));
+  assert.match(panel.querySelector(".analyst-block-meta").textContent, /modifié/);
+  assert.match(panel.querySelector(".analyst-volume").textContent, /^≈ \d+ tokens$/, "the draft's weight, before sending");
+  panel.querySelector(".analyst-block-reset").click();
+  assert.doesNotMatch(panel.querySelector(".analyst-block-meta").textContent, /modifié/);
+  panel.querySelector(".analyst-block-remove").click();
+  assert.equal(blocks().length, 0);
   field.value = "";
   field.dispatchEvent(new page.Event("input"));
   // The whole conversation, only when asked for.
   const context = panel.querySelector(".analyst-tools select");
   context.value = "conversation";
   context.onchange();
-  assert.match(panel.querySelector("textarea").value, /100 Go/);
-  assert.match(panel.querySelector(".analyst-volume").textContent, /^≈ \d+ tokens$/, "the draft's weight, before sending");
+  assert.deepEqual(names(), ["Toute la conversation"]);
+  assert.equal(field.value, "", "the question stays the person's");
   assert.deepEqual([...panel.querySelectorAll(".analyst-idea strong")].map(b => b.textContent), ["Retrouver", "Critiquer", "Distiller", "Extraire"]);
   assert.equal(panel.querySelector("[data-decisions]"), null, "decisions are the conversation's memory");
   assert.equal(panel.querySelector(".analyst-memory").textContent, "Mémoire · 0");
   assert.equal(panel.querySelector('option[value="last-3"]').disabled, true, "too short for three exchanges");
-  // A range: numbered as in the whole conversation.
-  panel.querySelector("textarea").value = "";
+  // A range: numbered as in the whole conversation, named by it.
   page.prompt = () => "2-2";
   context.value = "range";
   context.onchange();
-  assert.match(panel.querySelector("textarea").value, /Extrait : messages 2 à 2 sur 2\./);
-  assert.doesNotMatch(panel.querySelector("textarea").value, /Quelle offre/);
-  panel.querySelector("textarea").value = "";
-  const model = panel.querySelector('[aria-label="Modèle de l’analyste"]');
-  assert.equal(model.disabled, true, "a model once a site is chosen");
-  // ✧ under a message, panel open: its text joins the draft.
+  assert.deepEqual(names(), ["Toute la conversation", "Messages 2 à 2"]);
+  blocks()[1].querySelector(".analyst-block-head").click();
+  assert.match(panel.querySelector(".analyst-block-text").value, /Extrait : messages 2 à 2 sur 2\./);
+  assert.doesNotMatch(panel.querySelector(".analyst-block-text").value, /Quelle offre/);
+  // Who answers: a chip, as under a conversation; nothing chosen yet, nothing can leave.
+  assert.equal(panel.querySelector(".analyst-who-label").textContent, "Choisir qui répond");
+  assert.equal(panel.querySelector("[type=submit]").disabled, true);
+  // ✧ under a message, panel open: its passage joins the draft as a block.
   host.shadowRoot.querySelector('#a1 .bf-message-tools button[aria-label^="Demander"]').click();
-  assert.match(panel.querySelector("textarea").value, /Réponse\nL’offre gratuite/);
+  assert.equal(names().at(-1), "Passage d’une réponse");
+  assert.match(blocks().at(-1).querySelector(".analyst-block-excerpt").textContent, /^L’offre gratuite/);
   panel.querySelector("[data-dismiss]").click();
   await until(() => panel.hidden, "closed");
   assert.equal(doc.body.classList.contains("analyst-open"), false);

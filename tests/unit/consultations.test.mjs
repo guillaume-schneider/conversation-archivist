@@ -481,15 +481,28 @@ test("comparison dialog sends only to checked sites and restores Markdown safely
   const context = analyst.querySelector(".analyst-tools select");
   context.value = "decisions";
   context.onchange();
-  assert.match(analyst.querySelector("textarea").value, /Conserver les sources/);
+  const block = analyst.querySelector(".analyst-block");
+  assert.equal(block.querySelector(".analyst-block-name").textContent, "Décisions confirmées");
+  assert.match(block.querySelector(".analyst-block-excerpt").textContent, /Conserver les sources/);
+  assert.doesNotMatch(analyst.querySelector(".analyst-field textarea").value, /Conserver les sources/, "a block, not words in the question");
   assert.equal(analyst.querySelector("[type=submit]").disabled, true);
-  const provider = analyst.querySelector('[aria-label="Moteur de l’analyste"]');
-  provider.value = "relay:claude";
-  provider.onchange();
+  // Who answers: the chip opens « Qui répond », as under a conversation.
+  const provider = analyst.querySelector(".analyst-who");
+  provider.click();
+  const who = analyst.querySelector(".analyst-who-panel");
+  [...who.querySelectorAll('[data-kind="engine"]')].find(option => /Claude/.test(option.textContent)).click();
+  who.querySelector('[data-kind="use"]').click();
+  assert.equal(who.hidden, true);
+  assert.match(provider.textContent, /^Claude/);
   await analyst.querySelector("form").onsubmit(new w.Event("submit"));
   w.tick();
   assert.equal(analyst.querySelector(".compare-body strong").textContent, "claude");
-  assert.equal(provider.disabled, true);
+  // The dialogue goes on with its moteur: only its model and power can change.
+  provider.click();
+  assert.ok([...who.querySelectorAll('[data-kind="engine"]')].every(option => /Claude/.test(option.textContent)));
+  assert.doesNotMatch(who.textContent, /ChatGPT|Gemini/);
+  who.querySelector(".who-cancel").click();
+  assert.equal(who.hidden, true);
   analyst.querySelector("button").click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(find(".compare-analyst").textContent, "Discuter du bilan");

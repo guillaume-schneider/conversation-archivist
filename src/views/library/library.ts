@@ -61,6 +61,7 @@ import type { RelayChoices } from "../../capture/relay";
 import { readerStyles } from "../export/reader-styles";
 import replyBoxStyles from "./reply-box.css?raw";
 import relayStyles from "./relay.css?raw";
+import whoStyles from "./who-answers.css?raw";
 import { endBrins, flashBrin, prepareReader, showBrins } from "./brin-reader";
 import { setUpPicker } from "./brin-picker";
 import { openGather } from "./gather-dialog";
@@ -3318,7 +3319,7 @@ function mountRelay(root: ShadowRoot, placeholder: string, hint: string, label: 
   if (!root.querySelector("style.relay")) {
     const style = document.createElement("style");
     style.className = "relay";
-    style.textContent = replyBoxStyles + "\n" + liveMotion + "\n" + relayStyles;
+    style.textContent = replyBoxStyles + "\n" + liveMotion + "\n" + whoStyles + "\n" + relayStyles;
     root.append(style);
   }
   thread.append(relayForm);
