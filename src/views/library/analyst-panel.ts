@@ -72,6 +72,12 @@ export interface AnalystSource {
    */
   catchUp?(engine: Engine): CatchUpPart[] | undefined;
   /**
+   * « Reprendre dans la conversation » under each answer: a question prepared in the reply field of
+   * what is analysed, quoting the remark (or the part of it selected). Nothing is sent. `available`:
+   * whether that field is there now.
+   */
+  resume?: { available(): boolean; take(remark: string): void };
+  /**
    * What has changed in what is analysed since the last turn, said above the field: « La conversation
    * a 8 messages de plus… », with a way to join what is new.
    */
@@ -822,6 +828,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     article.append(status, section, footer);
     history.append(question, article);
     let kept = false;
+    let resumed = false;
     const render = streamAnswer(body, reply);
     const draw = (step?: RelayProgress) => {
       render(step);
@@ -830,6 +837,24 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
         unsaved: "Non archivée", stopped: "Suivi arrêté", failed: "Échec"
       })[reply.state]);
       if (reply.state === "saved" && !step && !kept) { kept = true; footer.append(answerActions(reply, body)); }
+      // The Analyste answers about the conversation: what it says can go back there, as a question to write.
+      if (source.resume && !step && !resumed && reply.markdown.trim() && ["saved", "answered", "unsaved"].includes(reply.state)) {
+        resumed = true;
+        const back = make("button", "analyst-resume", "Reprendre dans la conversation");
+        back.type = "button";
+        back.title = "Prépare une question sous la conversation, qui cite cette remarque (ou la partie sélectionnée). Rien ne part sans vous.";
+        back.onclick = () => {
+          if (!source.resume!.available()) {
+            back.disabled = true;
+            back.title = "Cette conversation ne peut pas recevoir de réponse d’ici.";
+            return;
+          }
+          const selection = getSelection();
+          const inside = !!selection && !selection.isCollapsed && body.contains(selection.anchorNode) && body.contains(selection.focusNode);
+          source.resume!.take(inside ? selection!.toString() : reply.markdown);
+        };
+        footer.append(back);
+      }
     };
     draw();
     return draw;

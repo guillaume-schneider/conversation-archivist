@@ -35,8 +35,10 @@ function readingPlace(root: ShadowRoot) {
  * Opened again on the same conversation, the panel only takes the new passage into its draft.
  */
 export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, archive: StoredArchive,
-  { passage, parts, disable, tabs, changed, answered }: {
+  { passage, parts, disable, tabs, changed, answered, resume }: {
     passage?: string; parts?: PassagePart[]; disable: () => void; tabs?: HTMLElement; changed?: () => void;
+    /** « Reprendre dans la conversation »: the reply field under it, a question prepared there. */
+    resume?: { available(): boolean; take(remark: string): void };
     /** An answer was kept: the Analyste's memory may read what is new (analyst-memory.ts). */
     answered?: () => Promise<void>;
   }) {
@@ -145,6 +147,7 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     disable,
     placeholder: "Votre question sur cette conversation…",
     scope: turn => turn.archiveMessages ? "Sur les messages 1 à " + turn.archiveMessages : undefined,
+    ...(resume ? { resume } : {}),
     catchUp: engine => catchUp(engine, analysis.turns, {
       conversation: items().length ? "Mémoire de la conversation\n" + items().map(item => "- " + kindLabel(item.kind) + " : " + item.text).join("\n") : "",
       analyst: analystMemoryText(analysis.memory, kindLabel),

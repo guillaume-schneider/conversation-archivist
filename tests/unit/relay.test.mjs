@@ -1658,3 +1658,21 @@ test("the Analyste changes moteur in a dialogue begun: what the new one did not 
   assert.deepEqual([...panel.querySelectorAll(".analyst-switched")].map(line => line.textContent), ["Suite avec Atelier", "Suite avec Maison"]);
   void doc;
 });
+
+test("« Reprendre dans la conversation »: a question prepared under it, quoting the Analyste, nothing sent", async t => {
+  const { doc, panel, sent, open, ask } = await analystSetUp(t, ["Le plafond de 1 To est le vrai risque.\nÀ vérifier avant de signer."]);
+  await open();
+  await ask("Qu’en penses-tu ?");
+  const field = () => doc.getElementById("reader-content").shadowRoot.getElementById("relay-text");
+  field().value = "Mon brouillon.";
+  const before = sent.length;
+  const resume = panel.querySelector(".analyst-resume");
+  assert.ok(resume, "offered under the answer");
+  resume.click();
+  assert.equal(field().value, "Mon brouillon.\n\nUne remarque sur notre échange, venue d’une relecture à part :\n\n" +
+    "> Le plafond de 1 To est le vrai risque.\n> À vérifier avant de signer.\n\nQu’en penses-tu ?");
+  assert.equal(field().value.slice(field().selectionStart, field().selectionEnd), "Qu’en penses-tu ?", "the question to replace, selected");
+  assert.equal(doc.getElementById("reader-content").shadowRoot.getElementById("relay").classList.contains("collapsed"), false, "the field unfolded");
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(sent.filter(body => !/Tu tiens la mémoire/.test(body.messages.at(-1).content)).length, before, "nothing sent");
+});

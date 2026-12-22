@@ -96,7 +96,7 @@ Revenir à un moteur déjà utilisé reprend sa conversation, et ne lui envoie q
 | A3 | La mémoire généralisée à un dialogue ; celle de l'Analyste, éléments ancrés | Fait : la mémoire de l'Analyste vit avec son dialogue (`analysis.memory`, synchronisée avec lui) ; un moteur relit les nouveaux échanges (seul après trois échanges, ou sur « Examiner ») et propose distiller, mettre à jour, mettre de côté, ouvrir, clore, jamais relier ni consolider ; chaque élément dit « sur les messages 1 à N » et le signale quand la conversation a avancé ; elle peut être jointe depuis « Contexte » |
 | A4 | Deux sections dans l'onglet « Mémoire » : Conversation, Analyste | Fait : un sélecteur Conversation / Analyste, chacun avec ses propositions en attente ; l'onglet « Mémoire » compte celles des deux |
 | A5 | Changer le moteur de l'Analyste en cours de dialogue, avec rattrapage et confirmation | Fait : « Changer de moteur… » reste offert ; à l'envoi, ce que le moteur n'a pas vu est montré partie par partie avec son poids (mémoire de la conversation, mémoire de l'Analyste, échanges manqués avec la ligne de version), puis Continuer, Modifier ou Rester ; ces parties partent en blocs marqués, jamais redonnés ; chaque moteur garde son propre fil dans le dialogue, et « Suite avec … » le dit dans l'historique |
-| A6 | « Reprendre dans la conversation » sur une réponse de l'Analyste | À faire |
+| A6 | « Reprendre dans la conversation » sur une réponse de l'Analyste | Fait : sous chaque réponse, il prépare dans le champ de réponse de la conversation une question qui cite la remarque (ou la partie sélectionnée), « Qu'en penses-tu ? » sélectionné pour être remplacé ; ce qui y était écrit reste, rien ne part |
 
 ## Étapes
 

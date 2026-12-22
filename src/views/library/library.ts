@@ -3354,6 +3354,24 @@ function expandRelay(open: boolean, { remember = true, focus = false } = {}): vo
   if (focus) (open ? relayText : relayForm.querySelector<HTMLElement>("#relay-open")!).focus();
 }
 
+/**
+ * « Reprendre dans la conversation », from the Analyste: a question prepared in the reply field,
+ * quoting the remark; its last words selected, to be replaced. Nothing is sent, and what was
+ * already written there stays, above.
+ */
+function resumeInReply(remark: string): void {
+  const quote = remark.trim().split("\n").map(line => line.trim() ? "> " + line : ">").join("\n");
+  const ask = "Qu’en penses-tu ?";
+  const draft = "Une remarque sur notre échange, venue d’une relecture à part :\n\n" + quote + "\n\n" + ask;
+  const before = relayText.value.trim();
+  relayText.value = before ? before + "\n\n" + draft : draft;
+  expandRelay(true);
+  relayText.dispatchEvent(new Event("input"));
+  relayText.focus();
+  relayText.setSelectionRange(relayText.value.length - ask.length, relayText.value.length);
+  relayText.scrollIntoView?.({ block: "nearest" });
+}
+
 /** The folded button's text: how a reply is going, or what it does. */
 function showRelayLabel(): void {
   const busy = relayForm.classList.contains("busy");
@@ -4306,7 +4324,8 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       disable: () => void openReader(key, "", "", { keepPlace: true }),
       tabs: panelTabs("analyst", panels, showPanel),
       changed: () => void backgroundSync(),
-      answered: () => reviewAnalystAfterAnswer(analystMemory(key))
+      answered: () => reviewAnalystAfterAnswer(analystMemory(key)),
+      resume: { available: () => !relayForm.hidden && relayForm.isConnected, take: resumeInReply }
     }); };
     const openMemory = () => {
       closeReaderAnalyst();

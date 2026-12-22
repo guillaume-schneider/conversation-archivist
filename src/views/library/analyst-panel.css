@@ -182,3 +182,6 @@
 /* Where the moteur changed in the history. */
 .analyst .analyst-switched { display: flex; align-items: center; gap: 10px; margin: 18px 0 4px; font-size: 12px; color: var(--text-muted); }
 .analyst .analyst-switched::before, .analyst .analyst-switched::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+/* Back to the conversation: a question to write there, quoting the remark. */
+.analyst .compare-actions .analyst-resume { margin: 0 0 0 auto; width: auto; padding: 4px 10px; font-size: 12.5px; font-weight: 600; color: var(--accent); background: none; border: 1px solid var(--border-strong); border-radius: 8px; }
+.analyst .compare-actions .analyst-resume:hover:enabled { background: var(--accent-wash); }
