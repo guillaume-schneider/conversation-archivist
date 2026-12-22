@@ -694,6 +694,8 @@ body:has(#reader:not([hidden])) > .masthead { max-width: none; }
 .tag-add { padding: 0 9px; color: var(--text-muted); font-size: 12px; line-height: 1.6; background: none; border: 1px dashed var(--border-strong); border-radius: 12px; opacity: .75; }
 .tag-add:focus-visible, .reader-bar .tag-add { opacity: 1; }
 .tag-add:hover { color: var(--accent); border-color: var(--accent-line); }
+/* « Tags » off in « Paramètres → Affichage »: no « + Tag » by the title either, whose field would open in the hidden tags. */
+.archive-main:has(> .tags[hidden]) .tag-add { display: none; }
 .tag-input { width: 14ch; padding: 0 9px; font: inherit; font-size: 12px; line-height: 1.6; color: inherit; background: var(--surface); border: 1px solid var(--accent-line); border-radius: 12px; }
 .tag-input:focus { outline: 2px solid var(--accent-line); outline-offset: 1px; }
 .reader-bar .tags { display: inline-flex; margin: 0; }
