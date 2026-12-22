@@ -2,14 +2,22 @@
 
 ## Relais (parler aux sites depuis les archives)
 
-- [ ] **Retenir le modèle et la puissance par site.** Une nouvelle conversation démarrerait avec le dernier choix : « toujours Opus 5.5 · High sur Claude ».
+- [x] **Retenir le modèle et la puissance par site.** « + Nouvelle question » reprend, pour chaque moteur ajouté, ses derniers réglages ; « Qui répond » garde les quatre derniers choix. Un moteur créé fixe un modèle et une puissance (« Opus · High sur Claude »).
 - [ ] **Interrompre la réponse sur le site.** Aujourd'hui, « Arrêter » cesse seulement de suivre la réponse ; le site, lui, continue d'écrire. Un vrai « Arrêter la réponse » cliquerait le bouton stop du site.
 - [ ] **Prévenir quand la réponse est arrivée**, quand on est sur un autre onglet. Une notification demanderait la permission « notifications » ; changer le titre de l'onglet suffirait peut-être.
 - [ ] **Joindre une image ou un fichier à une question.** Le champ n'accepte que du texte ; le relais pourrait coller une image dans le site comme il y colle le texte.
 
 ## Moteurs (relais, modèles locaux, API)
 
-- [ ] **Moteurs nommés, choisis partout où l'on choisit un site**, conversations comprises : relais, local par le programme local, API à clé. [Plan](docs/moteurs.md)
+- [x] **Moteurs nommés, choisis partout où l'on choisit un site**, conversations comprises : relais, local par le programme local, API à clé. [Plan](docs/moteurs.md)
+- [x] **Une seule page pour la première question** : un moteur fait une conversation, plusieurs une consultation ; le même moteur plusieurs fois, avec d'autres réglages.
+- [x] **Paramètres en volets** : Moteurs, Sauvegarde, Analyste, Affichage.
+- [ ] **Essais avec de vrais modèles** : les dix essais de l'étape 7 et l'aller-retour de l'étape 8e. [Plan](docs/moteurs.md#étape-7--essais)
+- [ ] **Mémoire évolutive d'une conversation** : quand l'historique dépasse ce que le moteur accepte, le condenser au lieu de tout envoyer (Format IA, résumé, brins et fils). À concevoir.
+- [ ] **Redemander à…** sous une réponse : la même question à un autre moteur.
+- [ ] **Garder une réponse arrêtée** en cours de route, dans une conversation tenue ici.
+- [ ] **Le coût sous chaque réponse** et dans la ligne « ≈ N tokens » de l'Analyste ; un compte commun à tous les navigateurs.
+- [ ] **Sortie JSON imposée pour « Tirer les fils »** avec un moteur qui l'accepte.
 
 ## Brins et folios
 

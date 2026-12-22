@@ -30,11 +30,11 @@ Le vocabulaire est celui de [connaissance.md](produit/connaissance.md#vocabulair
 |---|---|---|---|
 | Capturer sur le site | Popup → « Enregistrer dans les archives », sur la page de la conversation | Conversation d'un site | Fait |
 | Mettre à jour | Popup « Mettre à jour l'archive (+N) », ou « Mettre à jour » dans le lecteur, ou « Tout mettre à jour » | La même archive, complétée | Fait |
-| Converser avec un site depuis Brinfolio | « + Nouvelle conversation » → un site | Conversation d'un site, archivée dès la première réponse | Fait |
-| Converser avec un moteur local ou une API | « + Nouvelle conversation » → un moteur sans site | Conversation tenue ici | Fait |
+| Converser avec un site depuis Brinfolio | « + Nouvelle question » → un site | Conversation d'un site, archivée dès la première réponse | Fait |
+| Converser avec un moteur local ou une API | « + Nouvelle question » → un moteur sans site | Conversation tenue ici | Fait |
 | Prolonger ailleurs | Dans « Répondre » d'une conversation d'un site, menu des modèles → « Continuer ici avec un autre moteur » | Suite | Fait |
 | Reprendre sur un autre site | « Reprendre ailleurs » dans le lecteur | Nouvelle conversation d'un site, ouverte avec l'ancienne en Format IA | Fait |
-| Comparer | « Nouvelle consultation » | Consultation, et une archive par moteur | Fait |
+| Comparer | « + Nouvelle question » → plusieurs moteurs, ou le même avec d'autres réglages | Consultation, et une archive par voix | Fait |
 | Importer | « Importer une archive » (ZIP, `.jsonl`), « Importer un dossier » | Archives restaurées, sessions d'agent | Fait |
 | Synchroniser | Automatique, ou « Synchroniser maintenant » | Les archives des autres navigateurs | Fait |
 | Sessions d'agent en continu | « Archiver mes sessions Claude Code » | Sessions d'agent mises à jour à chaque synchronisation | Fait (Codex CLI à faire) |

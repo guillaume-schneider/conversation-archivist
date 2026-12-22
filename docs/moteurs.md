@@ -14,6 +14,8 @@ Les docs produit prévoient déjà « trois modes d'exécution » : le [moteur l
 | 6 | Usages automatiques | Fait : le bilan de fin de tour |
 | 7 | Essais | Prêts, à faire avec de vrais modèles |
 | 8 | Passer d'un site à un moteur local et revenir, dans une même conversation | Fait, essais à faire |
+| 9 | Une seule page pour la première question, plusieurs voix d'un même moteur | Fait |
+| 10 | Paramètres en volets | Fait |
 
 **Choix proposés.**
 - Le mot est « moteur », déjà employé dans les docs produit.
@@ -214,3 +216,19 @@ La première fois qu'un site répond dans la conversation, il n'a rien vu : une 
 - **Reste ouvert.** Le résumé d'un long rattrapage par un moteur local. « Redemander à… » sous une réponse, pour poser la même question à un autre moteur. Une réponse de site arrêtée n'avance pas le repère : la question partie reste sur le site, et le rattrapage suivant la redonne.
 
 Les parcours que ce changement modifie sont décrits dans [parcours.md](parcours.md).
+
+## Étape 9 — Une seule page pour la première question
+
+« + Nouvelle question » remplace « + Nouvelle conversation » et « + Nouvelle consultation » ([library.ts](../src/views/library/library.ts), `openComposer`). La page porte les destinataires en puces au-dessus du champ : un seul fait une conversation, deux ou plus une consultation. L'adresse les garde (`?new=claude,own:…`).
+- **Ajouter.** « ＋ Ajouter » ouvre une recherche parmi tous les moteurs, groupés par l'endroit où ils répondent, les récents d'abord ([engine-search.ts](../src/views/library/engine-search.ts)) ; elle tient avec cinquante moteurs, et finit par « Ajouter un moteur… », qui mène à Paramètres → Moteurs.
+- **Régler après l'ajout.** Un moteur ajouté prend les réglages avec lesquels il a servi la dernière fois. Sa puce ouvre « Qui répond » pour lui seul (sans la colonne des moteurs), avec « Changer de moteur… » et « Retirer ». Ajouté une seconde fois, il prend un autre modèle et son panneau s'ouvre aussitôt.
+- **Les voix.** Une consultation peut interroger le même moteur plusieurs fois : Sonnet et Opus sur Claude, à des puissances différentes. Chaque voix a son modèle, sa puissance et sa propre conversation (`Answer.voice`, `id`, `id~2`… ; `history` et `previous` par voix). Une réponse sans `voice` vient de la voix du moteur.
+- **Retenus.** Les derniers destinataires choisis ensemble (`archivist.compose.picks`) ; « + Nouvelle consultation » d'une consultation ouverte ramène à cette page avec eux.
+
+## Étape 10 — Paramètres en volets
+
+Quatre volets choisis à gauche (en haut sur un écran étroit), chacun avec son adresse : `?settings#moteurs`, `#sauvegarde`, `#analyste`, `#affichage`. Chaque réglage est une ligne ([settings-rows.ts](../src/views/library/settings-rows.ts)). Les moteurs sont des cartes groupées par l'endroit où ils répondent, avec des pastilles (intégré, clé sur cet appareil ou à saisir, sur ou hors de cette machine) ; un groupe vide dit quoi ajouter. Le formulaire commence par le genre, en tuiles. Les sessions Claude Code sont rangées sous Sauvegarde.
+
+## Pistes
+
+- **Une mémoire évolutive par conversation.** Aujourd'hui, un moteur sans mémoire reçoit tout l'historique. Quand il dépasse sa taille, condenser plutôt que tout envoyer. Voir [TODO.md](../TODO.md).
