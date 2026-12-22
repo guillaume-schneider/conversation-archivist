@@ -86,7 +86,9 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     label: "Analyste de la conversation",
     topic: title,
     history: () => analysis.turns,
-    send: (run, question, engine, started, progress, model) => run.discuss(analysis.turns, persist, question, [engine], started, progress, model),
+    // Each turn says what it was about: its blocks, and how many messages the conversation had then.
+    send: (run, question, engine, started, progress, model, context) => run.discuss(analysis.turns, persist, question, [engine], started, progress, model,
+      { ...(context ? { context } : {}), archiveMessages: archive.messages.length }),
     requests: requests(),
     contexts: [
       ...scopes(archive),

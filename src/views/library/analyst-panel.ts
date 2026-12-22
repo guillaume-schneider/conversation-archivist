@@ -1,6 +1,7 @@
 import { streamAnswer } from "./consultation-stream";
 import { RelaySession, type RelayProgress } from "./relay";
 import { ConsultationRun, continues, type Answer, type Turn } from "./consultations";
+import { turnParts } from "../../data/consultations";
 import { openEngine } from "./engines";
 import { answerEngine, answerName, type Engine } from "../../engines/engine";
 import { listEngines } from "../../data/engines";
@@ -42,7 +43,8 @@ export interface AnalystSource {
   history(): Turn[] | undefined;
   /** Sends one question on that thread, and records it. */
   send(run: ConsultationRun, question: string, engine: Engine,
-    started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void, model?: string): Promise<void>;
+    started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void, model?: string,
+    context?: Turn["context"]): Promise<void>;
   /** « Contexte »: what the person may join to the draft, each as a block. */
   contexts: AnalystContext[];
   /** Said at the foot of « Contexte », such as where a passage comes from. */
@@ -733,8 +735,23 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     send.title = engine ? "Envoyer à " + engine.name + " (Ctrl+Entrée)" : "Choisissez d’abord qui répond";
   }
   function append(entry: Turn) {
-    const question = document.createElement("p");
-    question.textContent = entry.question;
+    // The person's words, and the blocks joined as chips that open on their text.
+    const { blocks: joinedBlocks, ask } = turnParts(entry);
+    const question = document.createElement("div");
+    question.className = "analyst-asked";
+    if (joinedBlocks.length) {
+      const chips = make("div", "analyst-asked-blocks");
+      chips.append(...joinedBlocks.map(block => {
+        const chip = make("details", "analyst-asked-block");
+        const summary = make("summary");
+        summary.append(strokeIcon("page", 13), make("span", "", block.label), make("small", "", tokens(block.text)));
+        const text = make("pre", "", block.text);
+        chip.append(summary, text);
+        return chip;
+      }));
+      question.append(chips);
+    }
+    question.append(make("p", "", ask || (joinedBlocks.length ? "" : entry.question)));
     const body = document.createElement("div");
     body.className = "compare-body";
     const status = document.createElement("small");
@@ -801,6 +818,9 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     let draw: ((step?: RelayProgress) => void) | undefined;
     try {
       // The power chosen goes with the moteur itself: prepareEngine applies it before the question.
+      // The blocks by name and length, kept with the turn: their text is already the start of the question.
+      const joined = blocks.map(block => block.text.trim()).filter(Boolean);
+      const context = blocks.filter(block => block.text.trim()).map((block, index) => ({ label: block.label, chars: joined[index]!.length }));
       await source.send(run, fullText(), who?.power ? { ...engine, power: who.power } : engine, entry => {
         history.querySelector(".analysis-preview")?.remove();
         draw = append(entry);
@@ -809,7 +829,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
         blocks.length = 0;
         drawBlocks();
         history.scrollTop = history.scrollHeight;
-      }, (_, step) => draw?.(step), who?.model || undefined);
+      }, (_, step) => draw?.(step), who?.model || undefined, context.length ? context : undefined);
     } catch (error) { alert(String(error)); }
     finally {
       run = undefined;

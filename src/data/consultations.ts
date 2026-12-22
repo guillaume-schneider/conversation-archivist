@@ -92,6 +92,26 @@ export interface Turn {
   review?: TurnReview;
   /** In a conversation's dialogue with the Analyste: the archive's version it was asked about. */
   archiveVersion?: string;
+  /** …and how many messages it had then: the analysis was « on messages 1 to n ». */
+  archiveMessages?: number;
+  /**
+   * In a dialogue with the Analyste: the blocks joined before the person's words, in order, by name
+   * and length. Their text is the start of `question`, each followed by a blank line: kept once.
+   */
+  context?: { label: string; chars: number }[];
+}
+
+/** A turn's blocks and the person's own words, taken back out of what was sent. */
+export function turnParts(turn: Turn): { blocks: { label: string; text: string }[]; ask: string } {
+  const blocks: { label: string; text: string }[] = [];
+  let at = 0;
+  for (const { label, chars } of turn.context ?? []) {
+    if (at + chars > turn.question.length) return { blocks: [], ask: turn.question };
+    blocks.push({ label, text: turn.question.slice(at, at + chars) });
+    at += chars;
+    if (turn.question.startsWith("\n\n", at)) at += 2;
+  }
+  return { blocks, ask: turn.question.slice(at) };
 }
 export interface CompositionDraft {
   title: string;

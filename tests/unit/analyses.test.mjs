@@ -82,6 +82,11 @@ test("analyses.json: two ways, checked, and left out with the Analyste", async (
   assert.ok(rows.some(r => r.key === "chatgpt:plan"));
   assert.throws(() => api.parseAnalyses(text.replace('"archiveVersion":"' + createdAt + '"', '"archiveVersion":"hier"')));
   assert.throws(() => api.parseAnalyses(JSON.stringify({version:1, analyses:[rows[0], rows[0]]})));
+  // A turn's blocks and the conversation's size then: kept, and checked against the question.
+  const withContext = {...rows[0], turns: rows[0].turns.map(t => ({...t, question: "Bloc\n\nDistille", context: [{label: "Toute la conversation", chars: 4}], archiveMessages: 12}))};
+  assert.equal(api.parseAnalyses(JSON.stringify({version:1, analyses:[withContext]}))[0].turns[0].archiveMessages, 12);
+  assert.throws(() => api.parseAnalyses(JSON.stringify({version:1, analyses:[{...withContext, turns: withContext.turns.map(t => ({...t, context: [{label: "Trop", chars: 99}]}))}]})));
+  assert.throws(() => api.parseAnalyses(JSON.stringify({version:1, analyses:[{...withContext, turns: withContext.turns.map(t => ({...t, archiveMessages: -1}))}]})));
   // Another browser's change comes back at the next pass.
   const theirs = rows.map(r => r.key === "chatgpt:plan" ? {...r, decisions:["Vu ailleurs"], updatedAt:"2099-06-01T00:00:00.000Z"} : r);
   const writer = await (await remote.getFileHandle(api.ANALYSES_FILE)).createWritable();

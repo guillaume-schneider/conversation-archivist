@@ -1414,3 +1414,83 @@ test("a held conversation too long for its local moteur: the cut asked with its 
   assert.equal(archive.memory.distilledUpTo, "m14");
   assert.equal(archive.memory.proposals[0].state, "accepted");
 });
+
+/** A conversation held here, two messages, and a local moteur « Maison » whose requests are noted. */
+async function analystSetUp(t, replies = ["Analyse : solide."]) {
+  const setup = setUp(t, { site: "claude", turns: [], reply: "" });
+  const other = new JSDOM("", { runScripts: "outside-only" }).window;
+  t.after(() => other.close());
+  const page = setup.open();
+  Object.assign(other, { indexedDB: page.indexedDB, IDBKeyRange, structuredClone });
+  other.navigator.locks = { request: (_, options, callback) => callback({}) };
+  const engines = other.eval(bundles["data/engines"] + ";engines");
+  const home = await engines.saveEngine({ name: "Maison", kind: "openai", url: "http://localhost:11434/v1", model: "llama" });
+  const store = other.eval(bundles["data/store"] + ";store");
+  const at = "2026-12-22T10:00:00.000Z";
+  const message = (id, index, role, text) => ({ id, index, role, text, markdown: text, html: "<p>" + text + "</p>", sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [],
+    ...(role === "assistant" ? { engine: { id: home.id, name: "Maison", kind: "openai" } } : {}) });
+  const key = "brinfolio:analyse";
+  const archive = {
+    schemaVersion: "2.0.0", provider: "brinfolio", key, createdAt: at, updatedAt: at, revisions: [],
+    conversation: { id: "analyse", title: "Hébergement", url: "", createdAt: at, updatedAt: at, exportedAt: at },
+    messages: [message("u1", 0, "user", "Quelle offre ?"), message("a1", 1, "assistant", "L’offre Pro limite à 1 To par mois.")],
+    sources: [], attachments: [], artifacts: [],
+    diagnostics: { status: "complete", provider: "brinfolio", messageCount: 2, sourceCount: 0, attachmentCount: 0, artifactCount: 0, warnings: [] }
+  };
+  await store.saveArchive(archive);
+  const sent = [];
+  const stream = text => new Response("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\ndata: [DONE]\n\n");
+  let next = 0;
+  Object.assign(page, { TextDecoder, fetch: async (url, init) => {
+    if (url.endsWith("/models")) return Response.json({ data: [{ id: "llama" }] });
+    const body = JSON.parse(init.body);
+    sent.push(body);
+    return stream(/Tu tiens la mémoire/.test(body.messages.at(-1).content) ? "" : replies[Math.min(next++, replies.length - 1)]);
+  } });
+  page.localStorage.setItem("archivist.analyst.choice", JSON.stringify({ engineId: home.id }));
+  const doc = page.document;
+  await until(() => !doc.getElementById("list-view").hidden, "list shown");
+  page.history.pushState(null, "", "?key=" + encodeURIComponent(key));
+  page.dispatchEvent(new page.PopStateEvent("popstate"));
+  await until(() => doc.querySelector(".reader-analyst-open:not([hidden])"), "« ✧ Analyste » offered");
+  const panel = doc.getElementById("reader-analyst");
+  const open = async () => {
+    doc.querySelector(".reader-analyst-open").click();
+    await until(() => !panel.hidden && /Maison/.test(panel.querySelector(".analyst-who")?.textContent ?? ""), () => "panel open, Maison chosen: " + panel.querySelector(".analyst-who")?.textContent);
+  };
+  const ask = async (question, join = []) => {
+    for (const id of join) {
+      panel.querySelector(".analyst-attach").click();
+      panel.querySelector(`.analyst-attach-menu [data-context="${id}"]`).click();
+    }
+    const field = panel.querySelector(".analyst-field textarea");
+    field.value = question;
+    field.dispatchEvent(new page.Event("input"));
+    const count = panel.querySelectorAll(".compare-body").length;
+    panel.querySelector("form").requestSubmit();
+    await until(() => panel.querySelectorAll(".compare-body").length > count && !panel.querySelector("[data-stop]:not([hidden])"), "answered");
+  };
+  return { page, doc, panel, store, archive, home, sent, open, ask };
+}
+
+test("the Analyste of a conversation keeps each turn's blocks apart, and what the conversation was", async t => {
+  const { doc, panel, sent, open, ask } = await analystSetUp(t);
+  await open();
+  await ask("Qu’en penses-tu ?", ["conversation"]);
+  // What left: the block, then the question, as one message.
+  const question = sent.at(-1).messages.at(-1).content;
+  assert.match(question, /<conversation>[\s\S]*L’offre Pro limite[\s\S]*<\/conversation>\n*\n\nQu’en penses-tu \?$/);
+  // Shown: the person's words in their bubble, the block as a chip that opens on its text.
+  const asked = panel.querySelector(".analyst-asked");
+  assert.equal(asked.querySelector("p").textContent, "Qu’en penses-tu ?");
+  assert.equal(asked.querySelector(".analyst-asked-block summary span").textContent, "Toute la conversation");
+  assert.match(asked.querySelector(".analyst-asked-block pre").textContent, /^---\ntitre: "Hébergement"/);
+  // Read again from what was kept.
+  panel.querySelector("[data-dismiss]").click();
+  await until(() => panel.hidden, "closed");
+  await open();
+  const again = panel.querySelector(".analyst-asked");
+  assert.equal(again.querySelector("p").textContent, "Qu’en penses-tu ?");
+  assert.equal(again.querySelector(".analyst-asked-block summary span").textContent, "Toute la conversation");
+  assert.equal(doc.querySelectorAll("#reader-analyst .analyst-asked").length, 1);
+});

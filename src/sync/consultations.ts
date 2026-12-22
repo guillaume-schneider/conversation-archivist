@@ -14,6 +14,11 @@ const origins = { chatgpt: "https://chatgpt.com", claude: "https://claude.ai", g
 export function validTurn(turn: Turn, analysis = false): boolean {
   return !!turn && typeof turn.question === "string" && validDate(turn.createdAt) &&
     (turn.archiveVersion === undefined || (analysis && validDate(turn.archiveVersion))) &&
+    (turn.archiveMessages === undefined || (analysis && Number.isSafeInteger(turn.archiveMessages) && turn.archiveMessages >= 0)) &&
+    (turn.context === undefined || (analysis && Array.isArray(turn.context) && turn.context.length <= 50 &&
+      turn.context.every(part => !!part && typeof part.label === "string" && part.label.length <= 200 &&
+        Number.isSafeInteger(part.chars) && part.chars >= 0) &&
+      turn.context.reduce((sum, part) => sum + part.chars, 0) <= turn.question.length)) &&
     Array.isArray(turn.answers) && turn.answers.length > 0 && turn.answers.every(a => {
       if (!a || typeof a.markdown !== "string" ||
           ![a.requestedModel,a.requestedPower,a.answeredModel,a.reason,a.siteUrl].every(x => x === undefined || typeof x === "string") ||

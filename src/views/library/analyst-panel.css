@@ -121,6 +121,17 @@
 @container (max-width: 380px) { .analyst .analyst-keys { display: none; } }
 .analyst .analyst-who-panel { max-height: min(560px, 70dvh); }
 .analyst .who-panel button { width: auto; }
+/* A turn asked: the person's words in their bubble, the blocks joined above them, each opening on its text. */
+.analyst .analyst-asked { display: grid; justify-items: end; gap: 6px; margin: 16px 0 10px; }
+.analyst .analyst-asked > p { max-width: 85%; max-height: 20vh; overflow: auto; margin: 0; padding: 12px 18px; white-space: pre-wrap; background: var(--selected); border-radius: 16px 16px 2px 16px; }
+.analyst .analyst-asked > p:empty { display: none; }
+.analyst .analyst-asked-blocks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 85%; }
+.analyst .analyst-asked-block { max-width: 100%; font-size: 12.5px; background: var(--accent-wash); border: 1px solid color-mix(in oklch, var(--accent) 28%, transparent); border-radius: 10px; }
+.analyst .analyst-asked-block summary { display: flex; align-items: center; gap: 6px; padding: 4px 10px; cursor: pointer; list-style: none; color: var(--text-strong); font-weight: 600; }
+.analyst .analyst-asked-block summary::-webkit-details-marker { display: none; }
+.analyst .analyst-asked-block summary svg { color: var(--accent); }
+.analyst .analyst-asked-block summary small { font-weight: 400; color: var(--text-muted); }
+.analyst .analyst-asked-block pre { max-height: 30vh; overflow: auto; margin: 0; padding: 8px 10px; font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; border-top: 1px solid var(--border); }
 /* « Changer de moteur… »: the search, above the box, as wide as it. */
 .analyst .analyst-engine-search { width: 100%; max-height: min(460px, 60dvh); z-index: 11; }
 .analyst .engine-search button { width: 100%; margin: 0; }

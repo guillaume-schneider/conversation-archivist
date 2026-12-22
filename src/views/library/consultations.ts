@@ -85,17 +85,18 @@ export class ConsultationRun {
 
   /** One analyst dialogue: a single engine, whose conversation every later question continues. */
   async discuss(turns: Turn[], persist: () => Promise<void>, question: string, recipients: Engine[],
-    started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void, model?: string) {
+    started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void, model?: string,
+    about?: Pick<Turn, "context" | "archiveMessages">) {
     const analyst = turns.at(-1)?.answers[0];
     if (recipients.length !== 1) throw new Error("Choisissez un analyste pour cette question.");
     if (continues(analyst) && answerEngine(analyst!).id !== recipients[0]!.id) throw new Error("Ce dialogue appartient à un autre moteur.");
     return this.relay({ turns, persist, source: () => analyst?.source }, question,
-      recipients.map(engine => toRecipient(engine, model ? { [engine.id]: model } : {})), started, progress);
+      recipients.map(engine => toRecipient(engine, model ? { [engine.id]: model } : {})), started, progress, about);
   }
 
   private async relay(log: { turns: Turn[]; persist: (turn: Turn) => Promise<void>; source: (voice: string) => Answer["source"] },
     question: string, recipients: Recipient[], started: (turn: Turn) => void,
-    progress: (answer: Answer, step?: RelayProgress) => void) {
+    progress: (answer: Answer, step?: RelayProgress) => void, about?: Pick<Turn, "context" | "archiveMessages">) {
     const targets = unique(recipients);
     if (!question.trim() || !targets.length || targets.length !== recipients.length) throw new Error("Vérifiez la question et les destinataires.");
     const silent = targets.find(each => !canAnswer(each.engine));
@@ -103,7 +104,7 @@ export class ConsultationRun {
     const { turns } = log;
     const engines = new Map<Answer, Recipient>();
     const turn: Turn = {
-      question: question.trim(), createdAt: new Date().toISOString(),
+      question: question.trim(), createdAt: new Date().toISOString(), ...about,
       answers: targets.map(target => {
         const { engine, voice } = target;
         const source = log.source(voice);
