@@ -7,7 +7,10 @@
 .consultation.comparison { display: grid; min-height: 0; height: auto; flex: 1; grid-template-rows: auto minmax(0,1fr); grid-template-columns: minmax(0,1fr); }
 body:has(> .consultation) { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
 body:has(> .consultation) > .masthead { width: 100%; max-width: none; flex: none; padding: 10px var(--gutter, 20px); }
-.consultation-row > .archive-main > .provider { display: inline-flex; gap: 6px; align-items: center; color: var(--accent); }
+.consultation-row > .archive-main > .provider { display: inline-flex; gap: 0; align-items: center; padding-right: 3px; color: var(--accent); white-space: nowrap; }
+/* Its sites as small discs that overlap, like a group of faces: the badge stays as narrow as its column. */
+.consultation-row > .archive-main > .provider .provider-icon { flex: none; width: 20px; height: 20px; margin-left: -3px; padding: 2.5px; background: var(--surface); border-radius: 50%; box-shadow: 0 0 0 1.5px var(--accent-wash); }
+.consultation-row > .archive-main > .provider .provider-icon:first-of-type { margin-left: 5px; }
 .consultation-row > .source-rows { flex: 1 0 100%; margin: 6px 0 0; padding: 0 0 0 12px; list-style: none; border-left: 2px solid var(--accent-line); cursor: default; }
 .consultation-row > .source-rows > .archive:last-child { border-bottom: 0; }
 @media (max-width: 780px) {
