@@ -185,3 +185,6 @@
 /* Back to the conversation: a question to write there, quoting the remark. */
 .analyst .compare-actions .analyst-resume { margin: 0 0 0 auto; width: auto; padding: 4px 10px; font-size: 12.5px; font-weight: 600; color: var(--accent); background: none; border: 1px solid var(--border-strong); border-radius: 8px; }
 .analyst .compare-actions .analyst-resume:hover:enabled { background: var(--accent-wash); }
+/* Its memory, in its window: the dialogue or what it established, one at a time. */
+.analyst .analyst-views { margin-right: auto; }
+.analyst .compare-history[hidden], .analyst form[hidden], .analyst .analyst-memory-view[hidden] { display: none; }

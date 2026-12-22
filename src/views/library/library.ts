@@ -22,8 +22,9 @@ import { analystEnabled, closeReaderAnalyst, openReaderAnalyst } from "./reader-
 import { cutQuestion, planSummary, plannedSend, tokenCount as countTokens } from "./memory-send";
 import { closeMemoryPanel, drawMemory, memoryPanelOpen, openMemoryPanel, type MemoryPanelContext } from "./memory-panel";
 import { filFromItem, memoryExtras, reviewAfterAnswer, splitDraft, type MemoryReviewContext } from "./memory-review";
-import { panelTabs, type ReaderPanel } from "./reader-panels";
 import { analystMemorySection, reviewAnalystAfterAnswer, type AnalystMemoryContext } from "./analyst-memory";
+import type { AnalystDialog } from "./analyst-panel";
+import { openProposals } from "../../data/memory";
 import { ANALYST_BACKUP, analystInBackups, sourceKeys, listConsultations, updateConsultation, type Consultation } from "./consultations";
 import { archiveBaseName, safeFilename } from "../export/filename";
 import { activateReader, activateContent } from "../export/reader";
@@ -4315,22 +4316,17 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     parsed.querySelector(".brins-export")?.remove();
     root.replaceChildren(...Array.from(parsed.querySelectorAll("style, main"), node => document.importNode(node, true)));
     prepareReader(root);
-    // The Analyste and « Mémoire » share the column beside the reading, with two tabs.
-    const panels: ReaderPanel[] = withAnalyst ? ["analyst", "memory"] : ["memory"];
-    const showPanel = (panel: ReaderPanel) => panel === "memory" ? openMemory() : askAnalyst();
+    // The Analyste and « Mémoire » take turns in the column beside the reading, each opened by its
+    // button in the bar: the conversation's memory is not the Analyste's, which is in its own window.
     const askAnalyst = (passage?: string, parts?: PassagePart[]) => { closeMemoryPanel(); void openReaderAnalyst(byId("reader-analyst"), root, archive, {
       ...(passage ? { passage } : {}),
       ...(parts ? { parts } : {}),
       disable: () => void openReader(key, "", "", { keepPlace: true }),
-      tabs: panelTabs("analyst", panels, showPanel),
       changed: () => void backgroundSync(),
       answered: () => reviewAnalystAfterAnswer(analystMemory(key)),
+      memory: redraw => analystMemorySection(analystMemory(key), redraw),
       resume: { available: () => !relayForm.hidden && relayForm.isConnected, take: resumeInReply }
     }); };
-    const openMemory = () => {
-      closeReaderAnalyst();
-      if (!memoryPanelOpen(key)) void openMemoryPanel(byId("reader-memory"), memoryShown!);
-    };
     (root as ShadowRoot & { bfAskAnalyst?: ((article: HTMLElement, passage: string) => void) | undefined }).bfAskAnalyst = withAnalyst
       ? (article, passage) => askAnalyst((article.classList.contains("user") ? "Question" : "Réponse") + "\n" + passage) : undefined;
     activateReader(root, readerControls, activateContent, evaluateDilExpression);
@@ -4421,7 +4417,7 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       key, root,
       engine: () => talk ? talkEngines().find(each => each.id === talk!.engineId) : undefined,
       changed: () => void backgroundSync(),
-      tabs: () => panelTabs("memory", panels, showPanel),
+      waiting: count => markMemoryButton(key, count),
       itemFil: async (item, current) => (await filFromItem(current, item)).id,
       split: current => {
         const { lead, draft } = splitDraft(current);
@@ -4429,18 +4425,19 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       }
     };
     memoryContext.extras = memoryExtras(memoryReview(key), root);
-    if (withAnalyst) memoryContext.analyst = redraw => analystMemorySection(analystMemory(key), redraw);
     memoryShown = memoryContext;
     const memoryButton = document.createElement("button");
     memoryButton.type = "button";
     memoryButton.className = "reader-memory-open";
     memoryButton.textContent = "Mémoire";
+    memoryButton.dataset.key = key;
     memoryButton.title = "Ce que Brinfolio sait de cette conversation, et ce qu’un modèle local ou une API en reçoit quand elle ne tient plus entière";
     memoryButton.addEventListener("click", () => {
       closeReaderAnalyst();
       void openMemoryPanel(byId("reader-memory"), memoryContext);
     });
     actions.replaceChildren(analystButton, memoryButton, propose, resume, move, exporter);
+    markMemoryButton(key, openProposals(archive.memory).length);
     // Opened on this conversation, it follows its changes (a new answer, a brin kept).
     if (memoryPanelOpen(key)) void drawMemory(byId("reader-memory"), memoryContext);
     else closeMemoryPanel();
@@ -4477,14 +4474,34 @@ function memoryReview(key: string): MemoryReviewContext {
     changed: () => {
       void backgroundSync();
       if (memoryShown?.key === key && memoryPanelOpen(key) && !reader.hidden) void drawMemory(byId("reader-memory"), memoryShown);
+      else void readArchive(key).then(archive => markMemoryButton(key, openProposals(archive?.memory).length)).catch(() => undefined);
     },
     split: (draft, lead, folderId) => startConversation(draft, lead, { folder: folderId ?? "" })
   };
 }
 
-/** The Analyste's own memory for a conversation (analyst-memory.ts): redrawn with « Mémoire » when it is open. */
+/** Proposals of the conversation's memory waiting, on the bar's « Mémoire »: « Mémoire 2 ». */
+function markMemoryButton(key: string, waiting: number): void {
+  const button = document.querySelector<HTMLElement>(".reader-memory-open");
+  if (!button || button.dataset.key !== key) return;
+  button.querySelector(".reader-memory-count")?.remove();
+  if (!waiting) return;
+  const count = document.createElement("span");
+  count.className = "reader-memory-count panel-tab-count";
+  count.textContent = String(waiting);
+  count.title = waiting + (waiting > 1 ? " propositions attendent" : " proposition attend") + " votre accord";
+  button.append(count);
+}
+
+/** The Analyste's own memory for a conversation (analyst-memory.ts): in its window, redrawn there. */
 function analystMemory(key: string): AnalystMemoryContext {
-  return { key, engines: () => engineList, changed: memoryReview(key).changed };
+  return {
+    key, engines: () => engineList,
+    changed: () => {
+      void backgroundSync();
+      (document.getElementById("reader-analyst") as AnalystDialog | null)?.bfRefreshMemory?.();
+    }
+  };
 }
 
 function closeReader(): void {

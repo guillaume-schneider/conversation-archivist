@@ -31,11 +31,6 @@ export function analystReviewing(key: string): string | undefined {
   return running.get(key);
 }
 
-/** Proposals waiting in the Analyste's memory. */
-export function analystWaiting(analysis: Analysis | undefined): number {
-  return openProposals(analysis?.memory).length;
-}
-
 const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") => {
   const node = document.createElement(tag);
   if (className) node.className = className;

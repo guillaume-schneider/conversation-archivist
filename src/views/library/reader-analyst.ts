@@ -7,10 +7,9 @@ import { estimateTokens, exportForAi, numberList } from "../export/ai-exporter";
 import { pickMessages } from "./message-picker";
 import type { PassagePart } from "./brin-reader";
 import type { StoredArchive } from "../../data/schema";
-import { kindLabel, liveItems, newItem, openProposals } from "../../data/memory";
+import { kindLabel, liveItems, newItem } from "../../data/memory";
 import { memorySaver } from "./memory-panel";
-import { analystMemoryText, analystWaiting } from "./analyst-memory";
-import { markTab } from "./reader-panels";
+import { analystMemoryText } from "./analyst-memory";
 
 export { analystEnabled } from "./analyst-panel";
 
@@ -35,8 +34,10 @@ function readingPlace(root: ShadowRoot) {
  * Opened again on the same conversation, the panel only takes the new passage into its draft.
  */
 export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, archive: StoredArchive,
-  { passage, parts, disable, tabs, changed, answered, resume }: {
-    passage?: string; parts?: PassagePart[]; disable: () => void; tabs?: HTMLElement; changed?: () => void;
+  { passage, parts, disable, changed, answered, memory, resume }: {
+    passage?: string; parts?: PassagePart[]; disable: () => void; changed?: () => void;
+    /** Its own memory, shown in its window (analyst-memory.ts). */
+    memory?: (redraw: () => void) => Promise<{ node: HTMLElement; waiting: number } | undefined>;
     /** « Reprendre dans la conversation »: the reply field under it, a question prepared there. */
     resume?: { available(): boolean; take(remark: string): void };
     /** An answer was kept: the Analyste's memory may read what is new (analyst-memory.ts). */
@@ -70,9 +71,6 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     }
   }
   const items = () => liveItems(archive.memory).filter(item => item.state === "active");
-  // On the « Mémoire » tab: the proposals waiting in both memories, the conversation's and the Analyste's.
-  const markMemory = () => markTab(tabs, "memory", openProposals(archive.memory).length + analystWaiting(analysis));
-  markMemory();
   const persist = async () => {
     // The archive's version each question was asked about: an update since shows on it.
     for (const turn of analysis.turns) turn.archiveVersion ??= archive.updatedAt;
@@ -99,11 +97,11 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     send: async (run, question, engine, started, progress, model, context) => {
       await run.discuss(analysis.turns, persist, question, [engine], started, progress, model,
         { ...(context ? { context } : {}), archiveMessages: archive.messages.length });
-      // In the background: what the Analyste's memory proposes waits on the « Mémoire » tab.
+      // In the background: what the Analyste's memory proposes waits on « Sa mémoire », in this window.
       void answered?.().then(async () => {
-        const { memory } = await readAnalysis(archive.key);
-        if (memory) analysis.memory = memory;
-        markMemory();
+        const { memory: kept } = await readAnalysis(archive.key);
+        if (kept) analysis.memory = kept;
+        (panel as AnalystDialog).bfRefreshMemory?.();
       }).catch(() => {});
     },
     requests: requests(),
@@ -136,7 +134,13 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
         empty: "Ce que l’analyse établit y est gardé, une fois accepté : voir l’onglet « Mémoire », section Analyste",
         text: () => analystMemoryText(analysis.memory, kindLabel) }
     ],
-    ...(tabs ? { tabs } : {}),
+    // Changed in its view (accepted, written, set aside): what « Contexte » and a new moteur get follows.
+    ...(memory ? { memory: { draw: async (redraw: () => void) => {
+      const part = await memory(redraw);
+      const { memory: kept } = await readAnalysis(archive.key);
+      if (kept) analysis.memory = kept;
+      return part;
+    } } } : {}),
     suggestions: [
       { label: "Critiquer", text: "Quelles sont les forces et les limites de {passage} ? Qu’est-ce qui reste à vérifier ?" },
       { label: "Vérifier", text: "{Passage} est-il exact ? Distingue ce qui est établi, ce qui est discutable et ce qui est faux, avec tes raisons." },

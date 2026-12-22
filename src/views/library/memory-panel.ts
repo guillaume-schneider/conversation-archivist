@@ -7,7 +7,6 @@ import {
 import type { StoredArchive } from "../../data/schema";
 import { readArchive, updateArchive } from "../../data/store";
 import { plannedSend, tokenCount } from "./memory-send";
-import { markTab } from "./reader-panels";
 
 /**
  * « Mémoire » beside a conversation (docs/memoire.md): what Brinfolio knows of it, what a moteur
@@ -27,17 +26,11 @@ export interface MemoryPanelContext {
   itemFil?: (item: MemoryItem, archive: StoredArchive) => Promise<string>;
   /** « Nouvelle conversation », by hand: from the memory. */
   split?: (archive: StoredArchive) => void;
-  /** In place of the title: the reader's tabs (Analyste, Mémoire). */
-  tabs?: () => HTMLElement;
   /** Extra parts of the panel (proposals, fils), drawn after the items. */
   extras?: (archive: StoredArchive, line: { id: string }[], save: SaveMemory, redraw: () => void) => Promise<HTMLElement[]>;
-  /** The Analyste's own memory, its section beside the conversation's; none without a dialogue. */
-  analyst?: (redraw: () => void) => Promise<{ node: HTMLElement; waiting: number } | undefined>;
+  /** Proposals waiting, counted at each drawing: shown on the button that opens the panel. */
+  waiting?: (count: number) => void;
 }
-
-type MemoryPart = "conversation" | "analyst";
-/** The parts folded by the person, by conversation, while the page is open. */
-const folded = new Set<string>();
 
 export type SaveMemory = (change: (memory: ConversationMemory, archive: StoredArchive) => void) => Promise<StoredArchive | undefined>;
 /** A change of either memory, the conversation's or the Analyste's, saved. */
@@ -147,8 +140,7 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
   const others = items.filter(item => item.state !== "active");
 
   const head = element("header", "memory-head");
-  const tabs = context.tabs?.();
-  head.append(tabs ?? element("strong", "panel-title", "Mémoire"), button("×", "memory-close panel-close", closeMemoryPanel, "Fermer"));
+  head.append(element("strong", "panel-title", "Mémoire de la conversation"), button("×", "memory-close panel-close", closeMemoryPanel, "Fermer"));
   head.querySelector(".memory-close")!.setAttribute("aria-label", "Fermer");
 
   // Items: active first; the others folded; the form behind « + Ajouter ».
@@ -190,7 +182,6 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
   // What waits for the person first, then what the memory holds, then what goes with it.
   const extras = context.extras ? await context.extras(archive, line, save, redraw) : [];
   const status = await sendSection(archive, origin, context.engine());
-  const analyst = context.analyst ? await context.analyst(redraw) : undefined;
   if (open?.key !== context.key) return;
   const body = element("div", "memory-body");
   const conversation = element("div", "memory-conversation");
@@ -202,29 +193,9 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
       "Une nouvelle conversation dont le premier message reprend les éléments actifs et les brins"));
     conversation.append(foot);
   }
-  // Two memories, when the Analyste has a dialogue: the conversation's, then its own, both in view;
-  // each folds under its heading, which says what waits in it.
-  const waiting = openProposals(memory).length;
-  markTab(tabs, "memory", waiting + (analyst?.waiting ?? 0));
-  if (analyst) {
-    const part = (name: MemoryPart, title: string, hint: string, count: number, node: HTMLElement) => {
-      const box = element("details", "memory-part memory-part-" + name);
-      box.open = !folded.has(context.key + "|" + name);
-      const summary = element("summary", "memory-part-head");
-      summary.title = hint;
-      summary.append(element("span", "memory-part-title", title));
-      if (count) summary.append(element("span", "memory-part-count", count + " à examiner"));
-      box.addEventListener("toggle", () => {
-        if (box.open) folded.delete(context.key + "|" + name);
-        else folded.add(context.key + "|" + name);
-      });
-      box.append(summary, node);
-      return box;
-    };
-    body.append(
-      part("conversation", "Mémoire de la conversation", "Ce qui part avec la conversation, quel que soit le moteur", waiting, conversation),
-      part("analyst", "Mémoire de l’Analyste", "Ce que l’analyse a établi, dans son propre dialogue", analyst.waiting, analyst.node));
-  } else body.append(conversation);
+  // On the bar's « Mémoire »: what waits for the person.
+  context.waiting?.(openProposals(memory).length);
+  body.append(conversation);
   const scroll = panel.querySelector(".memory-body")?.scrollTop ?? 0;
   panel.replaceChildren(head, body);
   body.scrollTop = scroll;

@@ -303,8 +303,9 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   assert.equal(panel.querySelector(".analysis-preview h3").textContent, "Hébergement");
   assert.equal(panel.querySelector("textarea").value, "", "no draft sent or written for the person");
   assert.match(panel.querySelector(".analyst-lead").textContent, /Rien ne part avant « Envoyer »/, "says what it does");
-  assert.deepEqual([...panel.querySelectorAll(".panel-tabs [role=tab]")].map(tab => [tab.textContent, tab.getAttribute("aria-selected")]),
-    [["✧ Analyste", "true"], ["Mémoire", "false"]], "beside « Mémoire », as tabs");
+  // Its own memory in its window; the conversation's is not here, but behind « Mémoire » in the bar.
+  assert.deepEqual([...panel.querySelectorAll(".analyst-views [role=tab]")].map(tab => [tab.textContent, tab.getAttribute("aria-selected")]),
+    [["✧ Analyste", "true"], ["Sa mémoire", "false"]], "the dialogue and its memory");
   // A request speaks of the conversation: at the start it joins it, as a block, before the request itself.
   const field = panel.querySelector(".analyst-field textarea");
   const blocks = () => [...panel.querySelectorAll(".analyst-block")];
@@ -357,8 +358,8 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   assert.equal(field.value, "", "the question stays the person's");
   assert.deepEqual([...panel.querySelectorAll(".analyst-idea strong")].map(b => b.textContent), ["Retrouver", "Critiquer", "Distiller", "Extraire"]);
   assert.equal(panel.querySelector("[data-decisions]"), null, "decisions are the conversation's memory");
-  assert.equal(panel.querySelector(".analyst-memory"), null, "the memory is a tab, not a tool");
-  assert.equal(panel.querySelector('.panel-tabs [data-panel="memory"]').textContent, "Mémoire", "an empty memory: no count");
+  assert.equal(panel.querySelector(".analyst-memory"), null, "the memory is a view, not a tool");
+  assert.equal(panel.querySelector('.analyst-views [data-view="memory"]').textContent, "Sa mémoire", "an empty memory: no count");
   // A range, typed in the menu: numbered as in the whole conversation, named by it.
   attach.click();
   entry("range").click();
@@ -458,11 +459,20 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   // Opened again: no introduction; « Désactiver l’Analyste » takes it out of the reader.
   open.click();
   await until(() => !panel.hidden, "open again");
-  // The « Mémoire » tab takes its place in the column, and the Analyste's tab brings it back.
-  panel.querySelector('.panel-tabs [data-panel="memory"]').click();
+  // « Sa mémoire » in place of the dialogue, in the same window; « ✧ Analyste » brings the dialogue back.
+  panel.querySelector('.analyst-views [data-view="memory"]').click();
+  const view = panel.querySelector(".analyst-memory-view");
+  await until(() => !view.hidden && panel.querySelector("form").hidden && view.childElementCount, "its memory shown");
+  panel.querySelector('.analyst-views [data-view="dialogue"]').click();
+  assert.equal(view.hidden, true);
+  assert.equal(panel.querySelector("form").hidden, false);
+  // The conversation's memory: by « Mémoire » in the bar, in the column instead of the Analyste.
+  doc.querySelector(".reader-memory-open").click();
   const memory = doc.getElementById("reader-memory");
-  await until(() => !memory.hidden && panel.hidden && memory.querySelector(".panel-tabs"), "« Mémoire » in its place");
-  memory.querySelector('.panel-tabs [data-panel="analyst"]').click();
+  await until(() => !memory.hidden && panel.hidden && memory.querySelector(".panel-title"), "« Mémoire » in its place");
+  assert.equal(memory.querySelector(".panel-title").textContent, "Mémoire de la conversation");
+  assert.equal(memory.querySelector(".panel-tabs"), null, "no tabs: each has its button");
+  open.click();
   await until(() => memory.hidden && !panel.hidden, "the Analyste back");
   await until(() => panel.querySelector(".analyst-off"), "drawn again");
   // « Désactiver l’Analyste » is in the head's « ⋯ », not beside « Envoyer ».

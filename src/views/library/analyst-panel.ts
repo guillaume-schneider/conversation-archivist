@@ -91,8 +91,11 @@ export interface AnalystSource {
   requests: { label: string; text: string; context?: string; hint?: string }[];
   /** Decisions the person confirmed, local to this source; none: the reader keeps them in the conversation's memory. */
   decisions?: { list(): string[]; save(next: string[]): Promise<void> };
-  /** In place of the title: the reader's tabs (Analyste, Mémoire). */
-  tabs?: HTMLElement;
+  /**
+   * The Analyste's own memory, in its window: « Dialogue » and « Mémoire » in its head, the second
+   * drawn by `draw` (again when what it shows changes), with the proposals waiting on its tab.
+   */
+  memory?: { draw(redraw: () => void): Promise<{ node: HTMLElement; waiting: number } | undefined> };
   /** A button beside « + Contexte », such as « Mémoire » in the reader. */
   tool?: HTMLButtonElement;
   /** The first draft, and what to show with it before anything is sent. */
@@ -131,7 +134,7 @@ export interface AnalystContext {
 }
 
 /** The panel's way to join a block from outside, such as a passage picked with ✧ while it is open. */
-export type AnalystDialog = HTMLElement & { bfAddContext?: (block: ContextBlock) => void };
+export type AnalystDialog = HTMLElement & { bfAddContext?: (block: ContextBlock) => void; bfRefreshMemory?: () => void };
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -177,11 +180,65 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
           <button type="submit">Envoyer</button>
         </div>
       </div>
-    </form>`;
+    </form>
+    <div class="analyst-memory-view memory-body reader-memory" role="tabpanel" aria-label="Mémoire de l’Analyste" hidden></div>`;
   const kit = document.createElement("style");
   kit.textContent = "@scope (.analyst) {" + components + "}";
   dialog.prepend(kit);
-  if (source.tabs) dialog.querySelector(".analyst-title")!.replaceWith(source.tabs);
+  // Its memory, in its window: two views in the head, the dialogue and what it established.
+  const memoryView = dialog.querySelector<HTMLElement>(".analyst-memory-view")!;
+  let viewing: "dialogue" | "memory" = "dialogue";
+  if (source.memory) {
+    const views = make("div", "panel-tabs analyst-views");
+    views.setAttribute("role", "tablist");
+    views.setAttribute("aria-label", "Analyste");
+    const tab = (name: "dialogue" | "memory", label: string, title: string) => {
+      const node = make("button", "", label);
+      node.type = "button";
+      node.setAttribute("role", "tab");
+      node.dataset.view = name;
+      node.title = title;
+      node.onclick = () => show(name);
+      return node;
+    };
+    const dialogueTab = tab("dialogue", "✧ Analyste", "Le dialogue avec l’Analyste");
+    const memoryTab = tab("memory", "Sa mémoire", "Ce que l’analyse a établi, à part de la mémoire de la conversation");
+    views.append(dialogueTab, memoryTab);
+    views.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") show(viewing === "dialogue" ? "memory" : "dialogue");
+    });
+    dialog.querySelector(".analyst-title")!.replaceWith(views);
+    const count = (waiting: number) => {
+      memoryTab.querySelector(".panel-tab-count")?.remove();
+      if (waiting) memoryTab.append(make("span", "panel-tab-count", String(waiting)));
+      memoryTab.setAttribute("aria-label", "Sa mémoire" + (waiting ? ", " + waiting + (waiting > 1 ? " propositions" : " proposition") + " à examiner" : ""));
+    };
+    const drawMemory = async () => {
+      const part = await source.memory!.draw(() => void drawMemory());
+      count(part?.waiting ?? 0);
+      if (viewing !== "memory") return;
+      const scroll = memoryView.scrollTop;
+      memoryView.replaceChildren(part?.node ?? make("p", "memory-hint",
+        "Pas encore de dialogue : sa mémoire naît avec lui, de ce que l’analyse établit et que vous acceptez."));
+      memoryView.scrollTop = scroll;
+    };
+    function show(next: "dialogue" | "memory", focus = true) {
+      viewing = next;
+      for (const each of [dialogueTab, memoryTab]) {
+        const on = each.dataset.view === next;
+        each.setAttribute("aria-selected", String(on));
+        each.tabIndex = on ? 0 : -1;
+      }
+      dialog.querySelector<HTMLElement>(".compare-history")!.hidden = next === "memory";
+      dialog.querySelector<HTMLFormElement>(":scope > form")!.hidden = next === "memory";
+      memoryView.hidden = next !== "memory";
+      if (next === "memory") void drawMemory();
+      if (focus) (next === "memory" ? memoryTab : dialogueTab).focus();
+    }
+    show("dialogue", false);
+    dialog.bfRefreshMemory = () => void drawMemory();
+    void drawMemory();
+  }
   const close = dialog.querySelector<HTMLButtonElement>("[data-dismiss]")!;
   const form = dialog.querySelector("form")!;
   const field = form.querySelector("textarea")!;
@@ -1029,6 +1086,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
     removeEventListener("pointerdown", outsideAttach, true);
     clearTimeout(noteTimer);
     delete dialog.bfAddContext;
+    delete dialog.bfRefreshMemory;
     dialog.hidden = true;
     dialog.classList.remove("analyst");
     dialog.replaceChildren();
