@@ -18,7 +18,7 @@ import "./consultation-reply.css";
 import { answerEngine, answerName, capabilities } from "../../engines/engine";
 import { listEngines } from "../../data/engines";
 import { ConsultationRun, continues, forget, hasAnalyst, withoutAnalyst, listConsultations, previous, save, sites,
-  type Answer, type Consultation, type Turn } from "./consultations";
+  voiceOf, type Answer, type Consultation, type Turn } from "./consultations";
 import { newConversationUrls, type RelayProgress } from "./relay";
 
 const phases = { opening: "Connexion…", sending: "Envoi…", waiting: "En attente…", writing: "Rédaction…", saving: "Archivage…" };
@@ -59,7 +59,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       <button data-reply hidden aria-expanded="false" aria-controls="compare-question">Répondre</button>
       <form class="compare-compose">
         <div class="compare-setup" hidden>
-          <div class="setup-heading"><b>IA à consulter</b><span aria-live="polite"></span></div>
+          <div class="setup-heading"><b>Moteurs à consulter</b><span aria-live="polite"></span></div>
           <label for="compare-question">Question commune</label>
         </div>
         <div class="relay-box">
@@ -163,7 +163,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
     const warn = (event: BeforeUnloadEvent) => {
       if (run) event.preventDefault();
     };
-    const selected = () => choices.filter(c => c.box.checked).map(c => c.engine);
+    const selected = () => models.selected();
     function updateSend() {
       submit.disabled = !!run || loading || analysing || models.pending ||
         selected().length < (row.turns.length ? 1 : 2) || !input.value.trim();
@@ -180,9 +180,9 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       compose.disabled = brins.disabled = analysing || !row.turns.length;
       reduce.hidden = !row.turns.length || busy;
       updateSend();
-      setup.querySelector("span")!.textContent = targets.length + " sur " + choices.length + " sélectionnées";
+      setup.querySelector("span")!.textContent = targets.length + " sur " + choices.length + " sélectionnés";
       submit.textContent = row.turns.length ? "Envoyer (" + targets.length + ")" :
-        enough ? "Consulter " + targets.length + " IA" : "Lancer la consultation";
+        enough ? "Consulter " + targets.length + " moteurs" : "Lancer la consultation";
       input.disabled = picker.disabled = close.disabled = busy;
       remove.hidden = rename.hidden = !row.turns.length;
       remove.disabled = rename.disabled = busy;
@@ -191,13 +191,13 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       models.update(busy);
       insert.hidden = !row.turns.length;
       insert.disabled = busy;
-      const newSites = targets.filter(engine => !continues(previous(row, engine.id))).map(engine => engine.name);
+      const newSites = targets.filter(each => !continues(previous(row, each.voice))).map(each => models.name(each.voice));
       note.textContent = run ? "Gardez cet onglet ouvert." : models.pending ? "Lecture des modèles en cours…" :
-        !enough ? (row.turns.length ? "Choisissez un destinataire." : "Choisissez au moins deux sites.") :
-        !row.turns.length ? "Seuls les sites sélectionnés recevront votre question." :
+        !enough ? (row.turns.length ? "Choisissez un destinataire." : "Choisissez au moins deux moteurs.") :
+        !row.turns.length ? "Seuls les moteurs sélectionnés recevront votre question." :
         newSites.length ? "Nouvelle conversation pour " + newSites.join(", ") :
-        targets.length === 1 ? "Répondre uniquement à " + targets[0]!.name :
-        "Chaque site conserve son propre historique.";
+        targets.length === 1 ? "Répondre uniquement à " + models.name(targets[0]!.voice) :
+        "Chaque moteur garde sa propre conversation.";
     }
 
     const views = new Map<Answer, (step?: RelayProgress) => void>();
@@ -215,7 +215,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
         recipients.append(allSites);
         submit.before(recipients);
       }
-      input.placeholder = fresh ? "Posez une question et ajoutez le contexte utile à toutes les IA…" : "Poser une nouvelle question…";
+      input.placeholder = fresh ? "Posez une question et ajoutez le contexte utile à tous les moteurs…" : "Poser une nouvelle question…";
       let head = history.querySelector<HTMLElement>(".compare-heading");
       if (!head) {
         head = document.createElement("div");
@@ -229,8 +229,8 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       const firstDate = row.turns[0]?.createdAt;
       head.querySelector("span")!.textContent = row.turns.length ? [
         ...(firstDate ? [new Date(firstDate).toLocaleDateString("fr-FR", { dateStyle: "long" })] : []),
-        count(new Set(answers.map(a => answerEngine(a).id)).size, "moteur"), count(row.turns.length, "question"), count(answers.length, "réponse")
-      ].join("   ·   ") : "ChatGPT   ·   Claude   ·   Gemini";
+        count(new Set(answers.map(voiceOf)).size, "destinataire"), count(row.turns.length, "question"), count(answers.length, "réponse")
+      ].join("   ·   ") : "";
       head.querySelector("h1")!.textContent = row.title || row.turns[0]?.question.slice(0, 110) || "Comparer les réponses des IA";
       document.title = head.querySelector("h1")!.textContent + " · Brinfolio";
       head.querySelector("h1")!.append(rename);
@@ -280,7 +280,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       question.className = "compare-question";
       question.innerHTML = "<b>Vous</b><span></span><section></section>";
       question.querySelector("span")!.textContent = "№ " + (++number) + "   ·   " +
-        (turn.answers.length === 1 ? answerName(turn.answers[0]!) + " uniquement" : turn.answers.length + " sites");
+        (turn.answers.length === 1 ? answerName(turn.answers[0]!) + " uniquement" : turn.answers.length + " réponses");
       mountQuestion(question, turn.question);
       const grid = document.createElement("div");
       grid.className = "compare-grid";
@@ -364,7 +364,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
         target.onclick = () => {
           const retry = !done(answer);
           if (retry && input.value.trim() && input.value !== turn.question && !confirm("Remplacer le brouillon par la question précédente ?")) return;
-          for (const { engine, box } of choices) box.checked = engine.id === answerEngine(answer).id;
+          for (const { voice, box } of choices) box.checked = voice === voiceOf(answer);
           if (retry) input.value = turn.question;
           update();
           if (retry) note.textContent = answer.site ? "Vérifiez sur " + sites[answer.site] + " si la question est déjà partie avant de renvoyer." : "";
@@ -436,7 +436,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       number = 0;
       history.replaceChildren();
       heading();
-      if (!row.turns.length) history.insertAdjacentHTML("beforeend", '<div class="compare-start">Choisissez au moins deux IA. Leurs réponses apparaîtront côte à côte dans une seule archive.</div>');
+      if (!row.turns.length) history.insertAdjacentHTML("beforeend", '<div class="compare-start">Choisissez au moins deux moteurs, ou un même moteur avec d’autres réglages. Leurs réponses apparaîtront côte à côte dans une seule archive.</div>');
       collapse(!!row.turns.length);
       row.turns.forEach(appendTurn);
       outline.filter();
@@ -497,8 +497,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
           rows = [row, ...rows.filter(item => item.id !== row.id)];
           options();
           if (row.turns.length > 1) history.scrollTop += question.getBoundingClientRect().top - history.getBoundingClientRect().top;
-        }, (answer, step) => views.get(answer)?.(step),
-        Object.fromEntries(choices.map(c => [c.engine.id, c.value])));
+        }, (answer, step) => views.get(answer)?.(step));
         await activeSend;
       } catch (error) {
         alert("Consultation incomplète. Vérifiez les sites avant de renvoyer. " + String(error));

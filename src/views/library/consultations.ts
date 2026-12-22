@@ -6,10 +6,35 @@ import { answerEngine, engineRef, type Engine } from "../../engines/engine";
 import { canAnswer, openEngine, prepareEngine, type ChatMessage, type EngineSession } from "./engines";
 import type { RelayProgress } from "./relay";
 
-/** The last answer this engine gave in the consultation: its conversation is where the next question goes. */
-export function previous(row: Consultation, engineId: string) {
+/**
+ * Who a question goes to: a moteur, with the model and power asked of it. One moteur can be asked
+ * several times with other settings; each is a voice, with its own conversation.
+ */
+export interface Recipient {
+  voice: string;
+  engine: Engine;
+  model?: string;
+  power?: string;
+}
+
+/** The voice an answer came from: its own, or its moteur for one asked once. */
+export function voiceOf(answer: Answer): string {
+  return answer.voice ?? answerEngine(answer).id;
+}
+
+/** A moteur's voices are its id, then its id and « ~2 », « ~3 »…: the first one free among those taken. */
+export function nextVoice(engine: Engine, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  if (!used.has(engine.id)) return engine.id;
+  let n = 2;
+  while (used.has(engine.id + "~" + n)) n++;
+  return engine.id + "~" + n;
+}
+
+/** The last answer this voice gave in the consultation: its conversation is where the next question goes. */
+export function previous(row: Consultation, voice: string) {
   for (const turn of [...row.turns].reverse()) {
-    const answer = turn.answers.find(item => answerEngine(item).id === engineId);
+    const answer = turn.answers.find(item => voiceOf(item) === voice);
     if (answer) return answer;
   }
 }
@@ -19,10 +44,11 @@ export function continues(answer: Answer | undefined): boolean {
   return !!answer && (!!answer.source || answer.state === "answered");
 }
 
-export async function availableModels(row: Consultation, engine: Engine) {
-  const session = openEngine(engine, previous(row, engine.id)?.source);
+/** A voice's models and power, read in its conversation if it has one. */
+export async function availableModels(row: Consultation, engine: Engine, voice = engine.id) {
+  const session = openEngine(engine, previous(row, voice)?.source);
   try {
-    return (await session.models()).models;
+    return await session.models();
   } finally {
     await session.close();
   }
@@ -38,18 +64,23 @@ export class ConsultationRun {
     for (const session of this.sessions) session.stop();
   }
 
-  /** `models`: a model asked for this question, by engine id; otherwise the engine's own, if it sets one. */
-  async send(row: Consultation, question: string, recipients: Engine[],
+  /**
+   * `recipients`: moteurs, each asked once, or voices with their model and power. `models`: a model
+   * asked of a moteur given alone, by its id; otherwise the moteur's own, if it sets one.
+   */
+  async send(row: Consultation, question: string, recipients: (Engine | Recipient)[],
     started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void,
     models: Record<string, string> = {}, analysisOf?: Turn) {
     if (analysisOf) {
       if (!row.turns.includes(analysisOf)) throw new Error("Choisissez un analyste pour cette question.");
       const turns = analysisOf.analysis ??= [];
-      return this.discuss(turns, () => save(row, analysisOf), question, recipients, started, progress, recipients[0] && models[recipients[0].id]);
+      const engines = recipients.map(each => "engine" in each ? each.engine : each);
+      return this.discuss(turns, () => save(row, analysisOf), question, engines, started, progress, engines[0] && models[engines[0].id]);
     }
-    if (unique(recipients).length < (row.turns.length ? 1 : 2)) throw new Error("Vérifiez la question et les destinataires.");
-    return this.relay({ turns: row.turns, persist: turn => save(row, turn), source: engine => previous(row, engine.id)?.source },
-      question, recipients, started, progress, models);
+    const voices = recipients.map(each => toRecipient(each, models));
+    if (unique(voices).length < (row.turns.length ? 1 : 2)) throw new Error("Vérifiez la question et les destinataires.");
+    return this.relay({ turns: row.turns, persist: turn => save(row, turn), source: voice => previous(row, voice)?.source },
+      question, voices, started, progress);
   }
 
   /** One analyst dialogue: a single engine, whose conversation every later question continues. */
@@ -58,27 +89,31 @@ export class ConsultationRun {
     const analyst = turns.at(-1)?.answers[0];
     if (recipients.length !== 1) throw new Error("Choisissez un analyste pour cette question.");
     if (continues(analyst) && answerEngine(analyst!).id !== recipients[0]!.id) throw new Error("Ce dialogue appartient à un autre moteur.");
-    return this.relay({ turns, persist, source: () => analyst?.source }, question, recipients, started, progress,
-      model ? { [recipients[0]!.id]: model } : {});
+    return this.relay({ turns, persist, source: () => analyst?.source }, question,
+      recipients.map(engine => toRecipient(engine, model ? { [engine.id]: model } : {})), started, progress);
   }
 
-  private async relay(log: { turns: Turn[]; persist: (turn: Turn) => Promise<void>; source: (engine: Engine) => Answer["source"] },
-    question: string, recipients: Engine[], started: (turn: Turn) => void,
-    progress: (answer: Answer, step?: RelayProgress) => void, models: Record<string, string> = {}) {
+  private async relay(log: { turns: Turn[]; persist: (turn: Turn) => Promise<void>; source: (voice: string) => Answer["source"] },
+    question: string, recipients: Recipient[], started: (turn: Turn) => void,
+    progress: (answer: Answer, step?: RelayProgress) => void) {
     const targets = unique(recipients);
     if (!question.trim() || !targets.length || targets.length !== recipients.length) throw new Error("Vérifiez la question et les destinataires.");
-    const silent = targets.find(engine => !canAnswer(engine));
-    if (silent) throw new Error("« " + silent.name + " » ne peut pas encore répondre d’ici.");
+    const silent = targets.find(each => !canAnswer(each.engine));
+    if (silent) throw new Error("« " + silent.engine.name + " » ne peut pas encore répondre d’ici.");
     const { turns } = log;
-    const engines = new Map<Answer, Engine>();
+    const engines = new Map<Answer, Recipient>();
     const turn: Turn = {
       question: question.trim(), createdAt: new Date().toISOString(),
-      answers: targets.map(engine => {
-        const source = log.source(engine);
-        const requestedModel = models[engine.id] || engine.model;
+      answers: targets.map(target => {
+        const { engine, voice } = target;
+        const source = log.source(voice);
+        const requestedModel = target.model || engine.model;
+        const requestedPower = target.power && target.power !== engine.power ? target.power : undefined;
         const answer: Answer = { ...(engine.kind === "relay" ? { site: engine.site! } : {}), engine: engineRef(engine), state: "pending", markdown: "",
-          ...(source ? { source: { key: source.key, url: source.url } } : {}), ...(requestedModel ? { requestedModel } : {}) };
-        engines.set(answer, engine);
+          ...(voice !== engine.id ? { voice } : {}),
+          ...(source ? { source: { key: source.key, url: source.url } } : {}), ...(requestedModel ? { requestedModel } : {}),
+          ...(requestedPower ? { requestedPower } : {}) };
+        engines.set(answer, target);
         return answer;
       })
     };
@@ -97,10 +132,10 @@ export class ConsultationRun {
           answer.state = "stopped";
           return;
         }
-        const engine = engines.get(answer)!;
+        const { engine, voice, power } = engines.get(answer)!;
         session = this.open(engine, answer.source);
         this.sessions.add(session);
-        await prepareEngine(session, answer.requestedModel, engine.power);
+        await prepareEngine(session, answer.requestedModel, power || engine.power);
         if (this.stopped) {
           answer.state = "stopped";
           return;
@@ -108,7 +143,7 @@ export class ConsultationRun {
         const result = await session.reply(turn.question, step => {
           if (step.phase === "writing") answer.markdown = step.markdown;
           progress(answer, step);
-        }, history(turns.slice(0, -1), engine.id));
+        }, history(turns.slice(0, -1), voice));
         answer.markdown = result.markdown ?? answer.markdown;
         if ("usage" in result && result.usage) answer.usage = result.usage;
         if (result.status === "done" && !("update" in result)) {
@@ -159,9 +194,9 @@ export class ConsultationRun {
  * What an engine that keeps no dialogue is given before the question: its own earlier exchanges in
  * this consultation or dialogue, as the conversation it would have kept.
  */
-export function history(turns: Turn[], engineId: string): ChatMessage[] {
+export function history(turns: Turn[], voice: string): ChatMessage[] {
   return turns.flatMap(turn => {
-    const answer = turn.answers.find(each => answerEngine(each).id === engineId);
+    const answer = turn.answers.find(each => voiceOf(each) === voice);
     const kept = answer?.state === "answered" || (answer?.state === "saved" && answer.engine?.kind !== undefined && answer.engine.kind !== "relay");
     return kept && answer.markdown.trim()
       ? [{ role: "user" as const, content: turn.question }, { role: "assistant" as const, content: answer.markdown }]
@@ -190,7 +225,14 @@ async function keepHeld(answer: Answer, turn: Turn, engine: Engine): Promise<voi
   }
 }
 
-/** Each engine once: two copies of one engine would write in the same conversation. */
-function unique(engines: Engine[]) {
-  return [...new Map(engines.map(engine => [engine.id, engine])).values()];
+/** Each voice once: two copies of one voice would write in the same conversation. */
+function unique(recipients: Recipient[]) {
+  return [...new Map(recipients.map(each => [each.voice, each])).values()];
+}
+
+/** A moteur given alone is its own first voice, with the model asked of it for this question. */
+function toRecipient(target: Engine | Recipient, models: Record<string, string> = {}): Recipient {
+  if ("engine" in target) return target;
+  const model = models[target.id];
+  return { voice: target.id, engine: target, ...(model ? { model } : {}) };
 }

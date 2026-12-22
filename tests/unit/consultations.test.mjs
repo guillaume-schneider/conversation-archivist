@@ -173,6 +173,36 @@ test("an engine's own model and power are set on the site and confirmed; each en
   await assert.rejects(new ConsultationRun(open([])).send(row, "Sans adresse", [{ id: "own:a", name: "Sonnet API", kind: "anthropic" }], noop, noop), /pas encore répondre/);
 });
 
+test("one moteur asked twice, with other settings: two voices, each its model, power and conversation", async () => {
+  const row = { id: "voices", turns: [] };
+  const calls = [];
+  const claude = relay("claude");
+  let n = 0;
+  const open = ({ id }, source) => {
+    let model = "Sonnet", power = "Low";
+    const conversation = source?.key ?? "c" + (++n);
+    return {
+      async chooseModel(label) { model = label; },
+      async models() { return { models: ["Sonnet", "Opus"].map(label => ({ label, selected: label === model })), power: { levels: ["Low", "High"].map(label => ({ label, selected: label === power })) } }; },
+      async choosePower(label) { power = label; return label; },
+      async reply() {
+        calls.push([conversation, model, power]);
+        return { status: "done", markdown: model, update: { status: "updated", update: { summary: { key: conversation, url: "https://claude.ai/chat/" + conversation } } } };
+      },
+      async close() {}
+    };
+  };
+  const voices = [{ voice: "relay:claude", engine: claude, model: "Sonnet" }, { voice: "relay:claude~2", engine: claude, model: "Opus", power: "High" }];
+  await new ConsultationRun(open).send(row, "Q", voices, noop, noop);
+  assert.deepEqual(calls, [["c1", "Sonnet", "Low"], ["c2", "Opus", "High"]]);
+  assert.deepEqual(row.turns[0].answers.map(a => [a.voice, a.requestedModel, a.requestedPower, a.source.key]),
+    [[undefined, "Sonnet", undefined, "c1"], ["relay:claude~2", "Opus", "High", "c2"]], "the first voice is the moteur itself");
+  calls.length = 0;
+  await new ConsultationRun(open).send(row, "Suite", voices, noop, noop);
+  assert.deepEqual(calls.map(c => c[0]), ["c1", "c2"], "each voice goes on in its own conversation");
+  await assert.rejects(new ConsultationRun(open).send({ id: "same", turns: [] }, "Q", [voices[0], { ...voices[0] }], noop, noop), /destinataires/);
+});
+
 test("a local engine answers in place: kept in a conversation held here, given its own earlier exchanges, its model noted", async t => {
   const dom = new JSDOM("");
   globalThis.document = dom.window.document;

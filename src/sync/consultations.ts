@@ -16,7 +16,8 @@ export function validTurn(turn: Turn, analysis = false): boolean {
     (turn.archiveVersion === undefined || (analysis && validDate(turn.archiveVersion))) &&
     Array.isArray(turn.answers) && turn.answers.length > 0 && turn.answers.every(a => {
       if (!a || typeof a.markdown !== "string" ||
-          ![a.requestedModel,a.answeredModel,a.reason,a.siteUrl].every(x => x === undefined || typeof x === "string") ||
+          ![a.requestedModel,a.requestedPower,a.answeredModel,a.reason,a.siteUrl].every(x => x === undefined || typeof x === "string") ||
+          (a.voice !== undefined && (typeof a.voice !== "string" || !/^[\w:.~-]{1,160}$/.test(a.voice))) ||
           (a.engine !== undefined && !validEngineRef(a.engine)) || (a.usage !== undefined && (a.engine?.kind === "relay" || !a.engine || !validUsage(a.usage)))) return false;
       // An engine with no site (a local model) answers here: kept in a conversation held in
       // Brinfolio (docs/moteurs.md, step 4), or, for answers given before, in the consultation only.

@@ -17,7 +17,14 @@ export interface Answer {
    */
   state: "pending" | "saved" | "failed" | "stopped" | "unsaved" | "answered";
   markdown: string;
+  /**
+   * Who it was asked of, when one moteur is asked several times with other settings (Sonnet and
+   * Opus on one account): each keeps its own conversation. Absent: the moteur itself, once.
+   */
+  voice?: string;
   requestedModel?: string;
+  /** The power asked for this answer, when it was not the moteur's own. */
+  requestedPower?: string;
   /** The model the engine says answered, when it says so. */
   answeredModel?: string;
   /** Its tokens, as an API with a key counted them. */
