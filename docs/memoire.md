@@ -1,6 +1,6 @@
 # Mémoire d'une conversation — plan
 
-Aujourd'hui, un moteur sans mémoire (un modèle local, une API) reçoit tout l'historique de la conversation à chaque question, même quand il dépasse ce que le moteur accepte. Ce document propose de donner à chaque conversation une **mémoire** : ce que Brinfolio sait d'elle, et qui évolue avec elle. La distillation n'en est qu'une opération parmi d'autres.
+Avant ce plan, un moteur sans mémoire (un modèle local, une API) recevait tout l'historique de la conversation à chaque question, même quand il dépassait ce que le moteur accepte. Ce document propose de donner à chaque conversation une **mémoire** : ce que Brinfolio sait d'elle, et qui évolue avec elle. La distillation n'en est qu'une opération parmi d'autres.
 
 ## La règle : proposer, expliquer, confirmer
 
@@ -23,7 +23,7 @@ Des **éléments**, chacun avec sa nature, son état et ses sources :
 
 Les brins retenus dans la conversation en font partie d'office, mot pour mot : c'est la personne qui les a choisis.
 
-Elle est gardée avec la conversation (`conversation.memory`), synchronisée avec elle, lisible et corrigeable dans le lecteur : un encart « Mémoire » dit ce que le moteur recevra, et jusqu'à quel message l'historique est repris tel quel.
+Elle est gardée avec la conversation (`memory`, à côté de ses brins), synchronisée avec elle, lisible et corrigeable dans le lecteur : un encart « Mémoire » dit ce que le moteur recevra, et jusqu'à quel message l'historique est repris tel quel.
 
 ## Comment elle évolue
 
@@ -61,10 +61,22 @@ Un moteur sans fenêtre, comme pour le bilan : un modèle de cette machine par d
 
 | Étape | Contenu | État |
 |---|---|---|
-| 1 | Le budget : calculer ce qui tient ; au-delà, l'envoi s'arrête et propose de couper les échanges les plus anciens, avec la raison. | À faire |
-| 2 | La mémoire comme objet : brins d'office, éléments ajoutés à la main, encart « Mémoire » dans le lecteur. | À faire |
-| 3 | « À examiner » : distiller, mettre à jour, mettre de côté, questions ouvertes, proposés par le moteur et confirmés. | À faire |
-| 4 | Relier et consolider : fils du dossier, autres conversations. | À faire |
-| 5 | Séparer, et rappeler. | À faire |
+| 1 | Le budget : calculer ce qui tient ; au-delà, l'envoi s'arrête et propose de couper les échanges les plus anciens, avec la raison. | Fait |
+| 2 | La mémoire comme objet : brins d'office, éléments ajoutés à la main, encart « Mémoire » dans le lecteur. | Fait |
+| 3 | « À examiner » : distiller, mettre à jour, mettre de côté, questions ouvertes, proposés par le moteur et confirmés. | Fait |
+| 4 | Relier et consolider : fils du dossier (relier un fil, faire d'un élément un fil validé). Les autres conversations : à faire. | En partie |
+| 5 | Séparer, et rappeler. | Fait |
 
 Vocabulaire : un **brin** est un passage retenu, un **fil** est du savoir établi (jamais une conversation), un **folio** un assemblage. La mémoire d'une conversation est à elle ; ce qui devient établi monte en fil.
+
+## Ce qui est fait
+
+- **Le budget** (`src/data/memory.ts`, `planSend`). La taille d'un moteur est celle de sa fiche ; sans elle, 8 192 tokens pour un modèle local, 200 000 pour Anthropic, 128 000 pour une autre API. Un quart est gardé pour la réponse, 8 192 tokens au plus. Les échanges partent entiers, des plus récents aux plus anciens, tant qu'ils tiennent avec la mémoire. Couper ce que la mémoire ne couvre pas est demandé une fois par conversation, avec la raison et la recommandation ; ce qu'elle couvre (`distilledUpTo`) part ou non sans question. La ligne sous le champ le dit avant l'envoi.
+- **Ce qui part.** La mémoire est un message « system » placé avant l'historique : éléments actifs, brins des messages coupés, fils reliés, passages rappelés. Elle ne change que quand un élément change : le début de la requête reste stable pour le cache des API.
+- **Rappeler** : les paragraphes des messages coupés qui partagent le plus de mots (quatre lettres et plus) avec la question, trois au plus, mot pour mot.
+- **L'encart « Mémoire »** (`memory-panel.ts`) : ce qui part pour le moteur choisi, « À examiner », les éléments (modifier, mettre de côté, remettre, supprimer, en faire un fil), les brins, les fils reliés, « Nouvelle conversation avec cette mémoire ».
+- **Les propositions** (`memory-review.ts`) : le moteur du bilan, même quand le bilan est coupé, lit ce qui est nouveau après une réponse gardée (huit messages, ou deux quand la conversation ne tient plus) si l'Analyste est actif, ou sur « Examiner la conversation ». Une proposition sans citation retrouvée mot pour mot est écartée ; une proposition refusée n'est plus faite.
+- **Synchronisation** : la mémoire est fusionnée élément par élément (le plus récent gagne), à l'enregistrement, dans la base centrale, la sauvegarde et la restauration.
+
+Reste : relier d'autres conversations, et consolider à partir d'un élément qui revient dans plusieurs d'entre elles.
+

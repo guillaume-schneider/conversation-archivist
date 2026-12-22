@@ -13,7 +13,9 @@
 - [x] **Une seule page pour la première question** : un moteur fait une conversation, plusieurs une consultation ; le même moteur plusieurs fois, avec d'autres réglages.
 - [x] **Paramètres en volets** : Moteurs, Sauvegarde, Analyste, Affichage.
 - [ ] **Essais avec de vrais modèles** : les dix essais de l'étape 7 et l'aller-retour de l'étape 8e. [Plan](docs/moteurs.md#étape-7--essais)
-- [ ] **Mémoire d'une conversation** : ce que Brinfolio sait d'elle, qui évolue (distiller, mettre à jour, mettre de côté, relier, consolider en fil, séparer, rappeler), chaque changement proposé avec sa raison et confirmé. [Plan](docs/memoire.md)
+- [x] **Mémoire d'une conversation** : ce que Brinfolio sait d'elle, qui évolue (distiller, mettre à jour, mettre de côté, relier, consolider en fil, séparer, rappeler), chaque changement proposé avec sa raison et confirmé. [Plan](docs/memoire.md)
+- [ ] Mémoire : relier d'autres conversations ; proposer un fil quand un élément revient dans plusieurs conversations.
+- [ ] Mémoire : l'essayer avec un vrai modèle local (qualité des propositions, citations retrouvées).
 - [ ] **Redemander à…** sous une réponse : la même question à un autre moteur.
 - [ ] **Garder une réponse arrêtée** en cours de route, dans une conversation tenue ici.
 - [ ] **Le coût sous chaque réponse** et dans la ligne « ≈ N tokens » de l'Analyste ; un compte commun à tous les navigateurs.
