@@ -983,43 +983,70 @@ body[data-space="connaissances"] #view-tabs { margin-top: 0; }
 @media (max-width: 1100px) { .home-columns { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .home-figures { grid-template-columns: minmax(0, 1fr); } }
 
-/* « Carte »: the fils (by their status), their brins, the conversations they come from. */
-.knowledge-map { margin-top: 12px; }
+/* « Carte »: a living graph on dotted paper, in Brinfolio's greens: the fils haloed by their status,
+   the brins small points, the conversations rings of their site's color, thin links. */
+.knowledge-map {
+  margin-top: 12px;
+  --map-paper: light-dark(oklch(0.985 0.006 150), oklch(0.19 0.012 165));
+  --map-paper-edge: light-dark(oklch(0.955 0.012 155), oklch(0.15 0.01 165));
+  --map-dot: light-dark(oklch(0.82 0.02 155), oklch(0.32 0.02 165));
+  --map-link: light-dark(oklch(0.72 0.03 160), oklch(0.45 0.03 165));
+  --map-ink: light-dark(oklch(0.3 0.03 165), oklch(0.9 0.02 160));
+  --map-quiet: light-dark(oklch(0.5 0.02 160), oklch(0.68 0.02 160));
+  --map-fil: light-dark(oklch(0.5 0.1 165), oklch(0.72 0.12 165));
+  --map-check: light-dark(oklch(0.68 0.13 70), oklch(0.78 0.13 75));
+  --map-proposed: light-dark(oklch(0.58 0.1 240), oklch(0.74 0.1 240));
+  --map-brin: light-dark(oklch(0.66 0.07 165), oklch(0.62 0.07 165));
+}
 .knowledge-map[hidden] { display: none; }
 .map-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 10px; font-size: 13px; color: var(--text-muted); }
 .map-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
-.map-key { display: inline-block; width: 12px; height: 12px; margin-left: 8px; border-radius: 50%; }
+.map-key { display: inline-block; width: 10px; height: 10px; margin-left: 8px; border-radius: 50%; }
 .map-key:first-child { margin-left: 0; }
-.map-key.fil { background: var(--accent-solid); }
-.map-key.brin { width: 8px; height: 8px; background: var(--accent-line); }
-.map-key.conversation { background: var(--surface); border: 2px solid var(--text-faint); }
-.map-key.relation { width: 18px; height: 0; border-radius: 0; border-top: 2px dashed var(--text-faint); }
+.map-key.fil { width: 12px; height: 12px; background: var(--map-fil); box-shadow: 0 0 0 4px color-mix(in oklch, var(--map-fil) 22%, transparent); margin-right: 2px; }
+.map-key.brin { width: 7px; height: 7px; background: var(--map-brin); }
+.map-key.conversation { background: transparent; border: 2px solid var(--map-quiet); }
+.map-key.relation { width: 18px; height: 0; border-radius: 0; border-top: 1.5px dashed var(--map-quiet); }
 .map-shown { display: inline-flex; align-items: center; gap: 6px; color: var(--text-strong); }
 .map-center { padding: 4px 10px; color: var(--text-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; font-size: 13px; }
 .map-center:hover { background: var(--hover); }
 .map-hint { margin-left: auto; color: var(--text-faint); font-size: 12px; }
-.map-canvas { display: block; width: 100%; height: max(420px, calc(100dvh - 250px)); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; cursor: grab; touch-action: none; user-select: none; }
+.map-frame { position: relative; }
+.map-counts { position: absolute; left: 16px; bottom: 12px; margin: 0; color: var(--map-quiet); font: 12px system-ui, sans-serif; pointer-events: none; }
+.map-canvas { display: block; width: 100%; height: max(440px, calc(100dvh - 240px)); border: 1px solid var(--border); border-radius: 14px; cursor: grab; touch-action: none; user-select: none; background: var(--map-paper-edge); }
 .map-canvas.panning { cursor: grabbing; }
-.map-edge { stroke: var(--border-strong); stroke-width: 1.2; transition: opacity .15s ease; }
-.map-edge.source { stroke: var(--accent-line); stroke-width: 1.6; }
-.map-edge.relation { stroke: var(--text-faint); stroke-width: 1.6; stroke-dasharray: 5 4; }
-.map-node { cursor: pointer; transition: opacity .15s ease; }
-.map-node circle { stroke-width: 2; }
+.map-light-in { stop-color: var(--map-paper); }
+.map-light-out { stop-color: var(--map-paper-edge); }
+.map-dot { fill: var(--map-dot); }
+.map-edge { stroke: var(--map-link); stroke-width: 1; stroke-opacity: .55; vector-effect: non-scaling-stroke; transition: stroke-opacity .2s ease, stroke .2s ease; }
+.map-edge.source { stroke: var(--map-fil); stroke-opacity: .45; }
+.map-edge.relation { stroke: var(--map-quiet); stroke-dasharray: 4 4; stroke-opacity: .7; }
+.map-node { cursor: pointer; transition: opacity .2s ease; }
 .map-node:focus { outline: none; }
-.map-node:focus-visible circle { stroke: var(--focus); stroke-width: 4; }
-.map-node.fil circle { fill: var(--accent-solid); stroke: var(--surface); }
-.map-node.fil[data-status="to-check"] circle { fill: var(--warning-line); }
-.map-node.fil[data-status="proposed"] circle { fill: var(--info-line, var(--info)); }
-.map-node.brin circle { fill: var(--accent-line); stroke: var(--surface); stroke-width: 1.5; }
-.map-node.conversation circle { fill: var(--surface); stroke: var(--text-faint); }
-.map-node.conversation[data-provider="claude"] circle { stroke: oklch(0.62 0.13 45); }
-.map-node.conversation[data-provider="chatgpt"] circle { stroke: var(--info); }
-.map-node.conversation[data-provider="gemini"] circle { stroke: oklch(0.6 0.15 290); }
-.map-label { font: 11px system-ui, sans-serif; fill: var(--text-muted); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
-.map-node.fil .map-label { font: 500 12.5px Georgia, serif; fill: var(--text-strong); }
-/* The brins' and conversations' names only when pointed at, so that the fils read. */
+.map-dot-node { transition: r .15s ease; vector-effect: non-scaling-stroke; }
+.map-node.fil .map-dot-node { fill: var(--map-fil); stroke: var(--map-paper); stroke-width: 2; }
+.map-node.fil[data-status="to-check"] { --map-fil: var(--map-check); }
+.map-node.fil[data-status="proposed"] { --map-fil: var(--map-proposed); }
+.map-halo { fill: var(--map-fil); opacity: .14; transition: opacity .2s ease; }
+.map-node.fil:is(.pointed, :focus-visible) .map-halo { opacity: .3; }
+.map-node.brin .map-dot-node { fill: var(--map-brin); }
+.map-node.conversation .map-dot-node { fill: var(--map-paper); stroke: var(--map-quiet); stroke-width: 1.8; }
+.map-node.conversation[data-provider="claude"] .map-dot-node { stroke: oklch(0.64 0.13 45); }
+.map-node.conversation[data-provider="chatgpt"] .map-dot-node { stroke: oklch(0.6 0.09 240); }
+.map-node.conversation[data-provider="gemini"] .map-dot-node { stroke: oklch(0.62 0.14 290); }
+.map-node:focus-visible .map-dot-node { stroke: var(--focus); stroke-width: 3; }
+/* The names keep their size on screen whatever the zoom; the fils' always, the others' with the zoom. */
+.map-label { font-family: system-ui, sans-serif; font-size: calc(11px / var(--z, 1)); fill: var(--map-quiet); dominant-baseline: hanging; paint-order: stroke; stroke: var(--map-paper); stroke-width: calc(3px / var(--z, 1)); stroke-linejoin: round; pointer-events: none; transition: opacity .2s ease; }
+.map-node.fil .map-label { font-family: Georgia, serif; font-size: calc(13px / var(--z, 1)); fill: var(--map-ink); }
 .map-node:is(.brin, .conversation) .map-label { opacity: 0; }
-.map-canvas.focused .map-node:not(.near), .map-canvas.focused .map-edge:not(.near) { opacity: .18; }
+.map-canvas.near-zoom .map-node.conversation .map-label { opacity: .85; }
+.map-canvas.near-zoom .map-node.brin .map-label { opacity: .6; }
+/* Pointed at: the node and its neighbours, the rest fades. */
+.map-canvas.focused .map-node:not(.near) { opacity: .15; }
+.map-canvas.focused .map-edge:not(.near) { stroke-opacity: .08; }
+.map-canvas.focused .map-edge.near { stroke: var(--map-fil); stroke-opacity: .9; }
 .map-canvas.focused .map-node.near .map-label { opacity: 1; }
-.map-node:hover circle { stroke-width: 3; }
-@media (prefers-reduced-motion: reduce) { .map-edge, .map-node { transition: none; } }
+.map-node.pointed .map-label { fill: var(--map-ink); font-weight: 600; }
+.map-canvas.arriving .map-view { animation: map-arrive .6s ease-out; }
+@keyframes map-arrive { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .map-edge, .map-node, .map-label, .map-halo, .map-dot-node { transition: none; } .map-canvas.arriving .map-view { animation: none; } }
