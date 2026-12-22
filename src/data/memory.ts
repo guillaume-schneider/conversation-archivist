@@ -75,6 +75,8 @@ export interface MemoryProposal {
   state: "open" | "accepted" | "refused";
   /** The moteur that proposed it. */
   engine?: string;
+  /** Read again from the start (« Relire depuis le début »): the messages of its tranche, from 1. */
+  span?: [number, number];
   createdAt: string;
   updatedAt: string;
   deleted?: true;
@@ -89,6 +91,11 @@ export interface ConversationMemory {
   distilledUpTo?: string;
   /** The last message a moteur read for proposals: the next review starts after it. */
   reviewedUpTo?: string;
+  /**
+   * « Relire depuis le début » under way: the last message read in it (none: not begun), in how many
+   * tranches, by which moteur. Stopped, it goes on from there.
+   */
+  reread?: { upTo?: string; tranches: number; engine: string };
   updatedAt: string;
 }
 
@@ -145,7 +152,9 @@ export function parseMemory(value: unknown): ConversationMemory | undefined {
       ...(isId(item.filId) ? { filId: item.filId } : {}),
       ...(isId(item.messageId) ? { messageId: item.messageId } : {}),
       state: (["open", "accepted", "refused"] as const).find(each => each === item.state) ?? "open",
-      ...(typeof item.engine === "string" && item.engine ? { engine: item.engine.slice(0, 120) } : {})
+      ...(typeof item.engine === "string" && item.engine ? { engine: item.engine.slice(0, 120) } : {}),
+      ...(Array.isArray(item.span) && item.span.length === 2 && item.span.every(n => Number.isSafeInteger(n) && n > 0) && item.span[0]! <= item.span[1]!
+        ? { span: [item.span[0]!, item.span[1]!] as [number, number] } : {})
     }];
   }).slice(-MAX_PROPOSALS);
   return {
@@ -153,6 +162,8 @@ export function parseMemory(value: unknown): ConversationMemory | undefined {
     ...(Array.isArray(raw.links) ? { links: [...new Set(raw.links.filter(isId))].slice(0, 50) } : {}),
     ...(isId(raw.distilledUpTo) ? { distilledUpTo: raw.distilledUpTo } : {}),
     ...(isId(raw.reviewedUpTo) ? { reviewedUpTo: raw.reviewedUpTo } : {}),
+    ...(raw.reread && typeof raw.reread === "object" && Number.isSafeInteger(raw.reread.tranches) && raw.reread.tranches > 0 && typeof raw.reread.engine === "string"
+      ? { reread: { ...(isId(raw.reread.upTo) ? { upTo: raw.reread.upTo } : {}), tranches: raw.reread.tranches, engine: raw.reread.engine.slice(0, 120) } } : {}),
     updatedAt: raw.updatedAt
   };
 }
@@ -412,6 +423,8 @@ export interface ReviewScope {
   fils: { id: string; statement: string }[];
   /** Whether the history no longer fits: distilling is then worth proposing. */
   crowded: boolean;
+  /** Where to stop reading, by index in the line (excluded): one tranche of « Relire depuis le début ». */
+  to?: number;
   /**
    * The Analyste's dialogue instead of the conversation: its memory is its own, its items say what
    * state of the conversation they were established on, and `messages` is how many it has now.
@@ -426,7 +439,7 @@ export function memoryRequest(scope: ReviewScope): string {
   const linked = new Set(scope.memory?.links ?? []);
   const fils = scope.fils.filter(fil => !linked.has(fil.id)).slice(0, 30);
   const start = Math.max(0, scope.crowded ? 0 : scope.from - 2);
-  const messages = scope.line.slice(start).map((message, index) =>
+  const messages = scope.line.slice(start, scope.to).map((message, index) =>
     `<message n="${start + index + 1}" auteur="${(message.author ?? (message.role === "user" ? "Vous" : "IA")).replace(/"/g, "")}">\n${message.content.trim()}\n</message>`);
   const refused = (scope.memory?.proposals ?? []).filter(proposal => proposal.state === "refused" && !proposal.deleted && proposal.text).slice(-20);
   return [
@@ -446,6 +459,7 @@ export function memoryRequest(scope: ReviewScope): string {
     items.length ? "Éléments actifs de la mémoire :\n" + items.map((item, index) => `E${index + 1} (${kindLabel(item.kind)}) : ${item.text}`).join("\n") : "La mémoire est vide.",
     ...(fils.length ? ["Fils du dossier :\n" + fils.map((fil, index) => `F${index + 1} : ${fil.statement}`).join("\n")] : []),
     ...(refused.length ? ["Déjà refusé par la personne, à ne pas reproposer :\n" + refused.map(proposal => "- " + proposal.text).join("\n")] : []),
+    ...(waiting(scope.memory).length ? ["Déjà proposé, en attente de la personne, à ne pas reproposer :\n" + waiting(scope.memory).map(text => "- " + text).join("\n")] : []),
     (start ? "Messages depuis le message " + (start + 1) + " :" : "Messages :") + "\n\n" + messages.join("\n\n")
   ].join("\n\n");
 }
@@ -457,7 +471,7 @@ export function memoryRequest(scope: ReviewScope): string {
 function analystRequest(scope: ReviewScope, messages: number): string {
   const items = liveItems(scope.memory).filter(item => item.state === "active");
   const start = Math.max(0, scope.from - 2);
-  const lines = scope.line.slice(start).map((message, index) =>
+  const lines = scope.line.slice(start, scope.to).map((message, index) =>
     `<message n="${start + index + 1}" auteur="${(message.author ?? (message.role === "user" ? "Vous" : "Analyste")).replace(/"/g, "")}">\n${message.content.trim()}\n</message>`);
   const refused = (scope.memory?.proposals ?? []).filter(proposal => proposal.state === "refused" && !proposal.deleted && proposal.text).slice(-20);
   return [
@@ -476,8 +490,36 @@ function analystRequest(scope: ReviewScope, messages: number): string {
     items.length ? "Éléments actifs de la mémoire de l’Analyste :\n" + items.map((item, index) =>
       `E${index + 1} (${kindLabel(item.kind)}${item.about ? ", " + aboutLabel(item.about) : ""}) : ${item.text}`).join("\n") : "La mémoire de l’Analyste est vide.",
     ...(refused.length ? ["Déjà refusé par la personne, à ne pas reproposer :\n" + refused.map(proposal => "- " + proposal.text).join("\n")] : []),
+    ...(waiting(scope.memory).length ? ["Déjà proposé, en attente de la personne, à ne pas reproposer :\n" + waiting(scope.memory).map(text => "- " + text).join("\n")] : []),
     (start ? "Échanges depuis le message " + (start + 1) + " :" : "Échanges :") + "\n\n" + lines.join("\n\n")
   ].join("\n\n");
+}
+
+/** The texts of the proposals still waiting: not proposed again. */
+function waiting(memory: ConversationMemory | undefined): string[] {
+  return openProposals(memory).flatMap(proposal => proposal.text ? [proposal.text] : []).slice(-30);
+}
+
+/**
+ * « Relire depuis le début »: the line cut in tranches that each fit in `room` tokens, and no more
+ * than `most` messages, so that a long conversation is read closely and not skimmed. A message
+ * larger than the room is a tranche of its own. Indexes in the line, `to` excluded.
+ */
+export function tranches(line: { content: string }[], room: number, most = 24): { from: number; to: number; tokens: number }[] {
+  const cut: { from: number; to: number; tokens: number }[] = [];
+  let from = 0;
+  let tokens = 0;
+  line.forEach((message, index) => {
+    const size = tokensOf(message.content) + 12;
+    if (index > from && (tokens + size > room || index - from >= most)) {
+      cut.push({ from, to: index, tokens });
+      from = index;
+      tokens = 0;
+    }
+    tokens += size;
+  });
+  if (line.length) cut.push({ from, to: line.length, tokens });
+  return cut;
 }
 
 function plain(text: string): string {

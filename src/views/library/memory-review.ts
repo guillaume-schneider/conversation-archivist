@@ -11,6 +11,7 @@ import { openEngine, type EngineSession } from "./engines";
 import { reviewEngine, reviewSettings } from "./consultation-review";
 import { memorySaver, sourceLinks, type SaveMemory } from "./memory-panel";
 import { plannedSend } from "./memory-send";
+import { acceptAll, proposalGroups, refuseAll, rereadControl, type RereadTarget } from "./memory-reread";
 
 /**
  * « À examiner » (docs/memoire.md, steps 3 to 5): a moteur reads the conversation in the
@@ -117,6 +118,27 @@ export async function reviewAfterAnswer(context: MemoryReviewContext): Promise<v
   if ("engine" in found) await runMemoryReview(context, found.engine);
 }
 
+/** « Relire depuis le début » on the conversation: its line, its memory, its folder's fils. */
+export function conversationReread(context: MemoryReviewContext): RereadTarget {
+  const read = async () => {
+    const archive = await readArchive(context.key);
+    if (!archive) throw new Error("Cette conversation n’est plus dans les archives.");
+    const origin = archive.conversation.continues ? await readArchive(archive.conversation.continues.key) : undefined;
+    return { archive, line: conversationLine(archive, origin) };
+  };
+  return {
+    id: "conversation:" + context.key,
+    line: async () => (await read()).line,
+    memory: async () => (await read()).archive.memory,
+    scope: async (line, from, to, memory) => {
+      const { archive } = await read();
+      return { line, from, to, fils: (await folderFils(archive)).map(fil => ({ id: fil.id, statement: fil.statement })), crowded: false, ...(memory ? { memory } : {}) };
+    },
+    save: change => memorySaver(context.key, context.changed)(memory => change(memory)),
+    changed: context.changed
+  };
+}
+
 const opLabels: Record<MemoryProposal["op"], string> = {
   distill: "Distiller", update: "Mettre à jour", aside: "Mettre de côté", open: "Ouvrir une question", close: "Clore une question",
   link: "Relier un fil", consolidate: "En faire un fil", split: "Séparer"
@@ -191,12 +213,13 @@ export function memoryExtras(context: MemoryReviewContext, root: ShadowRoot) {
     run.disabled = !!busy || !("engine" in found);
     run.textContent = busy ? "Examen par « " + busy + " »…" : "Examiner";
     reviewHead.append(element("h3", "", "À examiner" + (proposals.length ? " · " + proposals.length : "")), run);
+    // Built afterwards, for a conversation whose memory could not be built as it went.
+    review.append(rereadControl(conversationReread(context), "engine" in found ? found.engine : undefined, archive.memory, say, redraw));
     if (!("engine" in found)) review.append(element("p", "memory-hint", found.reason));
     else if (!proposals.length && !say.textContent) review.append(element("p", "memory-hint",
       "Rien en attente. « " + found.engine.name + " » relit la conversation après vos échanges et propose ce qui change ; rien ne change sans votre accord."));
     review.append(say);
-    const list = element("ul", "memory-list");
-    for (const proposal of proposals) list.append(proposalCard(proposal, items, fils, ids => sourceLinks(ids, line, root), {
+    const card = (proposal: MemoryProposal) => proposalCard(proposal, items, fils, ids => sourceLinks(ids, line, root), {
       accept: async edited => {
         // Done in the page first when it needs more than the memory: a fil, a new conversation.
         let filId: string | undefined;
@@ -212,8 +235,11 @@ export function memoryExtras(context: MemoryReviewContext, root: ShadowRoot) {
         }
       },
       refuse: () => void save(memory => refuseProposal(memory, proposal.id))
+    });
+    review.append(...proposalGroups(proposals, card, {
+      accept: async ids => { await save(memory => acceptAll(memory, ids, order)); },
+      refuse: async ids => { await save(memory => refuseAll(memory, ids)); }
     }));
-    if (proposals.length) review.append(list);
 
     // « Fils reliés »: in what is sent; linked or made by hand, by the person.
     const linked = new Set(archive.memory?.links ?? []);

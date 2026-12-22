@@ -177,3 +177,27 @@ test("saving an archive keeps a memory written meanwhile in another page", async
   await saveArchive(structuredClone(archive));
   assert.equal((await readArchive("claude:mem1")).memory.items[0].text, "Gardé");
 });
+
+test("« Relire depuis le début »: tranches that fit, no more than 24 messages, a large message alone; kept in a copy", () => {
+  const { tranches, parseMemory, memoryRequest } = modules["data/memory"];
+  const line = lineOf(20, 350); // 40 messages of about 110 tokens
+  const cut = tranches(line, 2_000);
+  assert.ok(cut.every(each => each.tokens <= 2_000));
+  assert.equal(cut[0].from, 0);
+  assert.equal(cut.at(-1).to, 40);
+  assert.ok(cut.every((each, index) => !index || each.from === cut[index - 1].to), "end to end");
+  // Small messages: 24 at most a tranche, read closely rather than skimmed.
+  assert.deepEqual(tranches(lineOf(30, 10), 100_000).map(each => [each.from, each.to]), [[0, 24], [24, 48], [48, 60]]);
+  const big = [{ id: "a", role: "user", content: "x".repeat(70_000) }, ...lineOf(1, 10)];
+  assert.deepEqual(tranches(big, 2_000).map(each => [each.from, each.to]), [[0, 1], [1, 3]], "too large: alone");
+  // One tranche of the line: the request stops at its end.
+  const request = memoryRequest({ line: lineOf(10, 10), from: 4, to: 8, fils: [], crowded: false });
+  assert.match(request, /<message n="3"/);
+  assert.match(request, /<message n="8"/);
+  assert.doesNotMatch(request, /<message n="9"/);
+  const kept = parseMemory({ items: [], updatedAt: at, reread: { upTo: "m12", tranches: 3, engine: "Maison" },
+    proposals: [{ id: "p1", op: "distill", reason: "r", quotes: [], text: "t", state: "open", span: [1, 24], createdAt: at, updatedAt: at },
+      { id: "p2", op: "distill", reason: "r", quotes: [], text: "t", state: "open", span: [5, 2], createdAt: at, updatedAt: at }] });
+  assert.deepEqual(kept.reread, { upTo: "m12", tranches: 3, engine: "Maison" });
+  assert.deepEqual(kept.proposals.map(proposal => proposal.span), [[1, 24], undefined]);
+});

@@ -57,6 +57,17 @@ Les éléments changent par paliers, pas à chaque message : le début de ce qui
 
 Un moteur sans fenêtre, comme pour le bilan : un modèle de cette machine par défaut, une API seulement si on l'autorise (Paramètres → Analyste). Sans moteur disponible, aucune proposition n'est faite ; seul le calcul de ce qui tient continue, et il dit quand il coupe.
 
+## Relire depuis le début
+
+Une conversation archivée avant la mémoire n'a jamais été lue : « Examiner » l'enverrait entière en une demande, que bien des modèles locaux ne tiennent pas, et une seule passe sur 80 messages survole. « Relire depuis le début », dans « À examiner » de chaque mémoire (la conversation, et l'Analyste dans « Sa mémoire »), la fait relire par tranches.
+
+- **Avant de lancer**, ce qu'il en coûte : le moteur, le nombre de tranches et leur taille, les tokens envoyés en tout (consignes et mémoire comprises), et si cela part hors de la machine. Puis « Lancer » ou « Annuler » ; rien ne part avant.
+- **Les tranches** tiennent dans ce que lit le moteur, et ne dépassent pas 24 messages, pour lire de près. Chacune reçoit les deux messages d'avant, la mémoire telle qu'elle est, les propositions déjà en attente et ce qui a été refusé : rien n'est proposé deux fois.
+- **La progression** se voit (« Relecture : tranche 2 sur 5… », « Arrêter ») ; arrêtée ou en échec, elle reprend à la tranche suivante (« Reprendre la relecture »).
+- **Rien n'est effacé ni appliqué.** Les propositions attendent, par tranche (« Messages 1 à 24 · 4 propositions »), chacune avec sa case : « Accepter la sélection » et « Refuser la sélection » ne font que ce qui est coché, et chacune garde aussi ses propres boutons. Celles qui demandent plus que la mémoire (un fil, une nouvelle conversation) restent à accepter une par une.
+
+À venir : la proposer depuis la liste, pour toutes les conversations qui n'ont jamais eu de mémoire, avec un modèle local, en arrière-plan.
+
 ## Deux mémoires : la conversation et l'Analyste
 
 La mémoire d'une conversation est **sa version essentielle** : ce qui s'y est établi, quels que soient les moteurs qui y ont répondu (Claude, puis un modèle local, puis ChatGPT…). L'Analyste, lui, ne prolonge pas la conversation : il y **répond**, à côté, sur une version donnée d'elle, et ce qu'il dit est un avis, pas une étape. Ses remarques peuvent devenir fausses quand la conversation avance. Mêler les deux ferait d'un avis un fait, ferait dépendre la mémoire de la conversation d'un dialogue qui peut ne pas la suivre (« l'Analyste dans les copies » coupé), et ferait tourner en rond ce que l'une renvoie à l'autre.

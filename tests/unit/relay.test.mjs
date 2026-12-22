@@ -1448,7 +1448,11 @@ async function analystSetUp(t, replies = ["Analyse : solide."], memoryReply = ()
     Object.defineProperty(body, "to", { value: url.includes(":1234") ? "Atelier" : "Maison" });
     sent.push(body);
     const last = body.messages.at(-1).content;
-    return stream(/Tu tiens la mémoire/.test(last) ? memoryReply(last) : replies[Math.min(next++, replies.length - 1)]);
+    if (/Tu tiens la mémoire/.test(last)) {
+      const said = memoryReply(last);
+      return said instanceof Response ? said : stream(said);
+    }
+    return stream(replies[Math.min(next++, replies.length - 1)]);
   } });
   page.localStorage.setItem("archivist.analyst.choice", JSON.stringify({ engineId: home.id }));
   const doc = page.document;
@@ -1673,4 +1677,96 @@ test("« Reprendre dans la conversation »: a question prepared under it, quotin
   assert.equal(doc.getElementById("reader-content").shadowRoot.getElementById("relay").classList.contains("collapsed"), false, "the field unfolded");
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(sent.filter(body => !/Tu tiens la mémoire/.test(body.messages.at(-1).content)).length, before, "nothing sent");
+});
+
+test("« Relire depuis le début »: the memory built afterwards, by tranches, confirmed first, resumed where it stopped", async t => {
+  const memoryAsked = [];
+  let failSecond = true;
+  const { page, doc, store, archive } = await analystSetUp(t, ["—"], request => {
+    if (/dialogue d’analyse/.test(request)) return "";
+    memoryAsked.push(request);
+    const second = /<message n="30"/.test(request);
+    if (second && failSecond) { failSecond = false; return new Response("indisponible", { status: 503 }); }
+    return second
+      ? '<proposition op="distiller" nature="decision"><texte>Garder la sauvegarde quotidienne.</texte><raison>Décidé à la fin.</raison><citation message="29">Question 29</citation></proposition>'
+      : '<proposition op="distiller" nature="contrainte"><texte>Rester sous 10 € par mois.</texte><raison>Posé au début.</raison><citation message="3">Question 3</citation></proposition>';
+  });
+  // Thirty messages, held before the memory existed: never read.
+  const messages = Array.from({ length: 30 }, (_, index) => ({ ...archive.messages[index % 2], id: "m" + (index + 1), index,
+    text: (index % 2 ? "Réponse " : "Question ") + (index + 1), markdown: (index % 2 ? "Réponse " : "Question ") + (index + 1), html: "<p>x</p>" }));
+  await store.saveArchive({ ...archive, updatedAt: "2026-12-22T11:00:00.000Z", messages });
+  page.history.pushState(null, "", "?");
+  page.dispatchEvent(new page.PopStateEvent("popstate"));
+  await until(() => !doc.getElementById("list-view").hidden, "list");
+  page.history.pushState(null, "", "?key=" + encodeURIComponent(archive.key));
+  page.dispatchEvent(new page.PopStateEvent("popstate"));
+  await until(() => doc.querySelector(".reader-memory-open")?.dataset.key === archive.key &&
+    doc.getElementById("reader-content").shadowRoot?.getElementById("m30"), "the reader, thirty messages");
+  doc.querySelector(".reader-memory-open").click();
+  const memory = doc.getElementById("reader-memory");
+  await until(() => memory.querySelector(".memory-reread-open"), "« Relire depuis le début » offered");
+  assert.equal(memory.querySelector(".memory-reread-open").textContent, "Relire depuis le début");
+  // Nothing sent before « Lancer »: first what it costs.
+  memory.querySelector(".memory-reread-open").click();
+  await until(() => memory.querySelector(".memory-reread-confirm"), () => "what it costs: " + memory.querySelector(".memory-review")?.textContent);
+  const card = memory.querySelector(".memory-reread-confirm");
+  assert.match(card.textContent, /Relire la conversation depuis le début avec « Atelier »/);
+  assert.match(card.textContent, /2 tranches d’environ 15 messages, ≈ [\d\s\u202f]+ tokens envoyés en tout/);
+  assert.match(card.textContent, /Lu sur cette machine\. Rien n’est effacé ni changé/);
+  assert.equal(memoryAsked.length, 0);
+  card.querySelector(".memory-reread-go").click();
+  // The second tranche fails: the first one's proposals wait, and it goes on from there.
+  await until(() => /reprendra là/.test(memory.querySelector(".memory-reread-note")?.textContent ?? ""), () => "stopped: " + memory.textContent.slice(0, 300));
+  assert.equal(memoryAsked.length, 2);
+  assert.match(memoryAsked[0], /<message n="24"/);
+  assert.doesNotMatch(memoryAsked[0], /<message n="25"/);
+  assert.match(memoryAsked[1], /<message n="23"/, "two messages before, for the thread");
+  assert.match(memoryAsked[1], /Déjà proposé, en attente de la personne, à ne pas reproposer :\n- Rester sous 10 € par mois\./);
+  assert.equal(memory.querySelector(".memory-reread-open").textContent, "Reprendre la relecture");
+  memory.querySelector(".memory-reread-open").click();
+  await until(() => memory.querySelector(".memory-reread-confirm"), "what is left");
+  assert.match(memory.querySelector(".memory-reread-confirm").textContent, /Une tranche de 6 messages reste/);
+  memory.querySelector(".memory-reread-go").click();
+  await until(() => /Relecture finie : 1 proposition/.test(memory.querySelector(".memory-reread-note")?.textContent ?? ""), "finished");
+  assert.equal(memoryAsked.length, 3, "only the tranche left");
+  assert.match(memoryAsked[2], /<message n="30"/);
+  assert.doesNotMatch(memoryAsked[2], /<message n="1"/);
+  // By tranche: ticked, then accepted or refused together.
+  const groups = () => [...memory.querySelectorAll(".memory-group")];
+  assert.deepEqual(groups().map(group => group.querySelector(".memory-group-head strong").textContent),
+    ["Messages 1 à 24 · 1 proposition", "Messages 25 à 30 · 1 proposition"]);
+  assert.equal(groups()[0].querySelector(".memory-group-accept").disabled, true, "nothing ticked, nothing to accept");
+  groups()[0].querySelector(".memory-pick").click();
+  assert.equal(groups()[0].querySelector(".memory-group-accept").textContent, "Accepter la sélection (1)");
+  groups()[0].querySelector(".memory-group-accept").click();
+  await until(() => groups().length === 1, "the first tranche done");
+  groups()[0].querySelector(".memory-group-all").click();
+  groups()[0].querySelector(".memory-group-refuse").click();
+  await until(() => !groups().length, "the second refused");
+  const kept = (await store.readArchive(archive.key)).memory;
+  assert.deepEqual(kept.items.map(item => [item.kind, item.text, item.sources]), [["contrainte", "Rester sous 10 € par mois.", ["m3"]]]);
+  assert.deepEqual(kept.proposals.map(proposal => [proposal.state, proposal.span]), [["accepted", [1, 24]], ["refused", [25, 30]]]);
+  assert.equal(kept.reviewedUpTo, "m30");
+  assert.equal(kept.reread, undefined);
+});
+
+test("« Relire depuis le début » in the Analyste's memory: its dialogue read again, in its window", async t => {
+  const { panel, open, ask } = await analystSetUp(t, ["Le plafond est le risque.", "À vérifier."], request => /dialogue d’analyse/.test(request)
+    ? '<proposition op="distiller" nature="fait"><texte>Le plafond est le risque.</texte><raison>Établi.</raison><citation message="2">Le plafond est le risque.</citation></proposition>' : "");
+  await open();
+  await ask("Qu’en penses-tu ?");
+  await ask("Et ensuite ?");
+  panel.querySelector('.analyst-views [data-view="memory"]').click();
+  const view = panel.querySelector(".analyst-memory-view");
+  await until(() => view.querySelector(".memory-reread-open"), "offered in its window");
+  view.querySelector(".memory-reread-open").click();
+  await until(() => view.querySelector(".memory-reread-confirm"), "what it costs");
+  assert.match(view.querySelector(".memory-reread-confirm").textContent, /Relire le dialogue depuis le début avec « (Maison|Atelier) »Une tranche de 4 messages/);
+  view.querySelector(".memory-reread-go").click();
+  await until(() => view.querySelector(".memory-group"), "its proposals, by tranche");
+  assert.equal(view.querySelector(".memory-group-head strong").textContent, "Dialogue, messages 1 à 4 · 1 proposition");
+  view.querySelector(".memory-pick").click();
+  view.querySelector(".memory-group-accept").click();
+  await until(() => view.querySelector(".memory-items .memory-item .memory-anchor"), "kept, dated");
+  assert.equal(view.querySelector(".memory-items .memory-item .memory-anchor").textContent, "sur les messages 1 à 2");
 });

@@ -2,12 +2,13 @@ import type { Engine } from "../../engines/engine";
 import { aboutOf, analysisLine, changeAnalystMemory, readAnalysis, turnOfEntry, type Analysis } from "../../data/analyses";
 import {
   aboutLabel, acceptProposal, liveItems, memoryRequest, openProposals, parseMemoryReply, refuseProposal,
-  type ConversationMemory, type MemoryItem, type ReviewScope
+  type ConversationMemory, type MemoryItem, type MemoryProposal, type ReviewScope
 } from "../../data/memory";
 import { readArchive } from "../../data/store";
 import { openEngine, type EngineSession } from "./engines";
 import { addForm, itemRow, type SaveItems } from "./memory-panel";
 import { memoryEngine, proposalCard } from "./memory-review";
+import { acceptAll, proposalGroups, refuseAll, rereadControl, type RereadTarget } from "./memory-reread";
 
 /**
  * The Analyste's own memory (docs/memoire.md, « Deux mémoires »): what its dialogue established
@@ -110,6 +111,21 @@ export async function runAnalystReview(context: AnalystMemoryContext, engine: En
   }
 }
 
+/** « Relire depuis le début » on the Analyste's dialogue: its line, its own memory. */
+export function analystReread(context: AnalystMemoryContext): RereadTarget {
+  return {
+    id: "analyst:" + context.key,
+    line: async () => analysisLine(await readAnalysis(context.key)),
+    memory: async () => (await readAnalysis(context.key)).memory,
+    scope: async (line, from, to, memory) => ({
+      line, from, to, fils: [], crowded: false, analyst: { messages: (await readArchive(context.key))?.messages.length ?? 0 },
+      ...(memory ? { memory } : {})
+    }),
+    save: change => changeAnalystMemory(context.key, change),
+    changed: context.changed
+  };
+}
+
 /** After an answer of the Analyste, on its own, once three exchanges at least are new. */
 export async function reviewAnalystAfterAnswer(context: AnalystMemoryContext): Promise<void> {
   if (running.has(context.key)) return;
@@ -165,21 +181,26 @@ export async function analystMemorySection(context: AnalystMemoryContext, redraw
   run.disabled = !!busy || !("engine" in found);
   head.append(element("h3", "", "À examiner" + (proposals.length ? " · " + proposals.length : "")), run);
   review.append(head);
+  // Built afterwards, for a dialogue whose memory could not be built as it went.
+  review.append(rereadControl(analystReread(context), "engine" in found ? found.engine : undefined, memory, say, redraw, "le dialogue"));
   if (!("engine" in found)) review.append(element("p", "memory-hint", found.reason));
   else if (!proposals.length && !say.textContent) review.append(element("p", "memory-hint", memory
     ? "Rien en attente. « " + found.engine.name + " » relit les nouveaux échanges de temps en temps et propose ce qui change."
     : "Pas encore de mémoire de l’Analyste : elle naît quand le dialogue établit quelque chose. « Examiner » demande à « " + found.engine.name + " » de relire les échanges."));
   review.append(say);
   const order = analysisLine(analysis).map(entry => entry.id);
-  const list = element("ul", "memory-list");
-  for (const proposal of proposals) list.append(proposalCard(proposal, items, [], exchanges, {
+  const aboutQuotes = (proposal: MemoryProposal) => aboutOf(analysis, proposal.quotes.map(quote => quote.messageId));
+  const card = (proposal: MemoryProposal) => proposalCard(proposal, items, [], exchanges, {
     accept: async edited => {
-      const about = aboutOf(analysis, proposal.quotes.map(quote => quote.messageId));
+      const about = aboutQuotes(proposal);
       await save(next => { acceptProposal(next, proposal.id, order, edited, about ? { about } : undefined); });
     },
     refuse: () => void save(next => refuseProposal(next, proposal.id))
-  }));
-  if (proposals.length) review.append(list);
+  });
+  review.append(...proposalGroups(proposals, card, {
+    accept: async ids => { await save(next => acceptAll(next, ids, order, aboutQuotes)); },
+    refuse: async ids => { await save(next => refuseAll(next, ids)); }
+  }, "Dialogue, messages"));
 
   // Items: active first, the others folded; written by hand behind « + Ajouter ».
   const active = items.filter(item => item.state === "active");

@@ -1193,3 +1193,20 @@ body[data-space="connaissances"] #view-tabs { margin-top: 0; }
 .map-canvas.arriving .map-view { animation: map-arrive .6s ease-out; }
 @keyframes map-arrive { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .map-edge, .map-node, .map-label, .map-halo, .map-dot-node { transition: none; } .map-canvas.arriving .map-view { animation: none; } }
+/* « Relire depuis le début »: the button, what it costs before it starts, then its progress. */
+.memory-reread { display: grid; gap: 8px; margin: 0 0 10px; justify-items: start; }
+.memory-reread:empty { display: none; }
+.memory-reread-progress { font-size: 13px; color: var(--text-strong); }
+.memory-reread-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+.memory-reread-confirm { display: grid; gap: 8px; justify-self: stretch; padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); }
+.memory-reread-confirm p { margin: 0; line-height: 1.45; font-size: 13px; }
+.memory-reread-title { font-weight: 600; color: var(--text-strong); font-size: 14px !important; }
+/* Proposals of a reread, by tranche: ticked, then accepted or refused together. */
+.memory-group { display: grid; gap: 8px; margin-top: 12px; }
+.memory-group-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-strong); }
+:is(#reader-memory, .analyst-memory-view) .memory-group-head .memory-group-all { margin-left: auto; width: auto; padding: 2px 8px; font-size: 12.5px; font-weight: 550; color: var(--accent); background: none; border: 0; box-shadow: none; }
+:is(#reader-memory, .analyst-memory-view) .memory-group-head .memory-group-all:hover { text-decoration: underline; }
+.memory-group-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.memory-pickable { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; }
+.memory-pickable > :not(.memory-pick) { grid-column: 2; }
+.memory-pickable > .memory-pick { grid-row: 1 / span 9; align-self: start; margin: 3px 0 0; }
