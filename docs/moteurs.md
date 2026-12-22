@@ -231,4 +231,4 @@ Quatre volets choisis à gauche (en haut sur un écran étroit), chacun avec son
 
 ## Pistes
 
-- **Une mémoire évolutive par conversation.** Aujourd'hui, un moteur sans mémoire reçoit tout l'historique. Quand il dépasse sa taille, condenser plutôt que tout envoyer. Voir [TODO.md](../TODO.md).
+- **La mémoire d'une conversation.** Aujourd'hui, un moteur sans mémoire reçoit tout l'historique. Plan : [memoire.md](memoire.md).
