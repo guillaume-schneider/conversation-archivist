@@ -14,7 +14,7 @@ const bundle = await build({
       'export {ANALYST_BACKUP,keptOutOfBackups} from "/src/data/consultations.ts";',
       'export {setSetting} from "/src/data/store.ts";',
       'export {MemoryFolder} from "/src/sync/memory-folder.ts";',
-      'export {memoryRequest,parseMemoryReply,acceptProposal,changedMemory} from "/src/data/memory.ts";'
+      'export {memoryRequest,parsePass,applyPass,changedMemory} from "/src/data/memory.ts";'
     ].join("\n"); }
   }],
   build: {write:false, rollupOptions: {input:"fixture", preserveEntrySignatures:"strict",
@@ -95,14 +95,20 @@ test("the Analyste's own memory: its dialogue as a line, dated items, kept apart
   assert.match(request, /dialogue d’analyse/);
   assert.match(request, /La conversation en compte 8 aujourd’hui/);
   assert.doesNotMatch(request, /relier|consolider|separer/);
-  const reply = '<proposition op="distiller" nature="fait"><texte>Le plafond de 1 To est le vrai risque.</texte><raison>Établi par l’analyse.</raison><citation message="2">Le plafond de 1 To est le vrai risque.</citation></proposition>' +
-    '<proposition op="relier" fil="F1"><raison>Même sujet.</raison><citation message="2">Le plafond</citation></proposition>';
-  const { proposals } = api.parseMemoryReply(reply, scope, "Maison");
-  assert.deepEqual(proposals.map(p => p.op), ["distill"], "no fil from the Analyste's memory");
+  const reply = '<operation op="ajouter" nature="fait"><texte>Le plafond de 1 To est le vrai risque.</texte><citation message="2">Le plafond de 1 To est le vrai risque.</citation></operation>' +
+    '<operation op="relier" fil="F1"><raison>Même sujet.</raison><citation message="2">Le plafond</citation></operation>' +
+    '<operation op="separer"><raison>x</raison><citation message="2">Le plafond</citation></operation>';
+  const { ops, split } = api.parsePass(reply, scope, "Maison");
+  assert.deepEqual(ops.map(op => op.op), ["add"], "no fil from the Analyste's memory");
+  assert.equal(split, undefined, "nor a new conversation");
   await api.saveAnalysis(dialogue);
-  const born = await api.changeAnalystMemory(key, memory => { memory.proposals.push(...proposals); memory.reviewedUpTo = "t2a0"; });
-  assert.equal(born.memory.proposals.length, 1);
-  await api.changeAnalystMemory(key, memory => { api.acceptProposal(memory, proposals[0].id, line.map(e => e.id), undefined, {about: api.aboutOf(dialogue, ["t1a0"])}); });
+  // Applied with what state of the conversation its passages were about.
+  const born = await api.changeAnalystMemory(key, memory => {
+    api.applyPass(memory, ops, {engine:"Maison", span:[1, 4], upTo:"t2a0", order:line.map(e => e.id), unfound:0, refused:0,
+      about: op => api.aboutOf(dialogue, op.quotes.map(quote => quote.messageId))});
+  });
+  assert.equal(born.memory.proposals.length, 0);
+  assert.equal(born.memory.passes.length, 1);
   let stored = await api.readAnalysis(key);
   assert.deepEqual(stored.memory.items.map(item => [item.text, item.about, item.sources]), [["Le plafond de 1 To est le vrai risque.", 2, ["t1a0"]]]);
   // A question saved from an older copy of the dialogue keeps the memory as stored.

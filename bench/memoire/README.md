@@ -1,11 +1,11 @@
 # Banc d'essai de la mémoire
 
-Il répond à la question de [docs/memoire.md](../../docs/memoire.md#mesurer-avant-doptimiser) : avec la mémoire, un moteur répond-il aussi bien qu'avec toute la conversation, et pour combien de tokens ? C'est un script de développement, hors de l'extension. Il fait tourner le vrai code de la mémoire (`src/data/memory.ts`) : aujourd'hui la version 1, puis chaque étape du plan.
+Il répond à la question de [docs/memoire.md](../../docs/memoire.md#mesurer-avant-doptimiser) : avec la mémoire, un moteur répond-il aussi bien qu'avec toute la conversation, et pour combien de tokens ? C'est un script de développement, hors de l'extension. Il fait tourner le vrai code de la mémoire (`src/data/memory.ts`) : celui de l'étape faite en dernier (les passes de M3 aujourd'hui).
 
 ## Ce qu'il fait
 
 Pour chaque conversation du corpus :
-1. **Il construit sa mémoire** avec chaque moteur de la mémoire, comme « Relire depuis le début » : des tranches qui tiennent dans ce moteur, et toutes les propositions qui ne touchent que la mémoire acceptées, comme si la personne disait oui à tout. C'est le meilleur de ce que la version 1 peut donner. Une mémoire construite est gardée et reprise au tour suivant (`--refaire` la reconstruit).
+1. **Il construit sa mémoire** avec chaque moteur de la mémoire, comme « Mettre à jour la mémoire » : des passes sur des tranches qui tiennent dans ce moteur, chacune vérifiée par une seconde demande contre ses passages ; ce qui tient est appliqué, les doublons écartés. Une mémoire construite est gardée et reprise au tour suivant (`--refaire` la reconstruit) ; celles de la version 1 ne sont pas reprises.
 2. **Il pose chaque question** au moteur de réponse, dans trois conditions :
    - **entière** : toute la conversation, la référence ;
    - **sans mémoire** : ce qui tient dans un petit moteur sans mémoire (les derniers échanges, et les passages rappelés pour la question) ;

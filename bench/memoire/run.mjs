@@ -102,12 +102,12 @@ async function ask(engine, history, maxTokens = 2048) {
   return { text, input: body.usage?.prompt_tokens };
 }
 
-// ——— Mémoire, version 1 ———
+// ——— Mémoire par passes ———
 
 /**
- * La mémoire de la version 1, construite comme « Relire depuis le début » : des tranches qui tiennent
- * dans le moteur de la mémoire, et toutes les propositions qui ne touchent que la mémoire acceptées,
- * comme si la personne disait oui à tout : le meilleur de ce que la version 1 peut donner.
+ * La mémoire construite comme dans l'extension : des passes par tranches qui tiennent dans le moteur
+ * de la mémoire, chacune rendant des opérations, vérifiées par une seconde demande contre leurs
+ * passages ; ce qui tient est appliqué, les doublons sont écartés.
  */
 async function buildMemory(m, engine, line, crowded, log) {
   let memory = m.emptyMemory();
@@ -115,32 +115,38 @@ async function buildMemory(m, engine, line, crowded, log) {
   const budget = m.sendBudget(engine.contextTokens ?? 8192);
   const bare = m.tokensOf(m.memoryRequest({ line: [], from: 0, to: 0, crowded }));
   const cut = m.tranches(line, Math.max(1_000, budget - bare - 600));
-  const stats = { engine: engine.name, tranches: cut.length, proposals: 0, applied: 0, unfound: 0, overBudget: 0, sentTokens: 0, failed: 0 };
+  const stats = { engine: engine.name, tranches: cut.length, operations: 0, applied: 0, unfound: 0, refused: 0, duplicates: 0, overBudget: 0, sentTokens: 0, failed: 0 };
+  const send = async content => {
+    const tokens = m.tokensOf(content);
+    stats.sentTokens += tokens;
+    if (tokens > budget) stats.overBudget++;
+    return (await ask(engine, [{ role: "user", content }], 4096)).text;
+  };
   for (const [index, tranche] of cut.entries()) {
     const scope = { line, from: tranche.from, to: tranche.to, crowded, memory };
     const request = m.memoryRequest(scope);
-    const tokens = m.tokensOf(request);
-    stats.sentTokens += tokens;
-    if (tokens > budget) stats.overBudget++;
-    log("    tranche " + (index + 1) + " sur " + cut.length + " (messages " + (tranche.from + 1) + " à " + tranche.to + ", ~" + tokens + " tokens)");
-    let reply;
+    log("    tranche " + (index + 1) + " sur " + cut.length + " (messages " + (tranche.from + 1) + " à " + tranche.to + ", ~" + m.tokensOf(request) + " tokens)");
+    let parsed, verdicts = [];
     try {
-      reply = (await ask(engine, [{ role: "user", content: request }], 4096)).text;
+      parsed = m.parsePass(await send(request), scope, engine.name);
+      if (parsed.ops.length) verdicts = m.parseVerdicts(await send(m.verifyRequest(parsed.ops, scope)), parsed.ops.length);
     } catch (error) {
       if (isFatal(error.message)) throw error;
       stats.failed++;
       log("      échec : " + error.message);
       continue;
     }
-    const parsed = m.parseMemoryReply(reply, scope, engine.name);
-    stats.proposals += parsed.proposals.length;
-    stats.unfound += parsed.unfound;
+    const kept = parsed.ops.filter((_, at) => verdicts[at]);
+    stats.operations += parsed.ops.length + parsed.unfound;
     memory = m.changedMemory(memory, next => {
-      next.proposals.push(...parsed.proposals);
-      for (const proposal of parsed.proposals) {
-        if (["distill", "update", "aside", "open", "close"].includes(proposal.op) && m.acceptProposal(next, proposal.id, order)) stats.applied++;
-      }
-      next.reviewedUpTo = line[tranche.to - 1].id;
+      const pass = m.applyPass(next, kept, {
+        engine: engine.name, span: [tranche.from + 1, tranche.to], upTo: line[tranche.to - 1].id, order,
+        unfound: parsed.unfound, refused: parsed.ops.length - kept.length
+      });
+      stats.applied += pass.changes.length;
+      stats.unfound += pass.unfound;
+      stats.refused += pass.refused;
+      stats.duplicates += pass.duplicates;
     });
   }
   return { memory, stats };
@@ -203,11 +209,11 @@ async function main() {
 
     const memories = [];
     for (const engine of memoryEngines) {
-      const cached = join(cache, slug(file) + "." + slug(engine.name) + ".json");
+      const cached = join(cache, slug(file) + "." + slug(engine.name) + ".passes.json");
       if (dry) {
         const bare = m.tokensOf(m.memoryRequest({ line: [], from: 0, to: 0, crowded }));
         const cut = m.tranches(line, Math.max(1_000, m.sendBudget(engine.contextTokens ?? 8192) - bare - 600));
-        log("  Mémoire par « " + engine.name + " » : " + cut.length + " tranches, ~" + cut.reduce((sum, t) => sum + t.tokens + bare, 0) + " tokens à envoyer.");
+        log("  Mémoire par « " + engine.name + " » : " + cut.length + " tranches, ~" + cut.reduce((sum, t) => sum + t.tokens + bare + Math.round(t.tokens / 5) + 200, 0) + " tokens à envoyer, vérification comprise.");
         continue;
       }
       let built;
@@ -275,9 +281,9 @@ async function main() {
     "Taux : le score sur les questions jugées et celles qui ne tiennent pas (comptées fausses) ; les échecs de demande n'y entrent pas.", "",
     "« Sans mémoire » : les derniers échanges qui tiennent, et les passages rappelés pour la question (`planSend` sans mémoire).", "",
     "## Construction des mémoires", "",
-    "| Conversation | Moteur | Tranches | Propositions | Appliquées | Écartées (citation introuvable) | Demandes trop longues | Échecs | Tokens envoyés | Éléments actifs |",
-    "|---|---|---|---|---|---|---|---|---|---|",
-    ...memoryStats.map(s => `| ${s.conversation} | ${s.engine} | ${s.tranches} | ${s.proposals} | ${s.applied} | ${s.unfound} | ${s.overBudget} | ${s.failed} | ${s.sentTokens} | ${s.items} |`), "",
+    "| Conversation | Moteur | Tranches | Opérations | Changements appliqués | Citation introuvable | Jugées infidèles | Doublons | Demandes trop longues | Échecs | Tokens envoyés | Éléments actifs |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ...memoryStats.map(s => `| ${s.conversation} | ${s.engine} | ${s.tranches} | ${s.operations} | ${s.applied} | ${s.unfound} | ${s.refused} | ${s.duplicates} | ${s.overBudget} | ${s.failed} | ${s.sentTokens} | ${s.items} |`), "",
     "Éléments faux : à relever à la main dans `memoires/`.", ""
   ].join("\n");
   await writeFile(join(out, "rapport.md"), report);

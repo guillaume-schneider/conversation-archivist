@@ -1343,7 +1343,7 @@ test("the extension's waits keep their pace in the hidden window it opened, as o
   }
 });
 
-test("a held conversation too long for its local moteur: the cut asked with its reason, the memory sent, proposals confirmed", async t => {
+test("a held conversation too long for its local moteur: the cut asked with its reason, the memory sent, then kept up to date by passes", async t => {
   const setup = setUp(t, { site: "claude", turns: [], reply: "" });
   const other = new JSDOM("", { runScripts: "outside-only" }).window;
   t.after(() => other.close());
@@ -1378,10 +1378,11 @@ test("a held conversation too long for its local moteur: the cut asked with its 
     if (url.endsWith("/models")) return Response.json({ data: [{ id: "llama" }] });
     const body = JSON.parse(init.body);
     sent.push(body);
+    if (/^Tu vérifies/.test(body.messages.at(-1).content)) return stream(faithful(body.messages.at(-1).content));
     if (/Tu tiens la mémoire/.test(body.messages.at(-1).content)) return stream(
-      "<proposition op=\"distiller\" nature=\"decision\" jusqu-a=\"14\"><texte>Base : Postgres</texte><raison>Décidé au premier message.</raison>" +
-      "<citation message=\"1\">Nous choisissons Postgres pour la base.</citation></proposition>" +
-      "<proposition op=\"ouvrir\"><texte>Inventée</texte><raison>Sans appui.</raison><citation message=\"2\">Rien de tel</citation></proposition>");
+      "<operation op=\"ajouter\" nature=\"decision\"><texte>Base : Postgres</texte><citation message=\"1\">Nous choisissons Postgres pour la base.</citation></operation>" +
+      "<operation op=\"invalider\" element=\"E1\"><raison>Le budget ne compte plus.</raison><citation message=\"1\">Nous choisissons Postgres</citation></operation>" +
+      "<operation op=\"ajouter\" nature=\"question\"><texte>Inventée</texte><citation message=\"2\">Rien de tel</citation></operation>");
     return stream("D’accord.");
   }) });
   const doc = page.document;
@@ -1405,28 +1406,42 @@ test("a held conversation too long for its local moteur: the cut asked with its 
   assert.equal(answer.at(-1).content, "Quelle base avions-nous choisie avec Postgres ?");
   assert.equal(answer.at(-2).content, messages.at(-1).text);
 
-  // The memory's moteur read the conversation in the background: one proposal kept, the other without its passage.
+  // The memory's moteur read the conversation in the background, by passes, each checked: what stands
+  // on its passages is applied without asking; what has no passage found word for word is not.
+  let archive;
+  await until(async () => { archive = await store.readArchive(key); return archive.memory?.distilledUpTo === archive.messages.at(-1).id; }, "the memory covers the conversation");
+  assert.deepEqual(archive.memory.items.map(item => [item.kind, item.text, item.by, item.state]),
+    [["contrainte", "Rester sous 10 € par mois", "person", "active"], ["decision", "Base : Postgres", "engine", "active"]]);
+  assert.ok(sent.some(body => /^Tu vérifies/.test(body.messages.at(-1).content)), "checked before applied");
   doc.querySelector(".reader-memory-open").click();
   const panel = doc.getElementById("reader-memory");
-  await until(() => panel.querySelector(".memory-proposal"), () => "proposal waiting: " + panel.textContent);
-  const card = panel.querySelector(".memory-proposal");
-  assert.match(card.textContent, /Distiller/);
-  assert.match(card.textContent, /Garder « Base : Postgres »/);
-  assert.match(card.textContent, /Pourquoi : Décidé au premier message/);
-  assert.match(card.querySelector(".memory-quote").textContent, /Nous choisissons Postgres pour la base\./);
+  // The person's note is pinned: the pass that would set it aside waits for them, alone in « À examiner ».
+  await until(() => panel.querySelector(".memory-proposal"), () => "contradiction waiting: " + panel.textContent);
   assert.equal(panel.querySelectorAll(".memory-proposal").length, 1);
-  let archive = await store.readArchive(key);
-  assert.equal(archive.memory.items.length, 1, "nothing changed before « Accepter »");
-
-  card.querySelector(".memory-modify").click();
-  panel.querySelector(".memory-proposal textarea").value = "Base de données : Postgres";
-  panel.querySelector(".memory-accept-edited").click();
-  await until(async () => (await store.readArchive(key)).memory.items.length === 2, "accepted");
+  const card = panel.querySelector(".memory-proposal");
+  assert.equal(card.querySelector(".memory-change").textContent, "Le message 1 semble contredire votre note « Rester sous 10 € par mois » : elle serait dépassée.");
+  assert.match(card.querySelector(".memory-quote").textContent, /Nous choisissons Postgres/);
+  assert.equal(card.querySelector(".memory-accept").textContent, "Mettre de côté");
+  const rows = () => [...panel.querySelectorAll(".memory-items .memory-item")];
+  assert.deepEqual(rows().map(row => row.querySelector(".memory-by")?.textContent), ["épinglé", "lu par la machine"]);
+  card.querySelector(".memory-refuse").click();
+  await until(() => !panel.querySelector(".memory-proposal"), "the note kept");
   archive = await store.readArchive(key);
-  assert.deepEqual(archive.memory.items.map(item => [item.kind, item.text, item.by]), [["contrainte", "Rester sous 10 € par mois", "person"], ["decision", "Base de données : Postgres", "engine"]]);
-  assert.equal(archive.memory.distilledUpTo, "m14");
-  assert.equal(archive.memory.proposals[0].state, "accepted");
+  assert.equal(archive.memory.items[0].state, "active");
+  assert.equal(archive.memory.proposals[0].state, "refused");
+  // The first pass, undone: what it added goes; the note stays as the person wrote it.
+  const first = [...panel.querySelectorAll(".memory-pass")].at(-1);
+  assert.match(first.querySelector(".memory-text").textContent, /^1 ajouté ; écartés : 1 sans passage retrouvé mot pour mot/);
+  first.querySelector(".memory-pass-undo").click();
+  await until(async () => (await store.readArchive(key)).memory.items.filter(item => !item.deleted).length === 1, "undone");
+  archive = await store.readArchive(key);
+  assert.equal(archive.memory.items[0].text, "Rester sous 10 € par mois");
 });
+
+/** A check of a pass answered: every statement faithful. */
+function faithful(request) {
+  return [...request.matchAll(/^V(\d+) : /gm)].map(match => "V" + match[1] + " : FIDELE").join("\n");
+}
 
 /** A conversation held here, two messages, and a local moteur « Maison » whose requests are noted. */
 async function analystSetUp(t, replies = ["Analyse : solide."], memoryReply = () => "") {
@@ -1461,6 +1476,7 @@ async function analystSetUp(t, replies = ["Analyse : solide."], memoryReply = ()
     Object.defineProperty(body, "to", { value: url.includes(":1234") ? "Atelier" : "Maison" });
     sent.push(body);
     const last = body.messages.at(-1).content;
+    if (/^Tu vérifies/.test(last)) return stream(faithful(last));
     if (/Tu tiens la mémoire/.test(last)) {
       const said = memoryReply(last);
       return said instanceof Response ? said : stream(said);
@@ -1547,10 +1563,10 @@ test("the Analyste is dated: each turn says what it was about, and the conversat
   assert.equal(panel.querySelector(".analyst-moved").hidden, true, "up to date again");
 });
 
-test("the Analyste keeps its own memory: proposed from its exchanges, dated, apart from the conversation's", async t => {
-  const proposal = '<proposition op="distiller" nature="fait"><texte>Le plafond de 1 To est le vrai risque.</texte>' +
-    '<raison>L’analyse l’a établi.</raison><citation message="4">Le plafond de 1 To est le vrai risque.</citation></proposition>' +
-    '<proposition op="relier" fil="F1"><raison>Même sujet.</raison><citation message="4">Le plafond</citation></proposition>';
+test("the Analyste keeps its own memory: read from its exchanges by passes, dated, apart from the conversation's", async t => {
+  const proposal = '<operation op="ajouter" nature="fait"><texte>Le plafond de 1 To est le vrai risque.</texte>' +
+    '<citation message="4">Le plafond de 1 To est le vrai risque.</citation></operation>' +
+    '<operation op="relier" fil="F1"><raison>Même sujet.</raison><citation message="4">Le plafond</citation></operation>';
   const asked = [];
   const { page, doc, panel, store, archive, sent, open, ask } = await analystSetUp(t,
     ["Analyse : solide.", "Le plafond de 1 To est le vrai risque.", "Oui, à vérifier."],
@@ -1559,10 +1575,10 @@ test("the Analyste keeps its own memory: proposed from its exchanges, dated, apa
   await ask("Qu’en penses-tu ?");
   await ask("Et le plafond ?");
   const tab = () => panel.querySelector('.analyst-views [data-view="memory"]');
-  assert.equal(tab().querySelector(".panel-tab-count"), null, "two exchanges: nothing read yet");
+  assert.equal(asked.length, 0, "two exchanges: nothing read yet");
   await ask("À vérifier ?");
-  // Three exchanges: the Analyste's memory reads them, in the background; « Sa mémoire » counts what waits.
-  await until(() => tab().querySelector(".panel-tab-count")?.textContent === "1", () => "one proposal on the tab: " + tab().textContent);
+  // Three exchanges: the Analyste's memory reads them, in the background, and keeps what stands.
+  await until(() => asked.some(each => /dialogue d’analyse/.test(each)), "the dialogue read");
   const request = asked.find(each => /dialogue d’analyse/.test(each));
   assert.match(request, /La conversation en compte 2 aujourd’hui/);
   assert.match(request, /\[Sur les messages 1 à 2 de la conversation\]\nEt le plafond \?/);
@@ -1570,20 +1586,18 @@ test("the Analyste keeps its own memory: proposed from its exchanges, dated, apa
   // In the Analyste's window: its memory in place of the dialogue.
   tab().click();
   const memory = panel.querySelector(".analyst-memory-view");
-  await until(() => !memory.hidden && memory.querySelector(".memory-analyst .memory-proposal"), "its memory, in its window");
+  await until(() => !memory.hidden && memory.querySelector(".memory-analyst .memory-items .memory-item"), "its memory, in its window");
   assert.equal(panel.querySelector("form").hidden, true);
   assert.equal(doc.getElementById("reader-memory").hidden, true, "the conversation's memory stays apart");
-  const cards = memory.querySelectorAll(".memory-analyst .memory-proposal");
-  assert.equal(cards.length, 1, "no fil proposed from the Analyste's memory");
-  assert.equal(cards[0].querySelector(".memory-change").textContent, "Garder « Le plafond de 1 To est le vrai risque. » (fait établi)");
-  assert.equal(cards[0].querySelector(".memory-sources").textContent, "échange 2");
-  cards[0].querySelector(".memory-accept").click();
-  await until(() => memory.querySelector(".memory-analyst .memory-items .memory-item"), "the item kept");
-  const item = memory.querySelector(".memory-analyst .memory-items .memory-item");
+  const items = memory.querySelectorAll(".memory-analyst .memory-items .memory-item");
+  assert.equal(items.length, 1, "no fil from the Analyste's memory");
+  assert.equal(memory.querySelector(".memory-analyst .memory-proposal"), null, "nothing waits");
+  assert.equal(tab().querySelector(".panel-tab-count"), null);
+  const item = items[0];
   assert.equal(item.querySelector(".memory-text").textContent, "Le plafond de 1 To est le vrai risque.");
+  assert.equal(item.querySelector(".memory-sources").textContent, "échange 2");
   assert.equal(item.querySelector(".memory-anchor").textContent, "sur les messages 1 à 2");
   assert.equal(item.querySelector(".memory-anchor-old"), null);
-  await until(() => !tab().querySelector(".panel-tab-count"), "nothing waits any more");
   // The conversation's memory is not the Analyste's: nothing written in it.
   assert.equal((await store.readArchive(archive.key)).memory, undefined);
   panel.querySelector('.analyst-views [data-view="dialogue"]').click();
@@ -1602,7 +1616,7 @@ test("the Analyste keeps its own memory: proposed from its exchanges, dated, apa
 test("the Analyste changes moteur in a dialogue begun: what the new one did not see, shown and confirmed, then sent", async t => {
   const { doc, panel, sent, open, ask } = await analystSetUp(t, ["Maison : solide.", "Maison : encore.", "Atelier : un doute.", "Maison : vu."]);
   // The questions only: the memory's review, in the background, is not the dialogue.
-  const asked = () => sent.filter(body => !/Tu tiens la mémoire/.test(body.messages.at(-1).content));
+  const asked = () => sent.filter(body => !/Tu tiens la mémoire|^Tu vérifies/.test(body.messages.at(-1).content));
   await open();
   await ask("Qu’en penses-tu ?", ["conversation"]);
   const choose = async name => {
@@ -1689,10 +1703,10 @@ test("« Reprendre dans la conversation »: a question prepared under it, quotin
   assert.equal(field().value.slice(field().selectionStart, field().selectionEnd), "Qu’en penses-tu ?", "the question to replace, selected");
   assert.equal(doc.getElementById("reader-content").shadowRoot.getElementById("relay").classList.contains("collapsed"), false, "the field unfolded");
   await new Promise(resolve => setTimeout(resolve, 50));
-  assert.equal(sent.filter(body => !/Tu tiens la mémoire/.test(body.messages.at(-1).content)).length, before, "nothing sent");
+  assert.equal(sent.filter(body => !/Tu tiens la mémoire|^Tu vérifies/.test(body.messages.at(-1).content)).length, before, "nothing sent");
 });
 
-test("« Relire depuis le début »: the memory built afterwards, by tranches, confirmed first, resumed where it stopped", async t => {
+test("« Mettre à jour la mémoire »: a conversation held before the memory, read by passes on this machine, resumed where it stopped, a pass undone", async t => {
   const memoryAsked = [];
   let failSecond = true;
   const { page, doc, store, archive } = await analystSetUp(t, ["—"], request => {
@@ -1701,8 +1715,8 @@ test("« Relire depuis le début »: the memory built afterwards, by tranches, c
     const second = /<message n="30"/.test(request);
     if (second && failSecond) { failSecond = false; return new Response("indisponible", { status: 503 }); }
     return second
-      ? '<proposition op="distiller" nature="decision"><texte>Garder la sauvegarde quotidienne.</texte><raison>Décidé à la fin.</raison><citation message="29">Question 29</citation></proposition>'
-      : '<proposition op="distiller" nature="contrainte"><texte>Rester sous 10 € par mois.</texte><raison>Posé au début.</raison><citation message="3">Question 3</citation></proposition>';
+      ? '<operation op="ajouter" nature="decision"><texte>Garder la sauvegarde quotidienne.</texte><citation message="29">Question 29</citation></operation>'
+      : '<operation op="ajouter" nature="contrainte"><texte>Rester sous 10 € par mois.</texte><citation message="3">Question 3</citation></operation>';
   });
   // Thirty messages, held before the memory existed: never read.
   const messages = Array.from({ length: 30 }, (_, index) => ({ ...archive.messages[index % 2], id: "m" + (index + 1), index,
@@ -1717,55 +1731,49 @@ test("« Relire depuis le début »: the memory built afterwards, by tranches, c
     doc.getElementById("reader-content").shadowRoot?.getElementById("m30"), "the reader, thirty messages");
   doc.querySelector(".reader-memory-open").click();
   const memory = doc.getElementById("reader-memory");
-  await until(() => memory.querySelector(".memory-reread-open"), "« Relire depuis le début » offered");
-  assert.equal(memory.querySelector(".memory-reread-open").textContent, "Relire depuis le début");
-  // Nothing sent before « Lancer »: first what it costs.
+  await until(() => memory.querySelector(".memory-reread-open"), "« Mettre à jour la mémoire » offered");
+  assert.equal(memory.querySelector(".memory-reread-open").textContent, "Mettre à jour la mémoire");
+  // On this machine: nothing to pay, it starts at once, without a confirmation.
   memory.querySelector(".memory-reread-open").click();
-  await until(() => memory.querySelector(".memory-reread-confirm"), () => "what it costs: " + memory.querySelector(".memory-review")?.textContent);
-  const card = memory.querySelector(".memory-reread-confirm");
-  assert.match(card.textContent, /Relire la conversation depuis le début avec « Atelier »/);
-  assert.match(card.textContent, /2 tranches d’environ 15 messages, ≈ [\d\s\u202f]+ tokens envoyés en tout/);
-  assert.match(card.textContent, /Lu sur cette machine\. Rien n’est effacé ni changé/);
-  assert.equal(memoryAsked.length, 0);
-  card.querySelector(".memory-reread-go").click();
-  // The second tranche fails: the first one's proposals wait, and it goes on from there.
-  await until(() => /reprendra là/.test(memory.querySelector(".memory-reread-note")?.textContent ?? ""), () => "stopped: " + memory.textContent.slice(0, 300));
+  assert.equal(memory.querySelector(".memory-reread-confirm"), null);
+  const note = () => memory.querySelector(".memory-reread-note")?.textContent ?? "";
+  // The second tranche fails: the first one is applied, and the next update goes on from there.
+  await until(() => /reprendra là/.test(note()), () => "stopped: " + memory.textContent.slice(0, 300));
+  assert.match(note(), /^Lue jusqu’au message 24 : 1 ajouté./);
   assert.equal(memoryAsked.length, 2);
   assert.match(memoryAsked[0], /<message n="24"/);
   assert.doesNotMatch(memoryAsked[0], /<message n="25"/);
   assert.match(memoryAsked[1], /<message n="23"/, "two messages before, for the thread");
-  assert.match(memoryAsked[1], /Déjà proposé, en attente de la personne, à ne pas reproposer :\n- Rester sous 10 € par mois\./);
-  assert.equal(memory.querySelector(".memory-reread-open").textContent, "Reprendre la relecture");
+  assert.match(memoryAsked[1], /E1 \(Contrainte\) : Rester sous 10 € par mois\./, "the memory as the first pass left it");
+  let kept = (await store.readArchive(archive.key)).memory;
+  assert.deepEqual(kept.items.map(item => [item.kind, item.text, item.sources, item.by]), [["contrainte", "Rester sous 10 € par mois.", ["m3"], "engine"]]);
+  assert.equal(kept.distilledUpTo, "m24");
+  assert.equal(kept.proposals.length, 0, "nothing waits for the person");
   memory.querySelector(".memory-reread-open").click();
-  await until(() => memory.querySelector(".memory-reread-confirm"), "what is left");
-  assert.match(memory.querySelector(".memory-reread-confirm").textContent, /Une tranche de 6 messages reste/);
-  memory.querySelector(".memory-reread-go").click();
-  await until(() => /Relecture finie : 1 proposition/.test(memory.querySelector(".memory-reread-note")?.textContent ?? ""), "finished");
+  await until(() => /^Lue jusqu’au message 30 : 1 ajouté\.\s*$/.test(note()), () => "finished: " + note());
   assert.equal(memoryAsked.length, 3, "only the tranche left");
   assert.match(memoryAsked[2], /<message n="30"/);
   assert.doesNotMatch(memoryAsked[2], /<message n="1"/);
-  // By tranche: ticked, then accepted or refused together.
-  const groups = () => [...memory.querySelectorAll(".memory-group")];
-  assert.deepEqual(groups().map(group => group.querySelector(".memory-group-head strong").textContent),
-    ["Messages 1 à 24 · 1 proposition", "Messages 25 à 30 · 1 proposition"]);
-  assert.equal(groups()[0].querySelector(".memory-group-accept").disabled, true, "nothing ticked, nothing to accept");
-  groups()[0].querySelector(".memory-pick").click();
-  assert.equal(groups()[0].querySelector(".memory-group-accept").textContent, "Accepter la sélection (1)");
-  groups()[0].querySelector(".memory-group-accept").click();
-  await until(() => groups().length === 1, "the first tranche done");
-  groups()[0].querySelector(".memory-group-all").click();
-  groups()[0].querySelector(".memory-group-refuse").click();
-  await until(() => !groups().length, "the second refused");
-  const kept = (await store.readArchive(archive.key)).memory;
-  assert.deepEqual(kept.items.map(item => [item.kind, item.text, item.sources]), [["contrainte", "Rester sous 10 € par mois.", ["m3"]]]);
-  assert.deepEqual(kept.proposals.map(proposal => [proposal.state, proposal.span]), [["accepted", [1, 24]], ["refused", [25, 30]]]);
+  assert.equal(memory.querySelector(".memory-reread-open").disabled, true, "all covered");
+  kept = (await store.readArchive(archive.key)).memory;
+  assert.deepEqual(kept.items.map(item => item.text), ["Rester sous 10 € par mois.", "Garder la sauvegarde quotidienne."]);
+  assert.equal(kept.distilledUpTo, "m30");
   assert.equal(kept.reviewedUpTo, "m30");
-  assert.equal(kept.reread, undefined);
+  // Each pass, the last first, and « Annuler »: what it added goes, and the memory covers what it did before.
+  const passes = () => [...memory.querySelectorAll(".memory-pass")];
+  assert.deepEqual(passes().map(row => row.querySelector(".memory-kind").textContent), ["Messages 25 à 30", "Messages 1 à 24"]);
+  assert.equal(passes()[0].querySelector(".memory-text").textContent, "1 ajouté");
+  passes()[0].querySelector(".memory-pass-undo").click();
+  await until(async () => (await store.readArchive(archive.key)).memory.distilledUpTo === "m24", "undone");
+  kept = (await store.readArchive(archive.key)).memory;
+  assert.deepEqual(kept.items.filter(item => !item.deleted).map(item => item.text), ["Rester sous 10 € par mois."]);
+  await until(() => passes()[0]?.dataset.state === "undone" && !passes()[0].querySelector(".memory-pass-undo"), "said undone");
+  assert.equal(memory.querySelector(".memory-reread-open").disabled, false, "messages 25 to 30 to read again");
 });
 
-test("« Relire depuis le début » in the Analyste's memory: its dialogue read again, in its window", async t => {
+test("« Mettre à jour la mémoire » in the Analyste's memory: its dialogue read, in its window", async t => {
   const { panel, open, ask } = await analystSetUp(t, ["Le plafond est le risque.", "À vérifier."], request => /dialogue d’analyse/.test(request)
-    ? '<proposition op="distiller" nature="fait"><texte>Le plafond est le risque.</texte><raison>Établi.</raison><citation message="2">Le plafond est le risque.</citation></proposition>' : "");
+    ? '<operation op="ajouter" nature="fait"><texte>Le plafond est le risque.</texte><citation message="2">Le plafond est le risque.</citation></operation>' : "");
   await open();
   await ask("Qu’en penses-tu ?");
   await ask("Et ensuite ?");
@@ -1773,13 +1781,9 @@ test("« Relire depuis le début » in the Analyste's memory: its dialogue read 
   const view = panel.querySelector(".analyst-memory-view");
   await until(() => view.querySelector(".memory-reread-open"), "offered in its window");
   view.querySelector(".memory-reread-open").click();
-  await until(() => view.querySelector(".memory-reread-confirm"), "what it costs");
-  assert.match(view.querySelector(".memory-reread-confirm").textContent, /Relire le dialogue depuis le début avec « (Maison|Atelier) »Une tranche de 4 messages/);
-  view.querySelector(".memory-reread-go").click();
-  await until(() => view.querySelector(".memory-group"), "its proposals, by tranche");
-  assert.equal(view.querySelector(".memory-group-head strong").textContent, "Dialogue, messages 1 à 4 · 1 proposition");
-  view.querySelector(".memory-pick").click();
-  view.querySelector(".memory-group-accept").click();
+  assert.equal(view.querySelector(".memory-reread-confirm"), null, "on this machine: at once");
   await until(() => view.querySelector(".memory-items .memory-item .memory-anchor"), "kept, dated");
   assert.equal(view.querySelector(".memory-items .memory-item .memory-anchor").textContent, "sur les messages 1 à 2");
+  await until(() => view.querySelector(".memory-pass"), "the pass");
+  assert.equal(view.querySelector(".memory-pass .memory-kind").textContent, "Messages du dialogue 1 à 4");
 });

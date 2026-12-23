@@ -99,67 +99,133 @@ test("budget: the moteur's size, less room for the answer", () => {
   assert.equal(sendBudget(200_000), 191_808);
 });
 
-test("proposals are kept only on passages found word for word, and a refused one does not come back", () => {
-  const { parseMemoryReply, refuseProposal, acceptProposal, newItem } = modules["data/memory"];
+test("a pass: operations stand on their passages and their check, then apply without asking; a statement already there is not added twice", () => {
+  const { parsePass, verifyRequest, parseVerdicts, applyPass, undoPass, newItem, liveItems, covers } = modules["data/memory"];
   const line = [
     { id: "a", role: "user", content: "Mon budget est de 5 000 €." },
     { id: "b", role: "assistant", content: "Entendu." },
     { id: "c", role: "user", content: "Finalement, le budget passe à **8 000 €**." }
   ];
-  const old = newItem({ kind: "contrainte", text: "Budget de 5 000 €", sources: ["a"] });
+  const old = newItem({ kind: "contrainte", text: "Budget de 5 000 €", sources: ["a"], by: "engine" });
+  assert.equal(old.pinned, undefined, "read by the machine: a pass may change it");
   const memory = { items: [old], proposals: [], updatedAt: at };
-  const scope = { line, from: 2, memory, crowded: false };
+  const scope = { line, from: 0, memory, crowded: false };
   const reply = `
-<proposition op="mettre-a-jour" nature="contrainte" element="E1">
+<operation op="ajouter" nature="contrainte">
+<texte>Budget de 5 000 €</texte>
+<citation message="1">Mon budget est de 5 000 €</citation>
+</operation>
+<operation op="reviser" nature="contrainte" element="E1">
 <texte>Budget de 8 000 €</texte>
-<raison>Vous l’avez corrigé au message 3.</raison>
+<raison>Corrigé au message 3.</raison>
 <citation message="3">le budget passe à 8 000 €</citation>
-</proposition>
-<proposition op="ouvrir">
+</operation>
+<operation op="ajouter" nature="question">
 <texte>Quel hébergeur ?</texte>
-<raison>Inventée.</raison>
 <citation message="2">Je propose Hetzner.</citation>
-</proposition>`;
-  const { proposals, unfound } = parseMemoryReply(reply, scope, "Qwen");
-  assert.equal(unfound, 1);
-  assert.equal(proposals.length, 1);
-  assert.equal(proposals[0].op, "update");
-  assert.equal(proposals[0].target, old.id);
-  assert.deepEqual(proposals[0].quotes.map(quote => quote.messageId), ["c"]);
+</operation>
+<operation op="invalider" element="E9"><raison>x</raison><citation message="2">Entendu.</citation></operation>`;
+  const { ops, unfound } = parsePass(reply, scope, "Qwen");
+  assert.equal(unfound, 2, "a passage not found word for word; an item that does not exist");
+  assert.deepEqual(ops.map(op => op.op), ["add", "revise"]);
+  assert.equal(ops[1].target, old.id);
 
-  // Refused: the same proposal, made again, is dropped.
-  memory.proposals.push(proposals[0]);
-  refuseProposal(memory, proposals[0].id);
-  assert.equal(parseMemoryReply(reply, scope).proposals.length, 0);
+  // The check reads each statement with its passages; only a faithful one stands.
+  const check = verifyRequest(ops, scope);
+  assert.match(check, /V2 : Budget de 8 000 €\n  Passage \(message 3\)/);
+  assert.deepEqual(parseVerdicts("V1 : FIDELE\nV2 : **FIDÈLE**", 2), [true, true]);
+  assert.deepEqual(parseVerdicts("V2 : DEFORME\nV1 : NON SOUTENU", 2), [false, false]);
+  assert.deepEqual(parseVerdicts("V1 : FIDELE", 2), [true, false], "one not judged is not kept");
 
-  // Accepted (another copy): the old item is replaced, not lost.
-  const again = parseMemoryReply(reply, { ...scope, memory: { ...memory, proposals: [] } }).proposals[0];
-  memory.proposals.push(again);
-  acceptProposal(memory, again.id, line.map(message => message.id));
-  const replaced = memory.items.find(item => item.id === old.id);
+  const order = line.map(message => message.id);
+  const pass = applyPass(memory, ops, { engine: "Qwen", span: [1, 3], upTo: "c", order, unfound, refused: 0 });
   const added = memory.items.find(item => item.text === "Budget de 8 000 €");
-  assert.equal(replaced.state, "replaced");
-  assert.equal(replaced.replacedBy, added.id);
+  assert.equal(old.state, "replaced");
+  assert.equal(old.replacedBy, added.id);
   assert.equal(added.by, "engine");
   assert.deepEqual(added.sources, ["c"]);
+  assert.equal(pass.duplicates, 1, "already there: not added twice");
+  assert.deepEqual(pass.changes.map(change => change.op), ["revise"]);
+  assert.equal(memory.proposals.length, 0, "nothing waits for the person");
+  assert.equal(covers(memory, line), 3, "the memory covers the tranche read");
+  assert.equal(memory.passes.length, 1);
+
+  // Undone: the memory is as it was, and covers as much as before.
+  undoPass(memory, pass.id);
+  assert.deepEqual(liveItems(memory).map(item => [item.text, item.state]), [["Budget de 5 000 €", "active"]]);
+  assert.equal(covers(memory, line), 0);
+  assert.equal(memory.passes[0].undone, true);
+  assert.equal(undoPass(memory, pass.id), undefined, "once");
 });
 
-test("distilling moves how far the memory covers the conversation", () => {
-  const { parseMemoryReply, acceptProposal } = modules["data/memory"];
+test("a note of the person's is pinned: no pass changes it, a contradiction waits for them, once", () => {
+  const { parsePass, applyPass, acceptProposal, refuseProposal, newItem, parseMemory, memoryRequest } = modules["data/memory"];
   const line = lineOf(3, 20);
-  line[0].content = "Nous choisissons Postgres pour la base.";
+  line[4].content = "Finalement, le budget passe à 8 000 €.";
+  const note = newItem({ kind: "contrainte", text: "Budget de 5 000 €" });
+  assert.equal(note.pinned, true, "written by the person");
+  const memory = { items: [note], proposals: [], updatedAt: at };
+  const scope = { line, from: 0, memory, crowded: false };
+  assert.match(memoryRequest(scope), /E1 \(Contrainte, épinglé\) : Budget de 5 000 €/);
+  const reply = `<operation op="preciser" element="E1"><texte>Budget de 5 000 € TTC</texte><citation message="5">le budget passe</citation></operation>
+<operation op="reviser" element="E1"><texte>Budget de 8 000 €</texte><raison>Corrigé.</raison><citation message="5">le budget passe à 8 000 €</citation></operation>`;
+  const { ops } = parsePass(reply, scope, "Qwen");
+  const order = line.map(message => message.id);
+  const meta = { engine: "Qwen", span: [1, 6], upTo: "m6", order, unfound: 0, refused: 0 };
+  const pass = applyPass(memory, ops, meta);
+  assert.deepEqual(pass.changes, [], "the note is as the person wrote it");
+  assert.equal(note.text, "Budget de 5 000 €");
+  assert.equal(note.state, "active");
+  assert.equal(memory.proposals.length, 1);
+  const [proposal] = memory.proposals;
+  assert.equal(proposal.contradicts, true);
+  assert.equal(proposal.op, "update");
+  assert.equal(proposal.target, note.id);
+  applyPass(memory, parsePass(reply, { ...scope, memory }, "Qwen").ops, meta);
+  assert.equal(memory.proposals.length, 1, "the same contradiction is not asked twice");
+
+  // Replaced by the person's choice: what replaces the note is theirs too.
+  acceptProposal(memory, proposal.id, order);
+  const replacing = memory.items.find(item => item.text === "Budget de 8 000 €");
+  assert.equal(note.state, "replaced");
+  assert.equal(replacing.pinned, true);
+  // Kept: the note stays, and the contradiction is not made again.
+  const other = { items: [newItem({ kind: "contrainte", text: "Budget de 5 000 €" })], proposals: [], updatedAt: at };
+  applyPass(other, parsePass(reply, { ...scope, memory: other }, "Qwen").ops, meta);
+  refuseProposal(other, other.proposals[0].id);
+  applyPass(other, parsePass(reply, { ...scope, memory: other }, "Qwen").ops, meta);
+  assert.equal(other.proposals.length, 1);
+  assert.equal(other.items[0].state, "active");
+
+  // An earlier memory: what the person wrote is pinned; proposals other than a contradiction or « Séparer » are gone.
+  const read = parseMemory({ updatedAt: at,
+    items: [{ id: "i1", kind: "fait", text: "À la main", state: "active", sources: [], by: "person", createdAt: at, updatedAt: at },
+      { id: "i2", kind: "fait", text: "Lu", state: "active", sources: [], by: "engine", createdAt: at, updatedAt: at }],
+    proposals: [{ id: "p1", op: "distill", reason: "r", quotes: [], text: "t", state: "open", createdAt: at, updatedAt: at },
+      { id: "p2", op: "update", target: "i1", contradicts: true, reason: "r", quotes: [], text: "t", state: "open", createdAt: at, updatedAt: at },
+      { id: "p3", op: "split", reason: "r", quotes: [], state: "refused", createdAt: at, updatedAt: at }] });
+  assert.deepEqual(read.items.map(item => !!item.pinned), [true, false]);
+  assert.deepEqual(read.proposals.map(each => each.id), ["p2", "p3"]);
+  // Stored before pins, read as it is: written by the person, pinned all the same.
+  const stored = { items: [{ id: "i9", kind: "contrainte", text: "Budget de 5 000 €", state: "active", sources: [], by: "person", createdAt: at, updatedAt: at }], proposals: [], updatedAt: at };
+  applyPass(stored, parsePass(reply, { ...scope, memory: stored }, "Qwen").ops, meta);
+  assert.equal(stored.items[0].state, "active");
+  assert.equal(stored.proposals.length, 1);
+});
+
+test("the coverage never goes back: a later pass on an earlier tranche leaves it where it is", () => {
+  const { applyPass, covers } = modules["data/memory"];
+  const line = lineOf(4, 20);
+  const order = line.map(message => message.id);
   const memory = { items: [], proposals: [], updatedAt: at };
-  const reply = `<proposition op="distiller" nature="decision" jusqu-a="4"><texte>Base : Postgres</texte><raison>Décidé au début.</raison><citation message="1">Nous choisissons Postgres</citation></proposition>`;
-  const [proposal] = parseMemoryReply(reply, { line, from: 0, memory, crowded: true }).proposals;
-  memory.proposals.push(proposal);
-  acceptProposal(memory, proposal.id, line.map(message => message.id), "Base de données : Postgres");
-  assert.equal(memory.distilledUpTo, "m4");
-  assert.equal(memory.items[0].text, "Base de données : Postgres");
-  assert.equal(memory.items[0].kind, "decision");
+  applyPass(memory, [], { engine: "Qwen", span: [1, 6], upTo: "m6", order, unfound: 0, refused: 0 });
+  applyPass(memory, [], { engine: "Qwen", span: [1, 4], upTo: "m4", order, unfound: 0, refused: 0 });
+  assert.equal(covers(memory, line), 6);
+  assert.equal(memory.reviewedUpTo, "m6");
 });
 
 test("the memory holds no knowledge: an earlier memory's fils dropped at reading, none proposed, the linked ones kept on the fils", async () => {
-  const { parseMemory, memoryRequest, parseMemoryReply } = modules["data/memory"];
+  const { parseMemory, memoryRequest, parsePass } = modules["data/memory"];
   const { accompanying, accompany, createFil, listFils } = modules["data/fils"];
   const old = parseMemory({
     items: [{ id: "i1", kind: "decision", text: "Postgres", state: "active", sources: [], by: "engine", filId: "f1", createdAt: at, updatedAt: at }],
@@ -171,13 +237,13 @@ test("the memory holds no knowledge: an earlier memory's fils dropped at reading
     links: ["f1"], updatedAt: at
   });
   assert.equal("filId" in old.items[0], false, "an item is no longer « devenu un fil »");
-  assert.deepEqual(old.proposals.map(each => each.id), ["p3"], "linking or making a fil is not the memory's to propose");
+  assert.deepEqual(old.proposals.map(each => each.id), [], "linking or making a fil is not the memory's to propose");
   assert.deepEqual(old.links, ["f1"], "kept until moved onto the fils");
 
   const request = memoryRequest({ line: lineOf(2, 20), from: 0, crowded: false });
   assert.doesNotMatch(request, /relier|consolider|Fils du dossier|fil=/);
   const reply = `<proposition op="consolider" element="E1"><raison>Stable.</raison></proposition><proposition op="relier" fil="F1"><raison>x</raison><citation message="1">Question 1</citation></proposition>`;
-  assert.deepEqual(parseMemoryReply(reply, { line: lineOf(2, 20), from: 0, memory: old, crowded: false }).proposals, []);
+  assert.deepEqual(parsePass(reply, { line: lineOf(2, 20), from: 0, memory: old, crowded: false }).ops, []);
 
   const fil = await createFil({ statement: "On garde Postgres" });
   const other = await createFil({ statement: "Ailleurs" });
@@ -238,26 +304,20 @@ test("« Relire depuis le début »: tranches that fit, no more than 24 messages
   assert.match(request, /<message n="8"/);
   assert.doesNotMatch(request, /<message n="9"/);
   const kept = parseMemory({ items: [], updatedAt: at, reread: { upTo: "m12", tranches: 3, engine: "Maison" },
-    proposals: [{ id: "p1", op: "distill", reason: "r", quotes: [], text: "t", state: "open", span: [1, 24], createdAt: at, updatedAt: at },
-      { id: "p2", op: "distill", reason: "r", quotes: [], text: "t", state: "open", span: [5, 2], createdAt: at, updatedAt: at }] });
+    proposals: [{ id: "p1", op: "split", reason: "r", quotes: [], state: "open", span: [1, 24], createdAt: at, updatedAt: at },
+      { id: "p2", op: "split", reason: "r", quotes: [], state: "open", span: [5, 2], createdAt: at, updatedAt: at }] });
   assert.deepEqual(kept.reread, { upTo: "m12", tranches: 3, engine: "Maison" });
   assert.deepEqual(kept.proposals.map(proposal => proposal.span), [[1, 24], undefined]);
 });
 
-test("the review of a conversation that no longer fits reads what the memory does not cover, in tranches, never whole", () => {
-  const { reviewStart, reviewTranches, memoryRequest } = modules["data/memory"];
+test("a pass reads what the memory does not cover, in tranches, never whole", () => {
+  const { covers, reviewTranches, memoryRequest, parsePass } = modules["data/memory"];
   const line = lineOf(40, 350); // 80 messages of about 110 tokens
   const memory = { items: [], proposals: [], distilledUpTo: "m10", updatedAt: at };
-  // It fits: after what was read. It no longer fits: from what the memory does not cover.
-  assert.equal(reviewStart(memory, line, 70, false), 70);
-  assert.equal(reviewStart(memory, line, 70, true), 10);
-  assert.equal(reviewStart(undefined, line, 70, true), 0);
-  assert.equal(reviewStart(memory, line, 5, true), 5, "never before what was read");
-  // Distillations already waiting: reading the beginning again would not change them.
-  const waiting = { ...memory, proposals: [{ id: "p1", op: "distill", reason: "r", quotes: [], text: "t", state: "open", createdAt: at, updatedAt: at }] };
-  assert.equal(reviewStart(waiting, line, 70, true), 70);
+  assert.equal(covers(memory, line), 10);
+  assert.equal(covers(undefined, line), 0);
   // Tranches from there to the end, end to end, each within the room.
-  const cut = reviewTranches(line, 10, 2_000);
+  const cut = reviewTranches(line, covers(memory, line), 2_000);
   assert.equal(cut[0].from, 10);
   assert.equal(cut.at(-1).to, 80);
   assert.ok(cut.length > 1 && cut.every(each => each.tokens <= 2_000 && each.to - each.from <= 24));
@@ -267,4 +327,8 @@ test("the review of a conversation that no longer fits reads what the memory doe
   assert.doesNotMatch(request, /<message n="1"/);
   assert.match(request, /<message n="29"/);
   assert.doesNotMatch(request, /<message n="41"/);
+  // A passage stands only in a message the moteur was given.
+  const quoting = n => `<operation op="ajouter" nature="fait"><texte>T</texte><citation message="${n}">${line[n - 1].content.slice(0, 20)}</citation></operation>`;
+  const scope = { line, from: 30, to: 40, crowded: true };
+  assert.deepEqual([1, 29, 40, 41].map(n => parsePass(quoting(n), scope).ops.length), [0, 1, 1, 0]);
 });

@@ -2,7 +2,7 @@ import type { Engine } from "../../engines/engine";
 import { accompany, accompanying, listFils, type Fil } from "../../data/fils";
 import { conversationLine } from "../../data/held-conversations";
 import {
-  changedMemory, covers, kindLabel, liveItems, MEMORY_KINDS, newItem, openProposals, removeItem, touchItem,
+  changedMemory, covers, isPinned, kindLabel, liveItems, MEMORY_KINDS, newItem, openProposals, removeItem, touchItem,
   type ConversationMemory, type MemoryItem, type MemoryKind
 } from "../../data/memory";
 import type { StoredArchive } from "../../data/schema";
@@ -231,7 +231,12 @@ export function itemRow(item: MemoryItem, from: (item: MemoryItem) => Node[], sa
   const top = element("div", "memory-item-top");
   top.append(element("span", "memory-kind", kindLabel(item.kind)));
   if (item.state !== "active") top.append(element("span", "memory-state", states[item.state] ?? ""));
-  if (item.by === "engine") top.append(element("span", "memory-by", "proposé, accepté"));
+  if (isPinned(item)) {
+    const pin = element("span", "memory-by memory-pinned", "épinglé");
+    pin.title = "Écrit ou corrigé par vous : une mise à jour ne le change pas";
+    top.append(pin);
+  }
+  else if (item.by === "engine") top.append(element("span", "memory-by", "lu par la machine"));
   const text = element("p", "memory-text", item.text);
   const actions = element("div", "memory-actions");
   top.append(...from(item));
@@ -241,7 +246,8 @@ export function itemRow(item: MemoryItem, from: (item: MemoryItem) => Node[], sa
     field.rows = Math.min(8, Math.max(2, Math.ceil(item.text.length / 50)));
     const kind = kindSelect(item.kind);
     const done = button("Enregistrer", "memory-save primary", () => void save(memory => {
-      touchItem(memory, item.id, { text: field.value, kind: kind.value as MemoryKind });
+      // Corrected by the person: no pass changes it any more.
+      touchItem(memory, item.id, { text: field.value, kind: kind.value as MemoryKind, pinned: true });
     }));
     const cancel = button("Annuler", "memory-cancel", () => row.replaceWith(itemRow(item, from, save)));
     const editing = element("div", "memory-editing");
@@ -254,7 +260,7 @@ export function itemRow(item: MemoryItem, from: (item: MemoryItem) => Node[], sa
   }));
   if (item.state === "active") actions.append(button("Mettre de côté", "memory-aside", () => void save(memory => { touchItem(memory, item.id, { state: "aside" }); }),
     "Ne l’envoie plus ; il reste dans la mémoire"));
-  else actions.append(button("Remettre", "memory-restore", () => void save(memory => { touchItem(memory, item.id, { state: "active" }); }),
+  else actions.append(button("Remettre", "memory-restore", () => void save(memory => { touchItem(memory, item.id, { state: "active", pinned: true }); }),
     "L’envoie de nouveau"));
   actions.append(button("Supprimer", "memory-remove", () => void save(memory => removeItem(memory, item.id))));
   row.append(top, text, actions);
