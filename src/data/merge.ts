@@ -92,11 +92,28 @@ export function mergeArchive(
   /** Off when the capture is another stored version, not a page: its files are already saved. */
   retry = true
 ): MergeResult | undefined {
-  const stored = previous?.messages ?? [];
+  const foreign = new Set<string>(capture.provider === "chatgpt" ? [
+    ...(previous?.foreignMessageIds ?? []), ...((capture as Partial<StoredArchive>).foreignMessageIds ?? [])
+  ] : []);
+  const stored = (previous?.messages ?? []).filter(message => !foreign.has(message.id));
+  const incoming = capture.messages.filter(message => !foreign.has(message.id));
+  if (capture.messages.length && !incoming.length) return undefined;
+  // A repaired copy supplies the order of its shared messages, even when the stale
+  // copy predates it and would otherwise determine their positions in the merge.
+  const corrected = (capture as Partial<StoredArchive>).foreignMessageIds;
+  if (corrected?.some(id => !previous?.foreignMessageIds?.includes(id))) {
+    const shared = new Map(stored.map(message => [message.id, message]));
+    const ordered = incoming.flatMap(message => shared.get(message.id) ?? []);
+    const ids = new Set(ordered.map(message => message.id));
+    if (ids.size === ordered.length) {
+      let next = 0;
+      for (let i = 0; i < stored.length; i++) if (ids.has(stored[i]!.id)) stored[i] = ordered[next++]!;
+    }
+  }
   const storedEntities = groupEntities(previous);
   const capturedEntities = groupEntities(capture);
   const counters = new Counters(previous);
-  const revisions: MessageRevision[] = [...(previous?.revisions ?? [])];
+  const revisions: MessageRevision[] = (previous?.revisions ?? []).filter(item => !foreign.has(item.messageId));
   const out: { message: ArchivedMessage; entities: Entities }[] = [];
   const usedIds = new Set<string>();
   const fetch: ArchivedAttachment[] = [];
@@ -164,7 +181,7 @@ export function mergeArchive(
   let pending: ArchivedMessage[] = [];
   /** Captured after a later message (a page showing its turns out of order): see below. */
   const late: Array<[number, ArchivedMessage]> = [];
-  for (const message of capture.messages) {
+  for (const message of incoming) {
     const index = findMatch(message, stored, storedIndex, cursor);
     if (index === undefined) {
       pending.push(message);
@@ -253,6 +270,7 @@ export function mergeArchive(
     artifacts: out.flatMap(item => item.entities.artifacts),
     ...(Object.keys(icons).length ? { icons } : {}),
     key,
+    ...(foreign.size ? { foreignMessageIds: [...foreign] } : {}),
     createdAt: previous?.createdAt ?? now,
     updatedAt: now,
     revisions,

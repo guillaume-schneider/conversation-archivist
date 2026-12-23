@@ -1,8 +1,9 @@
 import { ThreadCapture } from "../thread-capture";
-import { buildMessage, messageIdFor } from "../message-extractor";
+import { buildMessage, extractMessagesFromDom, messageIdFor } from "../message-extractor";
 import type { ArchivedMessage, ExtractionMode } from "../../data/schema";
 import { BaseDomAdapter } from "../base-dom-adapter";
-import { findThreadMessages, findTimelineScroller, sweepTimeline, threadMessageContents } from "./thread";
+import { extractMetadata } from "../metadata-extractor";
+import { conversationRoot, findThreadMessages, inConversation, isScrollableTimeline, sweepTimeline, threadMessageContents } from "./thread";
 import type { AdapterSelectors, CaptureControl, PreparationResult } from "../types";
 
 export class ChatGptAdapter extends BaseDomAdapter {
@@ -48,10 +49,24 @@ export class ChatGptAdapter extends BaseDomAdapter {
     return location.hostname === "chatgpt.com";
   }
 
+  async extractConversationMetadata() {
+    const root = conversationRoot(this.selectors.messageContainers);
+    const main = root?.closest("main, [role='main']") ?? root;
+    const heading = Array.from(main?.querySelectorAll("h1") ?? []).find(inConversation);
+    return extractMetadata(heading ?? null);
+  }
+
   async preparePage(mode: ExtractionMode, control: CaptureControl): Promise<PreparationResult> {
-    const scroller = findTimelineScroller();
-    if (mode === "fast" || findThreadMessages().length === 0) return super.preparePage(mode, control);
-    if (!scroller) {
+    const root = conversationRoot(this.selectors.messageContainers);
+    if (!root) throw new Error("Aucun fil ChatGPT visible à exporter.");
+    const checkRoot = () => {
+      if (conversationRoot(this.selectors.messageContainers) !== root) throw new Error("Le fil ChatGPT a changé pendant l’export.");
+    };
+    if (mode === "fast") return { completed: true, warnings: [], messages: await this.extractMessages() };
+    if (findThreadMessages(root).length === 0) {
+      return super.preparePage(mode, { ...control, progress(count) { checkRoot(); control.progress(count); } });
+    }
+    if (!isScrollableTimeline(root)) {
       // A thread short enough not to scroll is all in the page. The generic sweep would key its
       // messages by node, and ThreadCapture's copies are new nodes at each look: read it once.
       const messages = await this.extractMessages();
@@ -60,8 +75,9 @@ export class ChatGptAdapter extends BaseDomAdapter {
       return { completed: true, warnings: [], messages, reason: "La conversation tient entièrement dans la page." };
     }
     const capture = new ThreadCapture();
-    const result = await sweepTimeline(scroller, () => {
-      capture.add(findThreadMessages());
+    const result = await sweepTimeline(root, () => {
+      checkRoot();
+      capture.add(findThreadMessages(root));
       control.progress(capture.size);
       return control.reached?.(capture.keys().map(key => messageIdFor(this.provider, key)));
     }, control.signal);
@@ -69,9 +85,11 @@ export class ChatGptAdapter extends BaseDomAdapter {
   }
 
   async extractMessages(): Promise<ArchivedMessage[]> {
+    const root = conversationRoot(this.selectors.messageContainers);
+    if (!root) return [];
     const capture = new ThreadCapture();
-    capture.add(findThreadMessages());
-    return capture.size ? this.buildThread(capture) : super.extractMessages();
+    capture.add(findThreadMessages(root));
+    return capture.size ? this.buildThread(capture) : extractMessagesFromDom(this.provider, this.selectors, root, inConversation);
   }
 
   private buildThread(capture: ThreadCapture): ArchivedMessage[] {

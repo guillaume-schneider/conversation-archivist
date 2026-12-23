@@ -76,6 +76,11 @@ export interface ArchivedMessage {
   usage?: TokenUsage;
   /** In a conversation held here, a site's reply: the power level it was set to. */
   power?: string;
+  /**
+   * In a conversation held here, a reply: the blocks the person joined to its question (the
+   * « Contexte » tab of the moteur's window), by name and length, sent before the question.
+   */
+  context?: { label: string; chars: number }[];
   text: string;
   markdown: string;
   html: string;
@@ -211,6 +216,8 @@ export interface Brin {
 
 /** A conversation kept in the extension's library and updated as the conversation goes on. */
 export interface StoredArchive extends ConversationArchive {
+  /** ChatGPT ids positively identified as belonging to another thread during a repair. */
+  foreignMessageIds?: string[];
   key: string;
   createdAt: string;
   updatedAt: string;

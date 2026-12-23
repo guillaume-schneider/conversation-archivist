@@ -1,7 +1,8 @@
 import { BRIDGE_PORT, centralPaused, HOST_NAME, openHost, runsInServiceWorker } from "../sync/central";
 import type { SyncReport } from "../sync/folder";
 import { archivedSet, unarchived, type Fingerprint } from "../data/fingerprint";
-import { getSummary, putFile, readArchive, saveArchive } from "../data/store";
+import { getSetting, getSummary, putFile, readArchive, saveArchive } from "../data/store";
+import { CHATGPT_REFERENCE, verifiedOrder, type RepairIndex } from "../data/chatgpt-repair";
 import { syncPrefs } from "../sync/sync-settings";
 import { remoteBase } from "../sync/base";
 import { DRIVE_TOKEN_REQUEST, driveToken } from "../sync/gdrive";
@@ -14,6 +15,7 @@ const siteProviders: Record<string, string> = {
 };
 
 type LibraryRequest =
+  | { type: "ARCHIVIST_LIBRARY_VERIFY"; key: string; ids: string[] }
   | { type: "ARCHIVIST_LIBRARY_READ"; key: string }
   | { type: "ARCHIVIST_LIBRARY_FILE"; key: string; id: string; mime: string; base64: string }
   | { type: "ARCHIVIST_LIBRARY_SAVE"; archive: StoredArchive; dropped: string[] }
@@ -35,6 +37,14 @@ chrome.runtime.onMessage.addListener((request: LibraryRequest, sender, respond) 
 });
 
 async function handleLibrary(request: LibraryRequest, tabId: number | undefined) {
+  if (request.type === "ARCHIVIST_LIBRARY_VERIFY") {
+    const index = await getSetting<RepairIndex>(CHATGPT_REFERENCE);
+    const order = index && verifiedOrder(index, request.key, request.ids);
+    if (order) return { order };
+    const previous = await readArchive(request.key);
+    const foreign = new Set(previous?.foreignMessageIds);
+    return { order: foreign.size ? request.ids.filter(id => !foreign.has(id)) : null };
+  }
   if (request.type === "ARCHIVIST_LIBRARY_STATUS") return archiveStatus(request.key, request.page, tabId);
   if (request.type === "ARCHIVIST_LIBRARY_READ") {
     // An update starts here: bring in what other browsers archived of this conversation first.

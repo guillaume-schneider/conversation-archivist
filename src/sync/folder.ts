@@ -390,6 +390,8 @@ export function checkArchive(archive: StoredArchive): void {
     if (message.engine !== undefined && !validEngineRef(message.engine)) delete message.engine;
     if (message.usage !== undefined && !validUsage(message.usage)) delete message.usage;
     if (message.power !== undefined && (typeof message.power !== "string" || message.power.length > 80)) delete message.power;
+    if (message.context !== undefined && (!Array.isArray(message.context) || message.context.length > 20 ||
+      !message.context.every(part => !!part && typeof part.label === "string" && part.label.length <= 200 && Number.isSafeInteger(part.chars) && part.chars >= 0))) delete message.context;
   }
   // A site's conversation is opened in a window: only on its own site, never another address.
   const threads = archive.conversation?.threads;

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { strFromU8, unzipSync } from "fflate";
 import { JSDOM } from "jsdom";
-import { build } from "vite";
+import { bundleCode } from "./bundle.mjs";
 
 let scripts;
 before(async () => {
@@ -15,13 +15,7 @@ before(async () => {
     "assets/service-worker.js": "src/background/service-worker.ts",
     "assets/content-script.js": "src/capture/content-script.ts"
   };
-  scripts = new Map(await Promise.all(Object.entries(entries).map(async ([name, input]) => {
-    const result = await build({
-      configFile: false, logLevel: "silent",
-      build: { write: false, minify: false, rollupOptions: { input, output: { format: "iife", inlineDynamicImports: true } } }
-    });
-    return [name, result.output.find(entry => entry.type === "chunk").code];
-  })));
+  scripts = new Map(await Promise.all(Object.entries(entries).map(async ([name, input]) => [name, await bundleCode(input, "iife")])));
 });
 
 test("popup exports distinct turns and the selected resources in a readable ZIP", async t => {
@@ -299,6 +293,7 @@ function exportTab(t, url, markup) {
   tab.eval(scripts.get("assets/content-script.js"));
   const send = request => new Promise(resolve => listener(request, {}, resolve));
   async function zip(options) {
+    tab.chrome.runtime.sendMessage ??= async () => ({ order: null });
     const result = await send({ type: "ARCHIVIST_EXPORT", options: { formats: ["zip"], ...options } });
     assert.equal(result.error, undefined);
     const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
@@ -307,6 +302,21 @@ function exportTab(t, url, markup) {
   }
   return { tab, zip, send };
 }
+
+test("a direct ChatGPT download applies the automatic check before including files", async t => {
+  const turns = ["last", "foreign", "first"].map(id =>
+    `<article data-message-id="${id}" data-message-author-role="user">${id}${id === "foreign" ? '<img src="/foreign.png">' : ""}</article>`);
+  const { tab, zip } = exportTab(t, "https://chatgpt.com/c/checked", "<main>" + turns.join("") + "</main>");
+  tab.chrome.runtime.sendMessage = async request => {
+    assert.equal(request.type, "ARCHIVIST_LIBRARY_VERIFY");
+    assert.equal(request.key, "chatgpt:checked");
+    return { order: ["chatgpt-first", "chatgpt-last"] };
+  };
+  const read = await zip({ mode: "fast", includeImages: true });
+  const a = JSON.parse(read("conversation.json"));
+  assert.deepEqual(a.messages.map(m => [m.index, m.text]), [[0, "first"], [1, "last"]]);
+  assert.deepEqual(a.attachments, []);
+});
 
 test("offline ZIP stores accessible files once and reports unavailable links", async t => {
   const { tab, zip } = exportTab(t, "https://claude.ai/chat/test", `
@@ -345,6 +355,29 @@ test("offline ZIP stores accessible files once and reports unavailable links", a
   assert.ok(html.includes('href="' + pdf.localPath + '"'));
   assert.match(html, /En ligne uniquement/);
   assert.match(read("extraction-report.md"), /missing.pdf/);
+});
+
+test("ChatGPT ZIP reads only the visible conversation and rejects ambiguous timelines", async t => {
+  const panel = text => `<section data-app-action-timeline-scroll><div data-chatgpt-search-unit-key="q:0:user">${text}</div></section>`;
+  const { tab, zip, send } = exportTab(t, "https://chatgpt.com/c/current",
+    `<main hidden><h1>Old title</h1>${panel("Previous")}</main><main><h1>Current title</h1>${panel("Current")}</main><aside>${panel("Preview")}</aside>`);
+  for (const mode of ["fast", "complete"]) {
+    const read = await zip({ mode });
+    const archive = JSON.parse(read("conversation.json"));
+    assert.deepEqual(archive.messages.map(m => m.text), ["Current"]);
+    assert.equal(archive.conversation.title, "Current title");
+  }
+  tab.document.querySelector("main").hidden = false;
+  const result = await send({ type: "ARCHIVIST_EXPORT", options: { mode: "fast", formats: ["zip"] } });
+  assert.match(result.error, /Plusieurs fils/);
+});
+
+test("legacy ChatGPT ZIP excludes messages outside the open conversation", async t => {
+  const turn = text => `<article data-message-id="${text}" data-message-author-role="user">${text}</article>`;
+  const { zip } = exportTab(t, "https://chatgpt.com/c/current",
+    `<main style="display:none">${turn("Previous")}</main><main>${turn("Current")}<aside>${turn("Preview")}</aside></main>`);
+  const read = await zip({ mode: "fast" });
+  assert.deepEqual(JSON.parse(read("conversation.json")).messages.map(m => m.text), ["Current"]);
 });
 
 for (const provider of ["chatgpt.com", "claude.ai"]) {

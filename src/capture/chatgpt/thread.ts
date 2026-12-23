@@ -34,11 +34,12 @@ const TIMELINE_SCROLLER = "[data-app-action-timeline-scroll]";
 const UNIT_ROLE = /:(user|assistant|system|tool)$/i;
 
 /** Messages of the 2026-10 thread markup currently in the DOM, oldest first. */
-export function findThreadMessages(root: ParentNode = document): ThreadMessage[] {
+export function findThreadMessages(root: Element): ThreadMessage[] {
   // The widgets' sources and states are written on their replies first (src/capture/chatgpt/dil-state.ts).
-  if (root === document) document.dispatchEvent(new CustomEvent("brinfolio:dil"));
-  const units = outermost(Array.from(root.querySelectorAll(UNIT)).filter((element) => unitRole(element)));
-  const replies = Array.from(root.querySelectorAll(REPLY_MARKER))
+  const view = root.ownerDocument.defaultView;
+  if (view && root.isConnected) root.ownerDocument.dispatchEvent(new view.CustomEvent("brinfolio:dil"));
+  const units = outermost(Array.from(root.querySelectorAll(UNIT)).filter(element => unitRole(element) && inConversation(element)));
+  const replies = Array.from(root.querySelectorAll(REPLY_MARKER)).filter(inConversation)
     .map((marker): Element | null => marker.parentElement)
     .filter((block): block is Element => block !== null && block.querySelector(UNIT) === null);
   return chronological([...new Set([...units, ...replies])]).flatMap((element, position) => {
@@ -61,9 +62,29 @@ export function threadMessageContents(element: Element, role: MessageRole): Elem
   });
 }
 
-export function findTimelineScroller(): Element | null {
-  const scroller = document.querySelector(TIMELINE_SCROLLER);
-  return scroller && scroller.scrollHeight > scroller.clientHeight ? scroller : null;
+export function inConversation(element: Element): boolean {
+  return !element.closest("aside, nav, dialog, [role='dialog'], [role='complementary'], [hidden], [inert], [aria-hidden='true']");
+}
+
+export function conversationRoot(legacySelectors: string[]): Element | undefined {
+  const visible = (element: Element) => {
+    if (!inConversation(element)) return false;
+    for (let at: Element | null = element; at; at = at.parentElement) {
+      const style = getComputedStyle(at);
+      if (style.display === "none" || style.visibility === "hidden") return false;
+    }
+    return true;
+  };
+  const panels = Array.from(document.querySelectorAll(TIMELINE_SCROLLER)).filter(visible);
+  const roots = panels.length ? panels : Array.from(document.querySelectorAll("main, [role='main']"))
+    .filter(main => visible(main) && Array.from(main.querySelectorAll([UNIT, REPLY_MARKER, ...legacySelectors].join(","))).some(inConversation));
+  const candidates = roots.filter(root => !roots.some(other => other !== root && root.contains(other)));
+  if (candidates.length > 1) throw new Error("Plusieurs fils ChatGPT sont visibles. Ouvrez la conversation seule, puis relancez l’export.");
+  return candidates[0];
+}
+
+export function isScrollableTimeline(root: Element): boolean {
+  return root.matches(TIMELINE_SCROLLER) && root.scrollHeight > root.clientHeight;
 }
 
 const STALL_LIMIT = 3;

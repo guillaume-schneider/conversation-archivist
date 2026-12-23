@@ -3,6 +3,7 @@ import { mergeMemory } from "./memory";
 import type { ArchiveSummary, StoredArchive } from "./schema";
 import { migrateArchive, writtenByNewer } from "./migrate";
 import { RENDER_VERSION } from "../render/version";
+import { CHATGPT_REFERENCE, verifyArchive, type RepairIndex } from "./chatgpt-repair";
 
 /**
  * The library lives in the extension's own IndexedDB: the service worker writes to it, the
@@ -129,11 +130,28 @@ export async function readFiles(key: string): Promise<Map<string, StoredFile>> {
  * are merged in here, in the same transaction, so that no rewrite of the archive loses one.
  */
 export function saveArchive(archive: StoredArchive, dropped: string[] = []): Promise<ArchiveSummary> {
-  return transact(["summaries", "archives", "files"], "readwrite", tx => {
+  const check = archive.provider === "chatgpt" && !writtenByNewer(archive);
+  const stores = ["summaries", "archives", "files"];
+  if (check) stores.push("settings");
+  return transact(stores, "readwrite", tx => {
     let summary: ArchiveSummary;
     const archives = tx.objectStore("archives");
+    const reference = check ? tx.objectStore("settings").get(CHATGPT_REFERENCE) : undefined;
     const request = archives.get(archive.key);
     request.onsuccess = () => {
+      const index: RepairIndex | undefined = reference?.result;
+      if (index) {
+        // Keep the input version intact: sync records track the remote version we read.
+        const checked = { ...archive };
+        if (verifyArchive(index, checked) === "repaired") {
+          const kept = new Set(checked.attachments.map(item => item.id));
+          for (const item of archive.attachments) {
+            if (!kept.has(item.id)) tx.objectStore("files").delete([archive.key, item.id]);
+          }
+          checked.updatedAt = new Date(Math.max(Date.now(), Date.parse(archive.updatedAt) + 1)).toISOString();
+          archive = checked;
+        }
+      }
       const brins = mergeBrins((request.result as StoredArchive | undefined)?.brins, archive.brins);
       if (brins) archive.brins = brins;
       const memory = mergeMemory((request.result as StoredArchive | undefined)?.memory, archive.memory);
@@ -153,7 +171,7 @@ export function saveArchive(archive: StoredArchive, dropped: string[] = []): Pro
  * change reaches the backup and other browsers. Undefined if the archive is gone.
  */
 export function updateArchive(key: string, change: (archive: StoredArchive) => boolean, now = new Date().toISOString()): Promise<ArchiveSummary | undefined> {
-  return transact(["summaries", "archives"], "readwrite", tx => {
+  return transact(["summaries", "archives", "files"], "readwrite", tx => {
     let summary: ArchiveSummary | undefined;
     const request = tx.objectStore("archives").get(key);
     request.onsuccess = () => {
@@ -165,6 +183,10 @@ export function updateArchive(key: string, change: (archive: StoredArchive) => b
         return;
       }
       copy.updatedAt = new Date(Math.max(Date.parse(now), Date.parse(archive.updatedAt) + 1)).toISOString();
+      if (copy.attachments.length < archive.attachments.length) {
+        const kept = new Set(copy.attachments.map(item => item.id));
+        for (const item of archive.attachments) if (!kept.has(item.id)) tx.objectStore("files").delete([key, item.id]);
+      }
       summary = summarize(copy);
       tx.objectStore("archives").put(copy);
       tx.objectStore("summaries").put(summary);

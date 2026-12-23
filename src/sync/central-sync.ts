@@ -289,7 +289,8 @@ async function mergeVersions(key: string, mine: StoredArchive, theirs: StoredArc
   else delete archive.tags;
   archive.createdAt = older.createdAt < newer.createdAt ? older.createdAt : newer.createdAt;
   const seen = new Set(archive.revisions.map(revisionKey));
-  archive.revisions = [...archive.revisions, ...(newer.revisions ?? []).filter(item => !seen.has(revisionKey(item)))]
+  const foreign = new Set(archive.foreignMessageIds);
+  archive.revisions = [...archive.revisions, ...(newer.revisions ?? []).filter(item => !foreign.has(item.messageId) && !seen.has(revisionKey(item)))]
     .sort((a, b) => a.replacedAt.localeCompare(b.replacedAt));
 
   // Every file is read before any is written: ids may now name another side's image.

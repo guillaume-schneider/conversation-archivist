@@ -17,8 +17,8 @@ export interface MessageParts {
   index: number;
 }
 
-export function extractMessagesFromDom(providerPrefix: string, selectors: AdapterSelectors): ArchivedMessage[] {
-  const candidates = collectMessageElements(selectors);
+export function extractMessagesFromDom(providerPrefix: string, selectors: AdapterSelectors, root: ParentNode = document, include?: (element: Element) => boolean): ArchivedMessage[] {
+  const candidates = collectMessageElements(selectors, root, include);
   const messages: ArchivedMessage[] = [];
   const seen = new Set<string>();
   const contentElements = new Set<Element>();
@@ -78,9 +78,9 @@ function renderCopies(contents: Element[]): Rendered {
   return { html, text: blocks.map(textOf).filter(Boolean).join("\n\n"), markdown: htmlToMarkdown(html) };
 }
 
-function collectMessageElements(selectors: AdapterSelectors): Element[] {
+function collectMessageElements(selectors: AdapterSelectors, root: ParentNode, include?: (element: Element) => boolean): Element[] {
   for (const selector of selectors.messageContainers) {
-    const elements = Array.from(document.querySelectorAll(selector)).filter(isUsefulMessageElement);
+    const elements = Array.from(root.querySelectorAll(selector)).filter(element => (!include || include(element)) && isUsefulMessageElement(element));
     if (elements.length > 0) return elements;
   }
   return [];

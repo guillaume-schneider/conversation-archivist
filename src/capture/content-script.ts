@@ -171,7 +171,22 @@ async function captureConversation(
   current.phase = "saving";
   const conversation = await adapter.extractConversationMetadata();
   const version = captureVersion(adapter.provider);
-  const messages = preparation.messages ?? await adapter.extractMessages();
+  let messages = preparation.messages ?? await adapter.extractMessages();
+  if (adapter.provider === "chatgpt" && options.destination !== "library") {
+    const key = conversationKey(adapter.provider, conversation.url);
+    if (key) {
+      const byId = new Map(messages.map(message => [message.id, message]));
+      const verified = await library<{ order: string[] | null }>({ type: "ARCHIVIST_LIBRARY_VERIFY", key, ids: messages.map(message => message.id) });
+      if (verified.order && byId.size === messages.length) {
+        if (messages.length && !verified.order.length) throw new Error("Tous les messages détectés appartiennent à un autre fil. Rechargez la conversation.");
+        messages = verified.order.map((id, index) => {
+          const message = byId.get(id)!;
+          message.index = index;
+          return message;
+        });
+      }
+    }
+  }
   // In place: each message object is tied to its page element (registerMessageWrapper).
   for (const message of messages) message.capture = version;
   const icons = await inlineFavicons(messages);

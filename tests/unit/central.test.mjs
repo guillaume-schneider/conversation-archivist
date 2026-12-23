@@ -442,7 +442,9 @@ test("browsers share the central base: copies, updates, conflicts and deletions 
   await until(() => /désactivée/.test(chrome.text("settings-status")), "turned off");
   await until(() => /manuelle$/.test(indicator.textContent), "the indicator says syncing is manual");
   const before = version();
-  await chrome.save("2026-12-21T09:00:00.000Z", ["R0", "R1", "R2"], { tag: "c" });
+  // The preceding merge uses the real clock. Later edits must follow that version.
+  const nextVersion = value => new Date(Date.parse(value) + 1000).toISOString();
+  await chrome.save(nextVersion(before), ["R0", "R1", "R2"], { tag: "c" });
   await new Promise(resolve => setTimeout(resolve, 600));
   assert.equal(version(), before, "nothing synced without a click");
   chrome.doc.getElementById("sync-now").click();
@@ -458,7 +460,8 @@ test("browsers share the central base: copies, updates, conflicts and deletions 
   assert.equal(chrome.doc.getElementById("backup-forget").getAttribute("aria-pressed"), "true");
   assert.equal(chrome.doc.getElementById("central-setup").hidden, true, "installed: no install instructions");
   const left = version();
-  await chrome.save("2026-12-22T09:00:00.000Z", ["R0", "R1", "R2", "R3"], { tag: "c" });
+  const returnVersion = nextVersion(left);
+  await chrome.save(returnVersion, ["R0", "R1", "R2", "R3"], { tag: "c" });
   chrome.doc.getElementById("sync-now").click();
   await new Promise(resolve => setTimeout(resolve, 600));
   assert.equal(version(), left, "nothing reaches the base it left");
@@ -467,7 +470,7 @@ test("browsers share the central base: copies, updates, conflicts and deletions 
   chrome.doc.getElementById("change-base").click();
   await until(() => chrome.doc.querySelector("#central-place-list .place") && pressedPlace() === undefined, "places offered, none in use");
   [...chrome.doc.querySelectorAll("#central-place-list .place")].find(button => button.querySelector(".place-path").textContent === moved).click();
-  await until(() => version() >= "2026-12-22T09:00:00.000Z", "synced on return");
+  await until(() => version() >= returnVersion, "synced on return");
   assert.equal(stored().messages.filter(message => message.role === "assistant").at(-1).text, "R3");
   await until(() => indicator.dataset.state === "central", "connected again");
 
@@ -492,8 +495,9 @@ test("browsers share the central base: copies, updates, conflicts and deletions 
   await until(() => !brave.doc.getElementById("settings-view").hidden, "Brave's settings");
   await useDrive(brave, "Brave");
   assert.equal(google.roots(), 1, "Brave found Chrome's folder in Drive");
-  await brave.save("2026-12-23T09:00:00.000Z", ["R0", "R1", "R2", "R3", "Depuis Brave"], { tag: "c" });
-  await until(() => driveEntry().updatedAt >= "2026-12-23T09:00:00.000Z", "Brave's change in Drive");
+  const braveVersion = nextVersion(driveEntry().updatedAt);
+  await brave.save(braveVersion, ["R0", "R1", "R2", "R3", "Depuis Brave"], { tag: "c" });
+  await until(() => driveEntry().updatedAt >= braveVersion, "Brave's change in Drive");
   chrome.doc.getElementById("sync-now").click();
   await until(() => /^10 messages/.test(chrome.figures()), "Chrome receives it");
 

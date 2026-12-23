@@ -1,8 +1,8 @@
 import type { ConversationMetadata } from "../data/schema";
 
-export function extractMetadata(): ConversationMetadata {
+export function extractMetadata(heading: Element | null = document.querySelector("main h1")): ConversationMetadata {
   const title =
-    document.querySelector("main h1")?.textContent?.trim() ||
+    heading?.textContent?.trim() ||
     document.title.replace(/\s*[-|]\s*(ChatGPT|Claude|(?:Google )?Gemini).*$/i, "").trim() ||
     "conversation";
   const language = document.documentElement.lang || undefined;
