@@ -127,13 +127,31 @@ Le banc est un script de développement, hors de l'extension. Ses conversations 
 
 | Étape | Contenu | État |
 |---|---|---|
-| M1 | Le banc d'essai, et un premier relevé sur la version 1 | En partie : le banc est prêt ([bench/memoire](../bench/memoire/README.md)) ; le relevé attend le corpus et les questions |
+| M1 | Le banc d'essai, et un premier relevé sur la version 1 | Fait le 23 décembre 2026 ([bench/memoire](../bench/memoire/README.md)) : voir « Premier relevé » plus bas |
 | M2 | La connaissance hors de la mémoire : les fils reliés passent de la mémoire (`links`) à la conversation ; `filId`, « Consolider », « Relier » et « En faire un fil » depuis un élément disparaissent ; à l'envoi, deux blocs, la mémoire et la connaissance, chacun sous son nom ; une mémoire déjà enregistrée est convertie à la lecture. Avant M3 : une mémoire qu'on peut refaire ne doit rien garder de ce que la personne a choisi | À faire |
 | M3 | Les passes par deltas, appliquées seules : couverture à la fin de la tranche lue, éléments épinglés, passes annulables ; la vérification de chaque élément contre ses citations, et l'écart des doublons. La file des propositions de la mémoire disparaît ; « À examiner » ne garde que la contradiction avec un élément épinglé et « Séparer » | À faire |
 | M4 | « Où on en est », « porté par », la nature « piste écartée » | À faire |
-| M5 | Ce que reçoit une passe, borné ; les tranches coupées entre deux échanges ; la consolidation | À faire |
+| M5 | Ce que reçoit une passe, borné ; les tranches coupées entre deux échanges, comptées avec tout ce qui part et la place de la réponse ; la consolidation ; à l'envoi, un partage qui ne sacrifie pas les passages rappelés à la mémoire | À faire |
 | M6 | Le rattrapage d'un site par la mémoire | À faire |
 | M7 | Selon le banc : proposer une API quand le modèle local échoue ; un rappel par le sens (embeddings calculés sur la machine) | À faire |
+
+### Premier relevé, version 1 (23 décembre 2026)
+
+Trois conversations de 22 000 à 56 000 tokens, 34 questions sur leurs premiers messages. Réponses de GPT-5.4 mini (brèves, effort moyen), jugées par GPT-5.4 mini ; petit moteur simulé de 8 192 tokens (6 144 pour l'envoi) ; mémoire construite comme si la personne acceptait toutes les propositions.
+
+| Ce qui part | Score sur 34 | Tokens moyens |
+|---|---|---|
+| La conversation entière | 34 (100 %) | 34 315 |
+| Les derniers échanges seuls | 22,5 (66 %) | 5 623 |
+| Mémoire par Qwen3 8B | 23,5 (69 %) | 5 760 |
+| Mémoire par Qwen3 14B | 22,5 (66 %) | 5 816 |
+| Mémoire par GPT-5.5 | 26,5 (78 %) | 4 812 |
+
+- Avec un modèle frontière, la mémoire rend environ un tiers de ce que la coupe fait perdre ; avec un modèle local, presque rien : citations introuvables (jusqu'à 18 sur une conversation), mémoires de 2 à 5 éléments.
+- Les faits du début (de quoi on parle, un chiffre de l'offre) manquent aux trois mémoires : la version 1 retient des décisions plus que des faits.
+- **Les tranches sous-estiment ce qui part** : elles ne comptent pas les deux messages d'avant ni la place de la réponse. Jusqu'à 10 tranches sur 15 dépassaient le budget, et une demande de 8 100 tokens dans une fenêtre de 8 192 a fait échouer le modèle local. À reprendre dans M5.
+- **La mémoire peut évincer mieux qu'elle** : sur une conversation, la mémoire de GPT-5.5 fait moins bien que les derniers échanges seuls (8 contre 9,5), parce que sa place est prise aux passages rappelés, qui contenaient la réponse mot pour mot. À reprendre dans M3 (une mémoire dense en faits) et M5 (le partage à l'envoi).
+- La lecture du plafond a servi : au premier essai, la conversation entière n'obtenait que 10 sur 12 sur une conversation ; réponses trop longues, juge trop strict et deux questions ambiguës dans le temps, corrigés avant ce relevé.
 
 Les propositions de brins et de fils (bilan de fin de tour, « Extraire », « Tirer les fils ») ne font pas partie de ce plan : elles sont la semi-automatisation de la connaissance ([fils.md](fils.md), [moteurs.md](moteurs.md), [analyste.md](produit/analyste.md)).
 
