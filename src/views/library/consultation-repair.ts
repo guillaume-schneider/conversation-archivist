@@ -1,6 +1,8 @@
+import "./consultation-repair.css";
+import { providerIcon } from "../../shared/provider-icons";
 import { conversationKey } from "../../data/conversation-key";
 import { listArchives, readArchive } from "../../data/store";
-import { messageRevision, save, sites, type Answer, type Consultation, type Turn } from "../../data/consultations";
+import { messageRevision, save, sites, turnParts, type Answer, type Consultation, type Turn } from "../../data/consultations";
 import type { StoredArchive } from "../../data/schema";
 import { webProviders } from "../../shared/web-providers";
 import { action } from "./consultation-reader";
@@ -32,10 +34,22 @@ export function repairDialog(host: HTMLElement, row: Consultation, turn: Turn, a
   if (!answer.site) return;
   const popup = document.createElement("dialog");
   const title = "Réparer la réponse de " + sites[answer.site];
+  popup.className = "base-dialog repair-dialog";
   popup.setAttribute("aria-label", title);
-  popup.innerHTML = '<h3></h3><p></p><p><label>Conversation archivée <select></select></label></p><p><label>Réponse à rattacher <select></select></label></p><blockquote></blockquote><p role="status"></p>';
-  popup.querySelector("h3")!.textContent = title;
-  popup.querySelector("p")!.textContent = "Question de ce tour · " + turn.question.slice(0, 300);
+  popup.innerHTML = `
+    <header class="base-dialog-head"><span class="repair-provider" aria-hidden="true"></span><h2></h2></header>
+    <div class="repair-fields">
+      <details class="repair-question"><summary>Question de ce tour</summary><p></p></details>
+      <div class="repair-archive"><label for="repair-thread">Conversation archivée</label></div>
+      <select id="repair-thread"></select>
+      <label>Réponse à rattacher<select></select></label>
+      <blockquote aria-label="Aperçu de la réponse"></blockquote>
+      <p role="status"></p>
+    </div>
+    <footer></footer>`;
+  popup.querySelector(".repair-provider")!.innerHTML = providerIcon(answer.site);
+  popup.querySelector("h2")!.textContent = title;
+  popup.querySelector(".repair-question p")!.textContent = turnParts(turn).ask.trim() || turn.question;
   const [threads, messages] = popup.querySelectorAll("select");
   if (!threads || !messages) return;
   const preview = popup.querySelector("blockquote")!;
@@ -104,7 +118,10 @@ export function repairDialog(host: HTMLElement, row: Consultation, turn: Turn, a
   }
   threads.onchange = () => void read();
   messages.onchange = show;
-  popup.append(refresh, cancel, apply);
+  refresh.className = "repair-refresh";
+  apply.className = "repair-apply";
+  popup.querySelector(".repair-archive")!.append(refresh);
+  popup.querySelector("footer")!.append(cancel, apply);
   host.append(popup);
   popup.showModal();
   void load();

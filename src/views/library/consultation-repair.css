@@ -1,0 +1,28 @@
+dialog.repair-dialog {
+  box-sizing: border-box;
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  background: var(--surface);
+  box-shadow: 0 18px 50px #0812102e;
+  font: 14px/1.45 system-ui, sans-serif;
+}
+.repair-dialog .base-dialog-head { justify-content: flex-start; padding: 20px 22px 16px; border-bottom: 1px solid var(--border); }
+.repair-provider { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 8px; background: var(--bg); }
+.repair-provider svg { width: 21px; height: 21px; }
+.repair-fields { display: grid; gap: 8px; padding: 18px 22px; }
+.repair-fields label { font-weight: 600; }
+.repair-fields select { display: block; width: 100%; min-width: 0; box-sizing: border-box; text-overflow: ellipsis; }
+.repair-fields label select { margin-top: 6px; font-weight: normal; }
+.repair-archive { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.repair-archive .repair-refresh { padding: 2px 0; color: var(--accent); background: none; border: 0; text-decoration: underline; font-size: 13px; }
+.repair-question { margin-bottom: 6px; color: var(--text-muted); }
+.repair-question summary { width: fit-content; cursor: pointer; }
+.repair-question p, .repair-fields blockquote { overflow-wrap: anywhere; white-space: pre-wrap; max-height: 9rem; overflow: auto; }
+.repair-question p { margin: 8px 0 0; }
+.repair-fields blockquote { margin: 5px 0 0; padding: 10px 14px; border-inline-start: 3px solid var(--accent-line); background: var(--bg); }
+.repair-fields [role=status] { margin: 2px 0 0; color: var(--text-muted); }
+.repair-fields blockquote:empty, .repair-fields [role=status]:empty { display: none; }
+.repair-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--border); }
+.repair-dialog button.repair-apply { color: white; background: var(--accent-solid); border-color: var(--accent-line); font-weight: 600; }
+.repair-dialog button.repair-apply:enabled:hover { background: var(--accent-solid-hover); }
