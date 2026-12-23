@@ -1,0 +1,11 @@
+# Normalize line endings to LF across OSes so parallel agents on Windows/macOS/Linux
+# never produce noisy CRLF/LF merge conflicts.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.zip binary
+*.woff2 binary

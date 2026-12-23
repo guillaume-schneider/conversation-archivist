@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
-import { build } from "vite";
+import { bundleCode } from "./bundle.mjs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,20 +16,12 @@ const modules = {};
 let libraryBundle;
 before(async () => {
   for (const name of ["capture/agents/claude-code", "sync/agent-import", "data/store"]) {
-    const result = await build({
-      configFile: false, logLevel: "silent",
-      build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
-    });
-    const code = result.output.find(entry => entry.type === "chunk").code;
+    const code = await bundleCode(name, "es");
     modules[name] = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
     // A second store, for a test of its own: the first keeps the database it opened.
     if (name === "data/store") modules.store2 = await import("data:text/javascript;base64," + Buffer.from(code + "\n// 2").toString("base64"));
   }
-  const result = await build({
-    configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/views/library/library.ts", output: { format: "iife", inlineDynamicImports: true } } }
-  });
-  libraryBundle = result.output.find(entry => entry.type === "chunk").code;
+  libraryBundle = await bundleCode("views/library/library", "iife");
 });
 
 const S = "11111111-2222-3333-4444-555555555555";

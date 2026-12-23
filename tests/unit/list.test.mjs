@@ -4,25 +4,14 @@ import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
-import { build } from "vite";
+import { bundleCode } from "./bundle.mjs";
 
 const bundles = {};
-const modules = {};
-const bundle = async (name, format) => {
-  const result = await build({
-    configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", preserveEntrySignatures: "strict", output: { format, inlineDynamicImports: true } } }
-  });
-  return result.output.find(entry => entry.type === "chunk").code;
-};
 before(async () => {
-  for (const name of ["background/service-worker", "views/library/library"]) bundles[name] = await bundle(name, "iife");
+  for (const name of ["background/service-worker", "views/library/library"]) bundles[name] = await bundleCode(name, "iife");
   // The merge, the search and the export run against their own IndexedDB, like another page would.
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
-  for (const name of []) {
-    modules[name] = await import("data:text/javascript;base64," + Buffer.from(await bundle(name, "es")).toString("base64"));
-  }
 });
 
 const message = (id, role, text) => ({ id, index: 0, role, text, markdown: text, html: "<p>" + text + "</p>", sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] });

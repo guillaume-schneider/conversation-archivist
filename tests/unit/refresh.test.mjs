@@ -4,17 +4,11 @@ import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
-import { build } from "vite";
+import { bundleCode } from "./bundle.mjs";
 
 const bundles = {};
 before(async () => {
-  for (const name of ["capture/content-script", "background/service-worker", "views/library/library"]) {
-    const result = await build({
-      configFile: false, logLevel: "silent",
-      build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
-    });
-    bundles[name] = result.output.find(entry => entry.type === "chunk").code;
-  }
+  for (const name of ["capture/content-script", "background/service-worker", "views/library/library"]) bundles[name] = await bundleCode(name, "iife");
 });
 
 test("the archives page opens a conversation in its own window, updates it and closes it", async t => {

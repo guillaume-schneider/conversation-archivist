@@ -3,20 +3,13 @@ import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
-import { build } from "vite";
+import { bundleCode, loadModule } from "./bundle.mjs";
 
 const bundles = {};
 let search;
 before(async () => {
-  const bundle = async (input, format) => {
-    const result = await build({
-      configFile: false, logLevel: "silent",
-      build: { write: false, minify: false, rollupOptions: { input, preserveEntrySignatures: "strict", output: { format, inlineDynamicImports: true } } }
-    });
-    return result.output.find(entry => entry.type === "chunk").code;
-  };
-  search = await import("data:text/javascript;base64," + Buffer.from(await bundle("src/data/search.ts", "es")).toString("base64"));
-  for (const name of ["background/service-worker", "views/library/library"]) bundles[name] = await bundle("src/" + name + ".ts", "iife");
+  search = await loadModule("src/data/search.ts");
+  for (const name of ["background/service-worker", "views/library/library"]) bundles[name] = await bundleCode(name, "iife");
 });
 
 function archive(key, title, texts, updatedAt = "2026-12-18T10:00:00.000Z") {

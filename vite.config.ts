@@ -1,4 +1,5 @@
 import { build, defineConfig, type Plugin } from "vite";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
@@ -31,6 +32,7 @@ function contentScript(): Plugin {
         if (!chunk || chunk.type !== "chunk") throw new Error(name + " build produced no chunk");
         this.emitFile({ type: "asset", fileName: "assets/" + name + ".js", source: chunk.code });
       }
+      this.emitFile({ type: "asset", fileName: "manifest.json", source: readFileSync(resolve(__dirname, "manifest.json"), "utf8") });
     }
   };
 }

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
-import { build } from "vite";
+import { bundleCode, loadModule } from "./bundle.mjs";
 
 const bundles = {};
 const modules = {};
@@ -12,18 +12,10 @@ before(async () => {
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
   for (const name of ["data/fils", "data/store", "sync/memory-folder", "views/export/fil-exporter", "views/export/fils-markdown", "views/library/fil-proposals", "views/library/fil-proposals-dialog"]) {
-    const result = await build({
-      configFile: false, logLevel: "silent",
-      build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
-    });
-    modules[name] = await import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64"));
+    modules[name] = await loadModule(name);
   }
   for (const name of ["background/service-worker", "views/library/library"]) {
-    const result = await build({
-      configFile: false, logLevel: "silent",
-      build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
-    });
-    bundles[name] = result.output.find(entry => entry.type === "chunk").code;
+    bundles[name] = await bundleCode(name, "iife");
   }
 });
 

@@ -5,24 +5,16 @@ import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { strFromU8, unzipSync } from "fflate";
 import { JSDOM } from "jsdom";
-import { build } from "vite";
+import { bundleCode, loadModule } from "./bundle.mjs";
 
 const bundles = {};
 let merge;
 let fingerprints;
 before(async () => {
-  const bundle = async (input, format) => {
-    const result = await build({
-      configFile: false, logLevel: "silent",
-      build: { write: false, minify: false, rollupOptions: { input, preserveEntrySignatures: "strict", output: { format, inlineDynamicImports: true } } }
-    });
-    return result.output.find(entry => entry.type === "chunk").code;
-  };
-  const code = await bundle("src/data/merge.ts", "es");
-  merge = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
-  fingerprints = await import("data:text/javascript;base64," + Buffer.from(await bundle("src/data/fingerprint.ts", "es")).toString("base64"));
+  merge = await loadModule("src/data/merge.ts");
+  fingerprints = await loadModule("src/data/fingerprint.ts");
   for (const name of ["capture/content-script", "background/service-worker", "views/library/library", "views/popup/popup"]) {
-    bundles[name] = await bundle("src/" + name + ".ts", "iife");
+    bundles[name] = await bundleCode(name, "iife");
   }
 });
 
