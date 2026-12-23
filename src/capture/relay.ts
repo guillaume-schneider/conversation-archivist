@@ -293,7 +293,7 @@ export async function relaySend(provider: Provider, text: string, count: () => P
 
 /** The model the site will answer with, as its picker shows it. */
 export function currentModel(provider: Provider): string | undefined {
-  const picker = first<HTMLElement>(relayControls(provider).model);
+  const picker = provider === "deepseek" ? pickers(provider)?.[0] : first<HTMLElement>(relayControls(provider).model);
   if (!picker) return undefined;
   const label = picker.getAttribute("aria-label")?.match(/(?:^Model|^Modèle|current mode|actuellement|currently)\s*:?\s*(.+)$/i)?.[1];
   return clean(label ?? visibleText(picker)) || undefined;
@@ -314,6 +314,7 @@ export function visibleText(element: Element): string {
 
 /** What the site's menu offers: its models, and how hard they think when the site lets you say. */
 export interface RelayChoices {
+  defaultOnly?: boolean;
   current?: string;
   models: RelayModel[];
   power?: { current?: string; levels: RelayModel[] };
@@ -323,9 +324,10 @@ export interface RelayChoices {
 
 /** The models and power levels the site offers: its menu opened, read, and closed again. */
 function deepSeekThinking(): { button: HTMLElement; label: string; on: boolean } | undefined {
-  const button = Array.from(document.querySelectorAll<HTMLElement>('button[aria-pressed], [role="button"][aria-pressed]'))
-    .find(each => /^deepthink\b/i.test(visibleText(each).trim()));
-  return button ? { button, label: clean(visibleText(button)), on: button.getAttribute("aria-pressed") === "true" } : undefined;
+  const button = Array.from(document.querySelectorAll<HTMLElement>('button, [role="button"], .ds-toggle-button'))
+    .find(each => !each.closest('[item-key]') && /^deep\s*think\b/i.test(visibleText(each).trim()) &&
+      (each.hasAttribute("aria-pressed") || each.hasAttribute("aria-checked") || each.classList.contains("ds-toggle-button")));
+  return button ? { button, label: clean(visibleText(button)), on: button.getAttribute("aria-pressed") === "true" || isChecked(button) || button.classList.contains("ds-toggle-button--selected") || button.classList.contains("ds-toggle-button--active") } : undefined;
 }
 
 export async function relayModels(provider: Provider): Promise<RelayChoices> {
@@ -336,13 +338,15 @@ export async function relayModels(provider: Provider): Promise<RelayChoices> {
   }
   // The menu with the models first; a picker with only the power (ChatGPT's compact one) otherwise.
   const read = (needModels: boolean) => inModelMenus(provider, async (menu, found) => {
+    if (found.defaultOnly) return { models: [], defaultOnly: true };
     const models = found.models.map(model).filter(each => each.label);
     if (needModels ? !models.length : !found.power) return undefined;
     const levels = await powerLevels(menu, found.power);
     // The menu's own name for the model first: the picker may word it otherwise (Gemini's « Gemini Neon »).
     // Without models in the menu, the picker's words are no model's name (ChatGPT's « Select effort »).
-    const current = models.find(each => each.selected)?.label ?? (models.length ? currentModel(provider) : undefined);
-    const level = levels.find(each => each.selected)?.label;
+    const pickerLabel = currentModel(provider);
+    const current = models.find(each => each.selected)?.label ?? (models.length && (provider !== "mistral" || models.some(each => each.label === pickerLabel)) ? pickerLabel : undefined);
+    const level = levels.find(each => each.selected)?.label ?? levels.find(each => each.label === pickerLabel)?.label;
     return {
       ...(current ? { current } : {}),
       models,
@@ -434,7 +438,7 @@ async function inModelMenus<T>(
     if (!menu) continue;
     opened = true;
     try {
-      const result = await use(menu, readMenu(menu));
+      const result = await use(menu, readMenu(menu, provider));
       if (result !== undefined) return result;
     } finally {
       await closeMenus();
@@ -461,6 +465,15 @@ export function pickers(provider: Provider): HTMLElement[] | undefined {
       // a selector this browser does not know
     }
   }
+  if (provider === "deepseek") {
+    for (const button of document.querySelectorAll<HTMLElement>('button, [role="button"], [role="combobox"], .ds-dropdown-trigger')) {
+      if (button.closest('[item-key], nav, aside, [role="menu"], [role="listbox"], .ds-dropdown-menu') || found.includes(button)) continue;
+      if (/^(instant|expert|flash|pro)$/i.test(visibleText(button).trim()) &&
+          !button.matches('[aria-haspopup], [role="combobox"], .ds-dropdown-trigger')) continue;
+      const name = clean(button.getAttribute("aria-label") || visibleText(button));
+      if (/^(?:(?:select|choose|changer de) (?:model|modèle)|deepseek[- ](?:v\d|r\d)|instant$|expert$|flash$|pro$)/i.test(name)) found.push(button);
+    }
+  }
   return found.length ? found : undefined;
 }
 
@@ -474,19 +487,24 @@ const POWER = /^(effort|power|puissance|niveau de réflexion|niveau d.effort|ré
 
 /** The menu's models, and its power control: a group of levels, a slider, or a submenu. */
 interface MenuRead {
+  defaultOnly?: boolean;
   models: HTMLElement[];
   power?: PowerControl;
 }
 
-export function readMenu(menu: Element): MenuRead {
+export function readMenu(menu: Element, provider?: Provider): MenuRead {
   const radios = Array.from(menu.querySelectorAll<HTMLElement>("[role='menuitemradio'], [role='option']"));
-  const levels = radios.filter(item => POWER.test(groupName(item)));
+  const entries = menuItems(menu, provider === "mistral");
+  const offer = /^(?:upgrade\b|access (?:the )?(?:top|best) ai models\b|accéde[rz] aux meilleurs modèles\b|passer à (?:pro|l.offre)\b)/i;
+  const available = provider === "perplexity" || provider === "mistral" ? entries.filter(item => !offer.test(itemLabel(item))) : entries;
+  const levels = provider === "mistral" ? available.filter(item => /^(fast|think|rapide|réflexion)$/i.test(itemLabel(item))) : radios.filter(item => POWER.test(groupName(item)));
   // Not a level, nor the entry holding a slider (ChatGPT's « Power »).
-  const models = menuItems(menu).filter(item => !levels.includes(item) && !item.querySelector("[role='slider']"));
+  const models = available.filter(item => !levels.includes(item) && !item.querySelector("[role='slider']"));
   if (levels.length) return { models, power: { kind: "radios", items: levels } };
   const slider = menu.querySelector<HTMLElement>("[role='slider']");
   if (slider) return { models, power: { kind: "slider", slider } };
   const trigger = Array.from(menu.querySelectorAll<HTMLElement>("[role='menuitem']")).find(item => isSubmenu(item) && POWER.test(itemLabel(item)));
+  if (provider === "perplexity" && !models.length && entries.some(item => offer.test(itemLabel(item)))) return { models, defaultOnly: true };
   return { models, ...(trigger ? { power: { kind: "submenu" as const, trigger } } : {}) };
 }
 
@@ -582,8 +600,8 @@ export async function openSubmenu(menu: Element, trigger: HTMLElement): Promise<
   return { items: [] };
 }
 
-export const MENU = "[role='menu'], [role='listbox']";
-export const MENU_ITEM = "[role='menuitemradio'], [role='menuitem'], [role='option']";
+export const MENU = "[role='menu'], [role='listbox'], .ds-dropdown-menu";
+export const MENU_ITEM = "[role='menuitemradio'], [role='menuitem'], [role='option'], .ds-dropdown-menu-option";
 
 /** Opens the model menu as a pointer would (some menus ignore a bare click), or by keyboard. */
 export async function openModelMenu(picker: HTMLElement): Promise<HTMLElement | undefined> {
@@ -610,13 +628,13 @@ export async function openModelMenu(picker: HTMLElement): Promise<HTMLElement | 
  * The menu's model entries: its choices if it has any, and not the ones opening another menu (« Niveau de réflexion », « Older models »),
  * nor links or offers to upgrade, nor disabled ones.
  */
-function menuItems(menu: Element): HTMLElement[] {
+function menuItems(menu: Element, mixedRoles = false): HTMLElement[] {
   // Where the menu has choices, only they are models: ChatGPT's also holds a header and a « Power » slider.
   const radios = menu.querySelectorAll<HTMLElement>("[role='menuitemradio'], [role='option']");
-  return Array.from(radios.length ? radios : menu.querySelectorAll<HTMLElement>(MENU_ITEM)).filter(item => {
+  return Array.from(radios.length && !mixedRoles ? radios : menu.querySelectorAll<HTMLElement>(MENU_ITEM)).filter(item => {
     if (isSubmenu(item)) return false;
     if (/upsell|upgrade/i.test((item.getAttribute("data-test-id") ?? "") + (item.getAttribute("data-testid") ?? ""))) return false;
-    return !item.closest("a[href]") && item.getAttribute("aria-disabled") !== "true";
+    return !item.matches(":disabled, [data-disabled]") && !item.closest("a[href]") && item.getAttribute("aria-disabled") !== "true";
   });
 }
 

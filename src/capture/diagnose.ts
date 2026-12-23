@@ -110,7 +110,7 @@ export async function relayDiagnose(provider: Provider, messages?: () => Promise
     }
     try {
       dump(menu, 2, out);
-      const read = readMenu(menu);
+      const read = readMenu(menu, provider);
       out.push("   Lu par l’extension : modèles [" + read.models.map(item => (isChecked(item) ? "✓ " : "") + (itemLabel(item) || "?")).join(" | ") +
         "], puissance : " + (read.power ? read.power.kind : "aucune"));
       if (read.power) {

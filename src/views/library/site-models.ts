@@ -9,7 +9,7 @@ import type { RelayChoices } from "../../capture/relay";
 const KEY = "archivist.siteModels.";
 
 export function rememberChoices(site: string, choices: RelayChoices): void {
-  if (!choices.models.length && !choices.power) return;
+  if (!choices.models.length && !choices.power && !choices.defaultOnly) return;
   const kept: RelayChoices = {
     ...(choices.current ? { current: choices.current } : {}),
     models: choices.models.map(({ label, detail }) => ({ label, ...(detail ? { detail } : {}), selected: false })),

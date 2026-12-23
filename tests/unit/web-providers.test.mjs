@@ -5,7 +5,7 @@ import { loadModule } from "./bundle.mjs";
 
 const { getAdapter } = await loadModule("capture/adapter-registry");
 const { conversationKey } = await loadModule("data/conversation-key");
-const { relayConnection, relaySend, relayModels, relayChoosePower } = await loadModule("capture/relay");
+const { readMenu, pickers, relayConnection, relaySend, relayModels, relayChoosePower } = await loadModule("capture/relay");
 const { validTurn } = await loadModule("sync/consultations");
 
 const cases = [
@@ -16,7 +16,7 @@ const cases = [
 
 function page(t, url, html) {
   const w = new JSDOM('<main>' + html + '</main>', { url }).window;
-  const names = ["window", "document", "location", "Node", "NodeFilter", "Element", "HTMLElement", "HTMLAnchorElement", "HTMLTextAreaElement", "HTMLInputElement", "XMLSerializer", "DOMParser", "InputEvent", "KeyboardEvent"];
+  const names = ["window", "document", "location", "Node", "NodeFilter", "Element", "HTMLElement", "HTMLAnchorElement", "HTMLTextAreaElement", "HTMLInputElement", "XMLSerializer", "DOMParser", "InputEvent", "KeyboardEvent", "MouseEvent"];
   const original = new Map(names.map(name => [name, globalThis[name]]));
   for (const name of names) globalThis[name] = name === "window" ? w : w[name];
   const style = globalThis.getComputedStyle;
@@ -24,6 +24,34 @@ function page(t, url, html) {
   t.after(() => { for (const [name, value] of original) globalThis[name] = value; globalThis.getComputedStyle = style; w.close(); });
   return w;
 }
+
+test("provider menus distinguish models, effort and subscription offers", t => {
+  const w = page(t, "https://chat.mistral.ai/", '<div role="menu"></div>');
+  const menu = w.document.querySelector('[role=menu]');
+  menu.innerHTML = ["Fast", "Think", "Upgrade", "Mistral 5 Flash"].map(name => '<button role="menuitem">' + name + '</button>').join("");
+  const read = readMenu(menu, "mistral");
+  assert.deepEqual(read.models.map(item => item.textContent), ["Mistral 5 Flash"]);
+  assert.deepEqual(read.power.items.map(item => item.textContent), ["Fast", "Think"]);
+  menu.innerHTML = '<button role="menuitem">Access the top AI models</button>';
+  assert.equal(readMenu(menu, "perplexity").defaultOnly, true);
+  menu.outerHTML = '<div role="button">DeepSeek V4 Flash</div>';
+  assert.equal(pickers("deepseek")[0].textContent, "DeepSeek V4 Flash");
+});
+
+test("DeepSeek reads a custom dropdown and closes it after reading", async t => {
+  const w = page(t, "https://chat.deepseek.com/", '<textarea id="chat-input"></textarea><div role="button">DeepSeek V4 Flash</div>');
+  w.document.querySelector('[role=button]').addEventListener("pointerdown", () => {
+    const menu = w.document.createElement("div");
+    menu.className = "ds-dropdown-menu";
+    menu.innerHTML = '<div class="ds-dropdown-menu-option">DeepSeek V4 Flash</div><div class="ds-dropdown-menu-option">DeepSeek V4 Pro</div>';
+    menu.onkeydown = event => { if (event.key === "Escape") menu.remove(); };
+    w.document.body.append(menu);
+  });
+  const choices = await relayModels("deepseek");
+  assert.deepEqual(choices.models.map(item => item.label), ["DeepSeek V4 Flash", "DeepSeek V4 Pro"]);
+  assert.equal(choices.current, "DeepSeek V4 Flash");
+  assert.equal(w.document.querySelector(".ds-dropdown-menu"), null);
+});
 
 for (const [provider, url, turns, composer] of cases) {
   test(provider + " captures its questions, formatted answers and citations, and verifies the account", async t => {

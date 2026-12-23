@@ -4020,7 +4020,7 @@ function openSiteWho(session: RelaySession): void {
         modelCache = { session, ...choices };
         showModelLabel();
         showRelayState(relayForm.dataset.hint ?? "");
-        if (!choices.models.length && !choices.power) throw new Error(choices.seen?.length ? "aucun modèle dans les menus du site ; boutons essayés : " + choices.seen.join(", ") : "aucun modèle dans le menu du site");
+        if (!choices.models.length && !choices.power && !choices.defaultOnly) throw new Error(choices.seen?.length ? "aucun modèle dans les menus du site ; boutons essayés : " + choices.seen.join(", ") : "aucun modèle dans le menu du site");
       } catch (error) {
         if (relay === session) showRelayState("Modèles illisibles : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
         throw error;

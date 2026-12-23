@@ -480,7 +480,7 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
         // On the site's own conversation, the model in use is checked, not « Celui du site ».
         const live = panel.live === engine.id;
         const shown = model ?? (live ? menu.current : undefined);
-        models.append(...(live ? [] : [radio("Celui du site", menu.current, !model, "model", () => chooseModel(undefined))]),
+        models.append(...(live && menu.models.length ? [] : [radio("Celui du site", menu.current, !model, "model", () => chooseModel(undefined))]),
           ...menu.models.map(each => radio(each.label, each.detail, each.label === shown, "model", () => chooseModel(each.label))));
         if (menu.power?.levels.length) {
           const current = menu.power.current;
