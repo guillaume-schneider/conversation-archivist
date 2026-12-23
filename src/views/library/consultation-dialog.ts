@@ -1,3 +1,4 @@
+import { repairDialog } from "./consultation-repair";
 import { startComparisonBrins, endBrins } from "./brin-reader";
 import { drawReview, keepPassage, reviewEngine, reviewSettings, reviewed, runReview, type ReviewRun } from "./consultation-review";
 import components from "../export/components.css?raw";
@@ -195,7 +196,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       input.disabled = picker.disabled = close.disabled = busy;
       remove.hidden = rename.hidden = !row.turns.length;
       remove.disabled = rename.disabled = busy;
-      for (const button of history.querySelectorAll<HTMLButtonElement>(".compare-target, .compare-analyst, .compare-ask")) button.disabled = busy;
+      for (const button of history.querySelectorAll<HTMLButtonElement>(".compare-target, .compare-analyst, .compare-ask, .compare-repair")) button.disabled = busy;
       stop.hidden = !run;
       models.update(loading || analysing);
       insert.hidden = !row.turns.length;
@@ -392,7 +393,16 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
         ask.title = "Interroger l’analyste sur la sélection ou la réponse";
         ask.setAttribute("aria-label", ask.title);
         ask.onmousedown = event => event.preventDefault();
+        const repair = action("Réparer…", () => {
+          if (run || loading || analysing) return;
+          repairDialog(dialog, row, turn, answer, () => {
+            footer.querySelector(".compare-bar")?.remove();
+            draw();
+            update();
+          });
+        }, "compare-repair");
         footer.append(link, ask, target);
+        if (answer.site) footer.append(repair);
         if (!analystEnabled) ask.remove();
         card.append(footer);
         const render = streamAnswer(body, answer, measure);
