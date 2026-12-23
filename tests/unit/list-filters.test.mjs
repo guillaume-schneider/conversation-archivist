@@ -69,6 +69,13 @@ test("filterListItems filters by sources, properties, and period", () => {
   assert.deepEqual(keys(filters.filterListItems(items, { ...filters.EMPTY_FILTERS, period: "30d" }, dialogues, now)), ["gemini:1", "chatgpt:1", "claude:1", "c1"]);
   assert.deepEqual(keys(filters.filterListItems(items, { ...filters.EMPTY_FILTERS, period: "year" }, dialogues, now)), ["gemini:1", "chatgpt:1", "claude:1", "c1"]);
   assert.deepEqual(keys(filters.filterListItems(items, { ...filters.EMPTY_FILTERS, images: true, analyst: true }, dialogues, now)), ["c1"]);
+
+  // URL round-trip
+  const params = new URLSearchParams();
+  filters.writeFiltersToParams(params, { sources: ["gemini", "claude"], images: true, files: false, analyst: true, brins: false, period: "7d" });
+  assert.equal(params.toString(), "source=gemini%2Cclaude&images=1&analyst=1&period=7d");
+  assert.deepEqual(filters.filtersFromParams(params), { sources: ["gemini", "claude"], images: true, files: false, analyst: true, brins: false, period: "7d" });
+  assert.deepEqual(filters.filtersFromParams(new URLSearchParams("source=invalid,chatgpt&period=nope")), { ...filters.EMPTY_FILTERS, sources: ["chatgpt"] });
 });
 
 test("the archives page filters the list by source, property, and search together", async t => {
@@ -190,10 +197,22 @@ test("the archives page filters the list by source, property, and search togethe
   activeBar.querySelector('[data-active-period="today"]').click();
   await until(() => titles().length === 3, "period cleared");
 
-  // Clicking a row's provider badge filters by that source without opening the reader
+  // Clicking a row's provider badge filters by that source without opening the reader, and persists in URL
   const claudeBadge = [...doc.querySelectorAll("#archives .archive")].find(el => el.querySelector(".title").textContent === "Recette ramen").querySelector(".provider");
   claudeBadge.click();
   await until(() => titles().join() === "Recette ramen", () => "provider badge click: " + titles().join());
   assert.equal(doc.getElementById("reader").hidden, true, "did not open reader");
   assert.ok(activeBar.querySelector('[data-active-source="claude"]'));
+  assert.equal(new URL(page.location.href).searchParams.get("source"), "claude", "persisted in URL");
+
+  // Clear filter, test quick sort inside popover, and test '/' shortcut to focus search
+  activeBar.querySelector('[data-active-source="claude"]').click();
+  await until(() => titles().length === 3, "cleared filter");
+  assert.equal(page.location.search, "", "URL cleaned when filters cleared");
+  popover.querySelector('[data-filter-sort="title"]').click();
+  await until(() => titles().join() === "Budget Kyoto,Recette ramen,Voyage Kyoto", () => "sorted by title: " + titles().join());
+  assert.equal(doc.getElementById("list-sort").value, "title", "synced with settings sort");
+
+  doc.body.dispatchEvent(new page.KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+  assert.equal(doc.activeElement, field, "'/' shortcut focuses the search input");
 });

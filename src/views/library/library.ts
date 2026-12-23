@@ -61,7 +61,8 @@ import {
 } from "../../data/folders";
 import { checkText, held, RefreshSession, refreshText } from "./refresh";
 import { liveResponse, markArchived } from "./live-writer";
-import { LIST_DEFAULTS, LIST_KEY, LIST_SHOWN, LIST_SORTS, listPrefs, saveListPrefs, sortSummaries, type ListPrefs, type ListSort } from "./list-prefs";
+import { sortSummaries, type ListPrefs } from "./list-prefs";
+import { initListPrefsUi } from "./list-prefs-ui";
 import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, type RelayProgress } from "./relay";
 import type { RelayChoices } from "../../capture/relay";
 import { readerStyles } from "../export/reader-styles";
@@ -80,7 +81,7 @@ import { filsOf, listFils, type Fil } from "../../data/fils";
 import { inFolder, isFilFilter, renderFils } from "./fil-view";
 import { openFilProposals } from "./fil-proposals-dialog";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
-import { EMPTY_FILTERS, filterListItems, hasActiveFilters, renderListFilters, toggleSourceFilter, type ListFilters } from "./list-filters";
+import { EMPTY_FILTERS, filterListItems, filtersFromParams, hasActiveFilters, renderListFilters, toggleSourceFilter, writeFiltersToParams, type ListFilters } from "./list-filters";
 import { searchArchive, searchTerms, type ArchiveMatch } from "../../data/search";
 import { getSetting, getSummary, setSetting, listArchives, readArchive, readFiles, refreshCache, renameArchive, saveArchive, type StoredFile } from "../../data/store";
 import { refreshDerived } from "../../render/derived";
@@ -95,8 +96,9 @@ type Format = "zip" | "markdown" | "ai" | "ai-copy" | "html" | "json";
 
 const providers = providerNames;
 const list = byId("archives");
-/** What each row of the list shows (« Paramètres », list-prefs.ts). */
-let shownPrefs: ListPrefs = listPrefs();
+/** What each row of the list shows (« Paramètres », list-prefs-ui.ts). */
+const listPrefsUi = initListPrefsUi(byId, list, () => void renderList());
+const shownPrefs = (): ListPrefs => listPrefsUi.get();
 /** Active filters under the list search bar (list-filters.ts). */
 let activeFilters: ListFilters = { ...EMPTY_FILTERS };
 
@@ -235,6 +237,16 @@ function setFilterPopoverOpen(open: boolean): void {
   filterPopover.hidden = !open;
   filterToggle.setAttribute("aria-expanded", String(open));
 }
+function setActiveFilters(next: ListFilters): void {
+  activeFilters = next;
+  if (!byId("list-view").hidden && !shownView()) {
+    const params = new URLSearchParams(location.search);
+    writeFiltersToParams(params, activeFilters);
+    const address = params.size ? "?" + params.toString() : location.pathname;
+    history.replaceState(null, "", address);
+  }
+  void renderList();
+}
 filterToggle.addEventListener("click", () => setFilterPopoverOpen(filterPopover.hidden));
 document.addEventListener("click", event => {
   if (!filterPopover.hidden && !filterWrap.contains(event.target as Node)) setFilterPopoverOpen(false);
@@ -245,8 +257,31 @@ document.addEventListener("keydown", event => {
   setFilterPopoverOpen(false);
   filterToggle.focus();
 });
+document.addEventListener("keydown", event => {
+  if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (byId("list-view").hidden || !reader.hidden || !settingsView.hidden) return;
+  if (document.querySelector("dialog[open]")) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest("input, textarea, select, [contenteditable]")) return;
+  if (search.parentElement?.hidden) return;
+  event.preventDefault();
+  search.focus();
+  search.select();
+});
+let titleBeforeNotice = "";
+function notifyReplyInTabTitle(): void {
+  if (!document.hidden) return;
+  if (!titleBeforeNotice) titleBeforeNotice = document.title;
+  if (!document.title.startsWith("● ")) document.title = "● Réponse reçue · " + titleBeforeNotice;
+}
+function clearTabTitleNotice(): void {
+  if (!titleBeforeNotice) return;
+  if (document.title.startsWith("● ")) document.title = titleBeforeNotice;
+  titleBeforeNotice = "";
+}
 // Archives change while this page is open whenever a conversation is updated from the popup.
 document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) clearTabTitleNotice();
   if (!document.hidden && reader.hidden) void renderList().then(() => backgroundSync());
 });
 void route().then(() => backgroundSync()).then(() => refreshAllDerived());
@@ -1033,14 +1068,14 @@ async function renderList(): Promise<void> {
   allArchives = all;
   renderFolders(all, groups);
   renderTags();
-  const archives = sortSummaries(all.filter(inScope), shownPrefs.sort, provider => providers[provider as keyof typeof providers] ?? provider);
+  const archives = sortSummaries(all.filter(inScope), shownPrefs().sort, provider => providers[provider as keyof typeof providers] ?? provider);
   const shown = shownFolder();
   const folder = folders.find(item => item.id === shown);
   const tag = shownTag();
   // The conversations of a consultation filed in a folder of its own follow it, unless filed themselves.
   const followers = new Set(consultations.filter(row => folderOf(row, folders)).flatMap(row => [...sourceKeys(row)]));
   const unfollowed = archives.filter(summary => !followers.has(summary.key) || folderOf(summary, folders));
-  const scoped = sortSummaries(libraryItems(unfollowed, consultations, !shown && !tag, consultationPlace, all), shownPrefs.sort,
+  const scoped = sortSummaries(libraryItems(unfollowed, consultations, !shown && !tag, consultationPlace, all), shownPrefs().sort,
     provider => providers[provider as keyof typeof providers] ?? provider);
   const placeholder = tag ? "Rechercher dans les archives #" + tag
     : folder ? "Rechercher dans « " + folder.name + " »" : shown === "none" ? "Rechercher dans les archives sans dossier" : "Rechercher dans toutes les archives";
@@ -1085,10 +1120,12 @@ async function renderList(): Promise<void> {
   if (view === "folios") return renderFolioView();
   if (view === "fils") return renderFilView(folder?.name ?? "");
   if (view === "brins") return renderBrinView(archives, folder ? "« " + folder.name + " »" : shown === "none" ? "les archives sans dossier" : "");
-  renderListFilters({ toggle: filterToggle, badge: filterBadge, popover: filterPopover, activeBar: activeFiltersBar }, scoped, activeFilters, dialogues, next => {
-    activeFilters = next;
-    void renderList();
-  });
+  activeFilters = filtersFromParams(new URLSearchParams(location.search));
+  renderListFilters(
+    { toggle: filterToggle, badge: filterBadge, popover: filterPopover, activeBar: activeFiltersBar },
+    scoped, activeFilters, dialogues, setActiveFilters,
+    { current: shownPrefs().sort, onChange: sort => listPrefsUi.set({ ...shownPrefs(), sort }) }
+  );
   const filtering = hasActiveFilters(activeFilters);
   const filtered = filterListItems(scoped, activeFilters, dialogues);
   const filteredSummaries = (): ArchiveSummary[] => {
@@ -1106,7 +1143,7 @@ async function renderList(): Promise<void> {
   const terms = searchTerms(search.value);
   const display = (item: ArchiveSummary | Group, hits?: Map<string, ArchiveMatch>) =>
     "consultation" in item ? wireConsultation(consultationRow(item, () => navigateConsultation(item.consultation.id),
-      source => row(source, hits?.get(source.key)), shownPrefs.updated ? formatDate(item.updatedAt) : "", selecting), item)
+      source => row(source, hits?.get(source.key)), shownPrefs().updated ? formatDate(item.updatedAt) : "", selecting), item)
     : row(item, hits?.get(item.key));
   if (!terms.length) {
     byId("search-count").textContent = filtering
@@ -1609,11 +1646,10 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   providerBadge.addEventListener("click", event => {
     if (selecting) return;
     event.stopPropagation();
-    activeFilters = toggleSourceFilter(activeFilters, summary.provider);
-    void renderList();
+    setActiveFilters(toggleSourceFilter(activeFilters, summary.provider));
   });
   const folder = folderOf(summary, folders);
-  const prefs = shownPrefs;
+  const prefs = shownPrefs();
   showChip(find(".folder-chip"), shownFolder() === folder?.id || !prefs.folder ? undefined : folder);
   if (folder) item.dataset.color = folder.color;
   find<HTMLElement>(".provider").hidden = !prefs.provider;
@@ -1685,59 +1721,6 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   showRefresh(item);
   return item;
 }
-
-/* « Liste des conversations » in « Paramètres »: what each row shows, applied as soon as chosen. */
-function applyListPrefs(): void {
-  list.classList.toggle("actions-hover", shownPrefs.actions === "hover");
-  list.classList.toggle("compact", shownPrefs.density === "compact");
-}
-
-function showListPrefs(): void {
-  const box = byId("list-shown");
-  if (!box.childElementCount) {
-    box.replaceChildren(...LIST_SHOWN.map(({ key, label }) => {
-      const input = document.createElement("input");
-      input.dataset.pref = key;
-      input.addEventListener("change", () => setListPrefs({ ...shownPrefs, [key]: input.checked }));
-      return settingRow({ label, control: settingSwitch(input) });
-    }));
-  }
-  for (const input of box.querySelectorAll<HTMLInputElement>("input[data-pref]")) input.checked = shownPrefs[input.dataset.pref as keyof ListPrefs] === true;
-  (byId("list-actions") as HTMLSelectElement).value = shownPrefs.actions;
-  (byId("list-density") as HTMLSelectElement).value = shownPrefs.density;
-  const sort = byId("list-sort") as HTMLSelectElement;
-  if (!sort.options.length) {
-    sort.append(...LIST_SORTS.map(({ key, label }) => new Option(label, key)));
-  }
-  sort.value = shownPrefs.sort;
-  (byId("list-reset") as HTMLButtonElement).disabled = JSON.stringify(shownPrefs) === JSON.stringify(LIST_DEFAULTS);
-}
-
-function setListPrefs(prefs: ListPrefs): void {
-  shownPrefs = prefs;
-  saveListPrefs(prefs);
-  showListPrefs();
-  applyListPrefs();
-  void renderList();
-}
-
-byId("list-actions").addEventListener("change", event => setListPrefs({ ...shownPrefs, actions: (event.target as HTMLSelectElement).value === "hover" ? "hover" : "always" }));
-byId("list-density").addEventListener("change", event => setListPrefs({ ...shownPrefs, density: (event.target as HTMLSelectElement).value === "compact" ? "compact" : "comfortable" }));
-byId("list-sort").addEventListener("change", event => {
-  const value = (event.target as HTMLSelectElement).value as ListSort;
-  setListPrefs({ ...shownPrefs, sort: LIST_SORTS.some(each => each.key === value) ? value : "updated" });
-});
-byId("list-reset").addEventListener("click", () => setListPrefs({ ...LIST_DEFAULTS }));
-// Chosen in another archives page: followed here.
-addEventListener("storage", event => {
-  if (event.key !== LIST_KEY && event.key !== null) return;
-  shownPrefs = listPrefs();
-  showListPrefs();
-  applyListPrefs();
-  void renderList();
-});
-showListPrefs();
-applyListPrefs();
 
 /*
  * Several conversations at once, once « Sélectionner » is pressed: each row has a box to tick
@@ -2017,6 +2000,7 @@ function showList(scope: string, tag: string, replace = false, view = shownView(
   if (tag) params.set("tag", tag);
   if (view) params.set("view", view);
   if (view && label) params.set("label", label);
+  if (!view) writeFiltersToParams(params, activeFilters);
   const address = params.size ? "?" + params.toString() : location.pathname;
   if (replace) history.replaceState(null, "", address);
   else history.pushState(null, "", address);
@@ -2149,7 +2133,7 @@ function wireConsultation(item: HTMLElement, group: Group): HTMLElement {
   const { consultation } = group;
   const find = <T extends Element>(selector: string) => item.querySelector(selector) as T;
   const folder = folderOf(consultation, folders);
-  showChip(find(".folder-chip"), shownFolder() === folder?.id || !shownPrefs.folder ? undefined : folder);
+  showChip(find(".folder-chip"), shownFolder() === folder?.id || !shownPrefs().folder ? undefined : folder);
   if (folder) item.dataset.color = folder.color;
   const providerBadge = find<HTMLElement>(":scope > .archive-main > .provider");
   if (providerBadge) {
@@ -2157,8 +2141,7 @@ function wireConsultation(item: HTMLElement, group: Group): HTMLElement {
     providerBadge.addEventListener("click", event => {
       if (selecting) return;
       event.stopPropagation();
-      activeFilters = toggleSourceFilter(activeFilters, "consultation");
-      void renderList();
+      setActiveFilters(toggleSourceFilter(activeFilters, "consultation"));
     });
   }
   const title = find<HTMLElement>(".title");
@@ -2175,7 +2158,7 @@ function wireConsultation(item: HTMLElement, group: Group): HTMLElement {
       void backgroundSync();
       return row && { title: row.title || row.turns[0]?.question.slice(0, 110) || "" };
     }, { placeholder: "Laisser vide pour la première question", label: "Nom de la consultation", restored: "Première question rétablie" }));
-  find<HTMLElement>(".tags").hidden = !shownPrefs.tags;
+  find<HTMLElement>(".tags").hidden = !shownPrefs().tags;
   tagEditor(find(".tags"), { key: consultation.id, ...(consultation.tags ? { tags: consultation.tags } : {}) }, item, async next => {
     const row = await setConsultationTags(consultation.id, next, knownTags());
     if (row) allConsultations = allConsultations.map(each => each.id === row.id ? row : each);
@@ -4212,6 +4195,7 @@ function mountSuite(origin: StoredArchive, engine: Engine): void {
 
 /** The reply just archived: a sheen passes over it once, and its header says so a moment (relay.css). */
 function markKept(): void {
+  notifyReplyInTabTitle();
   const replies = readerRoot().querySelectorAll<HTMLElement>("article.message.assistant");
   const reply = replies[replies.length - 1];
   if (!reply) return;
@@ -4227,6 +4211,7 @@ async function finishLeft(session: RelaySession, outcome: RelayOutcome, place: {
       const { key, title } = outcome.update.update.summary;
       if (place) await placeNew(key, place);
       void backgroundSync();
+      notifyReplyInTabTitle();
       status.textContent = "Réponse de " + name + " archivée : « " + title + " ».";
       return;
     }

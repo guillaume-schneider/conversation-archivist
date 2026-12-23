@@ -4,6 +4,7 @@ import type { ArchiveSummary, Provider } from "../../data/schema";
 import { providerIcon } from "../../shared/provider-icons";
 import { providerNames } from "../export/ai-exporter";
 import type { Group } from "./consultation-list";
+import { LIST_SORTS, type ListSort } from "./list-prefs";
 
 export type SourceFilter = Provider | "consultation";
 export type PeriodFilter = "" | "today" | "7d" | "30d" | "year";
@@ -121,11 +122,46 @@ export function toggleSourceFilter(filters: ListFilters, source: SourceFilter): 
   };
 }
 
+const VALID_SOURCES = new Set<string>(SOURCE_ORDER);
+const VALID_PERIODS = new Set<string>(PERIOD_OPTIONS.map(option => option.value).filter(Boolean));
+
+/** Reads active list filters from URL query parameters. */
+export function filtersFromParams(params: URLSearchParams): ListFilters {
+  const rawSources = (params.get("source") ?? "").split(",").map(s => s.trim()).filter(s => VALID_SOURCES.has(s)) as SourceFilter[];
+  const sources = [...new Set(rawSources)];
+  const rawPeriod = params.get("period") ?? "";
+  const period = (VALID_PERIODS.has(rawPeriod) ? rawPeriod : "") as PeriodFilter;
+  return {
+    sources,
+    images: params.get("images") === "1",
+    files: params.get("files") === "1",
+    analyst: params.get("analyst") === "1",
+    brins: params.get("brins") === "1",
+    period
+  };
+}
+
+/** Writes active list filters into URL query parameters (omitting empty defaults). */
+export function writeFiltersToParams(params: URLSearchParams, filters: ListFilters): void {
+  for (const key of ["source", "images", "files", "analyst", "brins", "period"]) params.delete(key);
+  if (filters.sources.length) params.set("source", filters.sources.join(","));
+  if (filters.images) params.set("images", "1");
+  if (filters.files) params.set("files", "1");
+  if (filters.analyst) params.set("analyst", "1");
+  if (filters.brins) params.set("brins", "1");
+  if (filters.period) params.set("period", filters.period);
+}
+
 export interface FilterUiTargets {
   toggle: HTMLButtonElement;
   badge: HTMLElement;
   popover: HTMLElement;
   activeBar: HTMLElement;
+}
+
+export interface SortOption {
+  current: ListSort;
+  onChange: (sort: ListSort) => void;
 }
 
 /** Updates the « Filtres » button badge, the popover sections, and the active-filters strip. */
@@ -134,7 +170,8 @@ export function renderListFilters(
   items: ListItem[],
   filters: ListFilters,
   dialogues: Map<string, Analysis>,
-  onChange: (next: ListFilters) => void
+  onChange: (next: ListFilters) => void,
+  sort?: SortOption
 ): void {
   const count = activeFilterCount(filters);
   targets.toggle.dataset.active = String(count > 0);
@@ -234,6 +271,17 @@ export function renderListFilters(
       { dataset: { filterPeriod: option.value } }
     )
   )));
+
+  if (sort) {
+    sections.push(makeSection("Trier par", LIST_SORTS.map(option =>
+      makeChip(
+        option.label,
+        sort.current === option.key,
+        () => sort.onChange(option.key),
+        { dataset: { filterSort: option.key } }
+      )
+    )));
+  }
 
   if (count > 0) {
     const foot = document.createElement("div");

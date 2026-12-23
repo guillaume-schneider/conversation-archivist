@@ -4,7 +4,7 @@
 
 - [x] **Retenir le modèle et la puissance par site.** « + Nouvelle question » reprend, pour chaque moteur ajouté, ses derniers réglages ; « Qui répond » garde les quatre derniers choix. Un moteur créé fixe un modèle et une puissance (« Opus · High sur Claude »).
 - [ ] **Interrompre la réponse sur le site.** Aujourd'hui, « Arrêter » cesse seulement de suivre la réponse ; le site, lui, continue d'écrire. Un vrai « Arrêter la réponse » cliquerait le bouton stop du site.
-- [ ] **Prévenir quand la réponse est arrivée**, quand on est sur un autre onglet. Une notification demanderait la permission « notifications » ; changer le titre de l'onglet suffirait peut-être.
+- [x] **Prévenir quand la réponse est arrivée**, quand on est sur un autre onglet : le titre de l’onglet affiche « ● Réponse reçue · … » tant qu’il reste en arrière-plan, puis se rétablit au retour.
 - [ ] **Joindre une image ou un fichier à une question.** Le champ n'accepte que du texte ; le relais pourrait coller une image dans le site comme il y colle le texte.
 
 ## Moteurs (relais, modèles locaux, API)
