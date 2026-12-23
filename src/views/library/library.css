@@ -278,7 +278,7 @@ main#list-view, main#settings-view { max-width: none; padding-inline: var(--page
 .archive h2 > .title { flex: 0 1 auto; min-width: 0; }
 .archive h2 > .title-field { flex: 1 1 auto; }
 .archive h2 > .rename { flex: none; margin: 1px 0 0 2px; }
-.archive h2 > .tag-add { flex: none; margin-top: 4px; font-family: system-ui, sans-serif; }
+.archive h2 > :is(.tag-add, .tag-input) { flex: none; margin-top: 4px; font-family: system-ui, sans-serif; }
 .archive-main :is(.rename, .tag-add) { opacity: 0; transition: opacity .12s ease; }
 .archive:is(:hover, :focus-within) > .archive-main :is(.rename, .tag-add), .archive-main :is(.rename, .tag-add):focus-visible { opacity: 1; }
 @media (hover: none) { .archive-main :is(.rename, .tag-add) { opacity: 1; } }
@@ -310,6 +310,8 @@ main#list-view, main#settings-view { max-width: none; padding-inline: var(--page
 }
 .provider[data-provider="chatgpt"] { background: var(--info-wash); color: var(--info); }
 .provider[data-provider="claude"] { background: light-dark(oklch(0.94 0.025 50), oklch(0.3 0.04 50)); color: light-dark(oklch(0.42 0.08 50), oklch(0.84 0.08 50)); }
+.archive-main > .provider { cursor: pointer; transition: filter .12s ease; }
+.archive-main > .provider:hover { filter: brightness(1.08); }
 .provider-icon { flex: none; width: 14px; height: 14px; }
 .figures { margin: 0; font-variant-numeric: tabular-nums; }
 .analyst-thread { margin: 4px 0 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }

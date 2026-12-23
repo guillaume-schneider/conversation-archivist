@@ -20,6 +20,8 @@ import { analysisRecords, analysisThreads, listAnalyses, readAnalysis, type Anal
 import { serializeAnalyses } from "../../sync/analyses";
 import { analystEnabled, closeReaderAnalyst, openReaderAnalyst } from "./reader-analyst";
 import { cutQuestion, planSummary, plannedSend, tokenCount as countTokens } from "./memory-send";
+import { siteOwnContext, talkContext } from "./talk-context";
+import { withBlocks, type ContextView } from "./engine-context";
 import { closeMemoryPanel, drawMemory, memoryPanelOpen, openMemoryPanel, type MemoryPanelContext } from "./memory-panel";
 import { memoryExtras, reviewAfterAnswer, splitDraft, type MemoryReviewContext } from "./memory-review";
 import { analystMemorySection, reviewAnalystAfterAnswer, type AnalystMemoryContext } from "./analyst-memory";
@@ -45,6 +47,8 @@ import {
   type FolderState, type ImportReport, type SyncReport
 } from "../../sync/folder";
 import { syncBackup } from "../../sync/backup";
+import { CHATGPT_REFERENCE, indexReference, verifyArchive } from "../../data/chatgpt-repair";
+import { updateArchive } from "../../data/store";
 import { placeKindOf, setPlaceIcon } from "./place-icons";
 import { remoteBase, setRemoteBase } from "../../sync/base";
 import { driveSignedIn, driveToken, forgetDrive, GOOGLE_CLIENT_ID } from "../../sync/gdrive";
@@ -76,6 +80,7 @@ import { filsOf, listFils, type Fil } from "../../data/fils";
 import { inFolder, isFilFilter, renderFils } from "./fil-view";
 import { openFilProposals } from "./fil-proposals-dialog";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
+import { EMPTY_FILTERS, filterListItems, hasActiveFilters, renderListFilters, toggleSourceFilter, type ListFilters } from "./list-filters";
 import { searchArchive, searchTerms, type ArchiveMatch } from "../../data/search";
 import { getSetting, getSummary, setSetting, listArchives, readArchive, readFiles, refreshCache, renameArchive, saveArchive, type StoredFile } from "../../data/store";
 import { refreshDerived } from "../../render/derived";
@@ -92,6 +97,8 @@ const providers = providerNames;
 const list = byId("archives");
 /** What each row of the list shows (« Paramètres », list-prefs.ts). */
 let shownPrefs: ListPrefs = listPrefs();
+/** Active filters under the list search bar (list-filters.ts). */
+let activeFilters: ListFilters = { ...EMPTY_FILTERS };
 
 /* Theme: automatic, light or dark, kept for every page of the extension. */
 const themeButton = byId("theme") as HTMLButtonElement;
@@ -135,8 +142,6 @@ let engineList: Engine[] = implicitEngines();
 let composerSetup: { session: RelaySession; engineId: string; model?: string; power?: string } | undefined;
 /** A relay opens its conversation on its site; another engine (a local model) has it held here. */
 const composable = () => engineList.filter(engine => engine.kind === "relay" ? !!engine.site && relayProviders.has(engine.site) : canAnswer(engine));
-/** The engines without a site of their own: a suite of a site's conversation goes on with one of them. */
-const heldEngines = () => engineList.filter(engine => engine.kind !== "relay" && canAnswer(engine));
 /**
  * The engines that can answer in a conversation held here: all of them. A site answers in a
  * conversation of its own on the site, given back what it has not seen (docs/moteurs.md, step 8).
@@ -161,8 +166,17 @@ interface Talk {
   continues?: { key: string; messageId?: string };
   /** The person agreed, in this conversation, to send only its last messages to a moteur that cannot read it whole. */
   cutAgreed?: true;
+  /** The blocks joined to the next message (« Contexte »), by id and as sent: gone once it is answered. */
+  context?: { ids: string[]; blocks: { label: string; text: string }[] };
 }
 let talk: Talk | undefined;
+/** In a site's own conversation: the blocks joined to the next message there (« Contexte »). */
+let siteJoined: { session: RelaySession; ids: string[]; blocks: { label: string; text: string }[] } | undefined;
+/** The blocks chosen in a « Contexte », as read: kept by id and as sent, or none. */
+function chosenBlocks(view: ContextView | undefined, ids: string[] | undefined): { ids: string[]; blocks: { label: string; text: string }[] } | undefined {
+  const found = (ids ?? []).flatMap(id => (view?.offers ?? []).filter(offer => offer.id === id));
+  return found.length ? { ids: found.map(offer => offer.id), blocks: found.map(({ label, text }) => ({ label, text })) } : undefined;
+}
 /** The captured conversation « Répondre » answers in: a suite with another engine can go on from it. */
 let relayOrigin: StoredArchive | undefined;
 /** A site's window left open after a message to it failed, in a conversation held here: to see why. */
@@ -211,6 +225,25 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined;
 search.addEventListener("input", () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => void renderList(), 150);
+});
+const filterWrap = byId("filter-wrap");
+const filterToggle = byId("filter-toggle") as HTMLButtonElement;
+const filterBadge = byId("filter-badge");
+const filterPopover = byId("filter-popover");
+const activeFiltersBar = byId("active-filters");
+function setFilterPopoverOpen(open: boolean): void {
+  filterPopover.hidden = !open;
+  filterToggle.setAttribute("aria-expanded", String(open));
+}
+filterToggle.addEventListener("click", () => setFilterPopoverOpen(filterPopover.hidden));
+document.addEventListener("click", event => {
+  if (!filterPopover.hidden && !filterWrap.contains(event.target as Node)) setFilterPopoverOpen(false);
+});
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || filterPopover.hidden) return;
+  event.stopImmediatePropagation();
+  setFilterPopoverOpen(false);
+  filterToggle.focus();
 });
 // Archives change while this page is open whenever a conversation is updated from the popup.
 document.addEventListener("visibilitychange", () => {
@@ -293,6 +326,32 @@ byId("central-other").addEventListener("submit", event => {
   void moveCentralTo((byId("central-path") as HTMLInputElement).value.trim());
 });
 const zipInput = byId("import-file") as HTMLInputElement;
+const referenceInput = byId("repair-reference") as HTMLInputElement;
+byId("repair-chatgpt").addEventListener("click", () => referenceInput.click());
+referenceInput.addEventListener("change", () => {
+  const file = referenceInput.files?.[0];
+  referenceInput.value = "";
+  if (!file) return;
+  void folderAction(async () => {
+    const index = indexReference(JSON.parse(await file.text()));
+    await setSetting(CHATGPT_REFERENCE, index);
+    const counts = { repaired: 0, unchanged: 0, unverified: 0 };
+    const changed: string[] = [];
+    for (const summary of await listArchives()) {
+      if (summary.provider !== "chatgpt") continue;
+      await updateArchive(summary.key, archive => {
+        const result = verifyArchive(index, archive);
+        counts[result]++;
+        if (result === "repaired") changed.push(summary.key);
+        return result === "repaired";
+      });
+    }
+    const report = changed.length ? await syncBackup(false, changed) : undefined;
+    await renderList();
+    return `Vérification automatique activée pour les prochains enregistrements. Archives ChatGPT · Réparées : ${counts.repaired}. Ordre et appartenance vérifiés : ${counts.unchanged}. Non vérifiables : ${counts.unverified}.` +
+      (report?.failures.length ? " " + syncMessage(report) : "");
+  });
+});
 byId("import-archive").addEventListener("click", () => zipInput.click());
 zipInput.addEventListener("change", () => {
   const files = Array.from(zipInput.files ?? []);
@@ -1008,6 +1067,12 @@ async function renderList(): Promise<void> {
   byId("folio-view").hidden = view !== "folios";
   byId("knowledge-home").hidden = view !== "apercu";
   byId("knowledge-map").hidden = view !== "carte";
+  const hideFilters = view !== "" || scoped.length === 0;
+  filterWrap.hidden = hideFilters;
+  if (hideFilters) {
+    setFilterPopoverOpen(false);
+    activeFiltersBar.hidden = true;
+  }
   byId("label-filter").hidden = byId("brins-empty").hidden = true;
   // « Format IA » sits with the exports: in the folder's heading, on the tag's line without one,
   // over the list for all the conversations.
@@ -1020,33 +1085,60 @@ async function renderList(): Promise<void> {
   if (view === "folios") return renderFolioView();
   if (view === "fils") return renderFilView(folder?.name ?? "");
   if (view === "brins") return renderBrinView(archives, folder ? "« " + folder.name + " »" : shown === "none" ? "les archives sans dossier" : "");
+  renderListFilters({ toggle: filterToggle, badge: filterBadge, popover: filterPopover, activeBar: activeFiltersBar }, scoped, activeFilters, dialogues, next => {
+    activeFilters = next;
+    void renderList();
+  });
+  const filtering = hasActiveFilters(activeFilters);
+  const filtered = filterListItems(scoped, activeFilters, dialogues);
+  const filteredSummaries = (): ArchiveSummary[] => {
+    const seen = new Set<string>();
+    const kept: ArchiveSummary[] = [];
+    for (const item of filtered) {
+      for (const summary of "consultation" in item ? item.sources : [item]) {
+        if (seen.has(summary.key)) continue;
+        seen.add(summary.key);
+        kept.push(summary);
+      }
+    }
+    return kept;
+  };
   const terms = searchTerms(search.value);
   const display = (item: ArchiveSummary | Group, hits?: Map<string, ArchiveMatch>) =>
     "consultation" in item ? wireConsultation(consultationRow(item, () => navigateConsultation(item.consultation.id),
       source => row(source, hits?.get(source.key)), shownPrefs.updated ? formatDate(item.updatedAt) : "", selecting), item)
     : row(item, hits?.get(item.key));
   if (!terms.length) {
-    byId("search-count").textContent = "";
-    list.replaceChildren(...pending, ...scoped.map(item => display(item)));
+    byId("search-count").textContent = filtering
+      ? (filtered.length
+        ? plural(filtered.length, groups.length ? "archive" : "conversation") + " sur " + scoped.length
+        : "Aucune archive ne correspond aux filtres.")
+      : "";
+    list.replaceChildren(...(filtering ? [] : pending), ...filtered.map(item => display(item)));
+    if (filtering) {
+      shownSummaries = filteredSummaries();
+      showGather();
+    }
     showSelection();
     return;
   }
   const query = search.value;
-  const matches = await findArchives(archives, terms);
+  const searchable = filtering ? filteredSummaries() : archives;
+  const matches = await findArchives(searchable, terms);
   if (query !== search.value || current !== listRender) return; // Typed on meanwhile: the next render shows that.
   const hits = new Map(matches.map(m => [m.key, m]));
   const score = (item: ArchiveSummary | Group) => "consultation" in item
     ? item.sources.reduce((n, a) => n + (hits.get(a.key)?.hits ?? 0), 0) : hits.get(item.key)?.hits ?? 0;
-  const results = scoped.filter(item => "consultation" in item
+  const results = filtered.filter(item => "consultation" in item
     ? item.sources.some(a => hits.has(a.key)) || groupMatches(item, terms) : hits.has(item.key))
     .sort((a, b) => score(b) - score(a));
   const passages = matches.reduce((sum, match) => sum + match.hits, 0);
   byId("search-count").textContent = results.length
     ? plural(results.length, groups.length ? "archive" : "conversation") + (passages ? " · " + plural(passages, "passage") : "")
-    : "Aucune archive ne contient « " + query.trim() + " ».";
-  const byKey = new Map(archives.map(summary => [summary.key, summary]));
+    : "Aucune archive ne contient « " + query.trim() + " »" + (filtering ? " avec ces filtres." : ".");
+  const byKey = new Map(searchable.map(summary => [summary.key, summary]));
   list.replaceChildren(...results.map(item => display(item, hits)));
-  shownSummaries = matches.map(match => byKey.get(match.key)!);
+  shownSummaries = matches.map(match => byKey.get(match.key)!).filter(Boolean);
   showGather();
   showSelection();
 }
@@ -1510,8 +1602,16 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   const template = byId("row") as HTMLTemplateElement;
   const item = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
   const find = <T extends Element>(selector: string) => item.querySelector(selector) as T;
-  find(".provider").innerHTML = providerIcon(summary.provider);
-  find(".provider").append(providers[summary.provider]);
+  const providerBadge = find<HTMLElement>(".provider");
+  providerBadge.innerHTML = providerIcon(summary.provider);
+  providerBadge.append(providers[summary.provider]);
+  providerBadge.title = "Filtrer sur " + providers[summary.provider];
+  providerBadge.addEventListener("click", event => {
+    if (selecting) return;
+    event.stopPropagation();
+    activeFilters = toggleSourceFilter(activeFilters, summary.provider);
+    void renderList();
+  });
   const folder = folderOf(summary, folders);
   const prefs = shownPrefs;
   showChip(find(".folder-chip"), shownFolder() === folder?.id || !prefs.folder ? undefined : folder);
@@ -2051,6 +2151,16 @@ function wireConsultation(item: HTMLElement, group: Group): HTMLElement {
   const folder = folderOf(consultation, folders);
   showChip(find(".folder-chip"), shownFolder() === folder?.id || !shownPrefs.folder ? undefined : folder);
   if (folder) item.dataset.color = folder.color;
+  const providerBadge = find<HTMLElement>(":scope > .archive-main > .provider");
+  if (providerBadge) {
+    providerBadge.title = "Filtrer sur Consultation";
+    providerBadge.addEventListener("click", event => {
+      if (selecting) return;
+      event.stopPropagation();
+      activeFilters = toggleSourceFilter(activeFilters, "consultation");
+      void renderList();
+    });
+  }
   const title = find<HTMLElement>(".title");
   const rename = find<HTMLElement>(".rename");
   rename.addEventListener("click", () => renameInPlace(title, rename, consultation.id, group.title, () => void renderList(),
@@ -2291,8 +2401,8 @@ function tagEditor(box: HTMLElement, archive: { key: string; tags?: string[] }, 
   };
   // In a row without tags, « + Tag » sits by the title, shown as the row is pointed at: no empty line.
   const heading = row?.querySelector(":scope > .archive-main h2");
-  const draw = (typing = false) => {
-    heading?.querySelector(":scope > .tag-add")?.remove();
+  const draw = (editingAt?: Element) => {
+    heading?.querySelector(":scope > :is(.tag-add, .tag-input)")?.remove();
     box.replaceChildren(...tags.map(tag => {
       const pill = document.createElement("span");
       pill.className = "tag";
@@ -2311,26 +2421,31 @@ function tagEditor(box: HTMLElement, archive: { key: string; tags?: string[] }, 
       pill.append(name, remove);
       return pill;
     }));
-    if (tags.length >= MAX_TAGS) return;
-    if (typing) return type();
+    if (tags.length >= MAX_TAGS) {
+      if (row) row.draggable = true;
+      return;
+    }
+    const holder = editingAt ?? (heading && !tags.length ? heading : box);
     const add = document.createElement("button");
     add.type = "button";
     add.className = "tag-add";
     add.textContent = "+ Tag";
     add.title = "Ajouter un tag à cette archive";
-    add.addEventListener("click", () => type());
-    if (heading && !tags.length) heading.append(add);
-    else box.append(add);
+    add.addEventListener("click", event => {
+      event.stopPropagation();
+      type(add, holder);
+    });
+    holder.append(add);
+    if (editingAt) type(add, holder);
   };
-  const type = () => {
-    box.querySelector(".tag-add")?.remove();
+  const type = (button: HTMLButtonElement, holder: Element) => {
     const field = document.createElement("input");
     field.className = "tag-input";
     field.maxLength = 40;
     field.placeholder = "nouveau tag";
     field.setAttribute("list", "known-tags");
     field.setAttribute("aria-label", "Ajouter un tag");
-    box.append(field);
+    button.replaceWith(field);
     if (row) row.draggable = false;
     field.focus();
     let busy = false;
@@ -2348,8 +2463,8 @@ function tagEditor(box: HTMLElement, archive: { key: string; tags?: string[] }, 
       }
       busy = true;
       const saved = await save([...tags, tag]);
-      if (row) row.draggable = !keepTyping;
-      draw(keepTyping && saved);
+      if (row) row.draggable = !(keepTyping && saved);
+      draw(keepTyping && saved ? holder : undefined);
     };
     field.addEventListener("keydown", event => {
       if (event.key === "Enter" || event.key === ",") {
@@ -2362,7 +2477,7 @@ function tagEditor(box: HTMLElement, archive: { key: string; tags?: string[] }, 
       } else if (event.key === "Backspace" && !field.value && tags.length) {
         event.preventDefault();
         busy = true;
-        void save(tags.slice(0, -1)).then(() => draw(true));
+        void save(tags.slice(0, -1)).then(() => draw(holder));
       }
     });
     field.addEventListener("input", () => {
@@ -3177,16 +3292,11 @@ function openPickWho(index: number, chip: HTMLElement, recompose: (picks: Pick[]
     once: false,
     noOnce: true,
     footLinks: links,
+    // A first question: nothing received yet, nothing of a conversation to join.
+    context: { chosen: [], load: each => each.kind === "relay" ? siteOwnContext(undefined) : talkContext(each, undefined, undefined) },
     models: async each => (await openEngine(each).models()).models.map(({ label, detail }) => ({ label, ...(detail ? { detail } : {}) })),
     siteMenu: knownMenu,
-    reread: async each => {
-      const session = RelaySession.fresh(each.site!);
-      try {
-        await session.models();
-      } finally {
-        void session.end();
-      }
-    },
+    reread: rereadSiteModels,
     preview: async each => composePicks.length > 1
       ? { title: "Une voix de la consultation.", text: each.name + " répond dans sa propre conversation, avec le modèle et la puissance choisis ici." }
       : each.kind === "relay"
@@ -3484,6 +3594,8 @@ async function sendRelay(): Promise<void> {
     starting.set(session, { provider: session.archive.provider, title: title.length > 90 ? title.slice(0, 89) + "…" : title, place, state: "Ouverture de la conversation…" });
   }
   closeModels();
+  // The blocks joined in « Contexte », before the question: the site keeps them in its conversation.
+  const joinedNow = siteJoined?.session === session ? siteJoined : undefined;
   const turn = liveTurn(readerRoot(), text, name);
   turn.answer.element.scrollIntoView?.({ block: "end" });
   relayText.value = "";
@@ -3509,7 +3621,7 @@ async function sendRelay(): Promise<void> {
       return;
     }
   }
-  const outcome = await session.reply(text, step => {
+  const outcome = await session.reply(withBlocks(joinedNow?.blocks ?? [], text), step => {
     tellStarting(session, step.phase === "writing" ? name + " écrit…" : steps[step.phase]);
     if (relay !== session) return;
     if (step.phase === "writing") {
@@ -3527,6 +3639,11 @@ async function sendRelay(): Promise<void> {
     showRelayState(steps[step.phase], { busy: true });
   });
   starting.delete(session);
+  // Gone with the message: the next one starts with none.
+  if (joinedNow && siteJoined === joinedNow && (outcome.status === "done" || written)) {
+    siteJoined = undefined;
+    if (relay === session) showModelLabel();
+  }
   if (relay !== session) return finishLeft(session, outcome, place); // Reader left meanwhile.
   if (outcome.status === "done") {
     if (outcome.update.status !== "updated") {
@@ -3584,6 +3701,10 @@ async function sendTalk(): Promise<void> {
   closeModels();
   const here = () => talk === state;
   const show = (line: string, options?: { busy?: boolean; failed?: boolean }) => { if (here()) showRelayState(line, options); };
+  // The blocks joined in « Contexte », before the question; the archive keeps the question alone.
+  const joinedNow = state.context;
+  const blocks = joinedNow?.blocks ?? [];
+  const withJoined = withBlocks(blocks, text);
   const turn = liveTurn(readerRoot(), text, engine.name);
   turn.answer.element.scrollIntoView?.({ block: "end" });
   relayText.value = "";
@@ -3606,11 +3727,11 @@ async function sendTalk(): Promise<void> {
     // A site: in its own conversation, given back first what it has not seen of this one.
     const site = engine.kind === "relay" ? engine.site! : undefined;
     const thread = site ? siteThread(known, engine.id, site, before) : undefined;
-    let sent = text;
+    let sent = withJoined;
     let sendHistory: { role: "system" | "user" | "assistant"; content: string }[] | undefined;
     if (site && session instanceof RelaySession) {
       if (thread) Object.assign(session.archive, { url: thread.url, ...(thread.key ? { key: thread.key } : {}) });
-      sent = catchUpMessage(unseen(conversationLine(known, before), thread), text, !thread);
+      sent = catchUpMessage(unseen(conversationLine(known, before), thread), withJoined, !thread);
       if (sent.length > CATCH_UP_LIMIT && !await askUser({ title: "Un long contexte pour " + engine.name,
         text: ["Ce que " + engine.name + " n’a pas vu de cette conversation fait " + Math.round(sent.length / 1000) + " 000 caractères : le champ du site peut le refuser ou le couper.",
           "Il part en un seul message, avant votre question."], ok: "Envoyer quand même" })) {
@@ -3627,7 +3748,7 @@ async function sendTalk(): Promise<void> {
       if (model || power) await prepareEngine(session, model, power);
     } else {
       // A local model or an API: what fits of the conversation, its memory before it (docs/memoire.md).
-      const plan = await plannedSend(engine, known, before, text);
+      const plan = await plannedSend(engine, known, before, withJoined);
       const giveUp = (line: string) => {
         if (!here()) return;
         turn.remove();
@@ -3678,13 +3799,19 @@ async function sendTalk(): Promise<void> {
       const siteUrl = saved?.url ?? (session instanceof RelaySession ? session.archive.url : "");
       const power = state.power ?? (site ? engine.power : undefined);
       const exchange = { question: text, askedAt, answer: { markdown: outcome.markdown, engine: engineRef(engine), ...(model ? { model } : {}), ...(power ? { power } : {}),
-        ...("usage" in outcome && outcome.usage ? { usage: outcome.usage } : {}), answeredAt: new Date().toISOString() } };
+        ...("usage" in outcome && outcome.usage ? { usage: outcome.usage } : {}),
+        ...(blocks.length ? { context: blocks.map(block => ({ label: block.label, chars: block.text.length })) } : {}), answeredAt: new Date().toISOString() } };
       // Read again: the folder, tags or brins may have changed while the engine wrote.
       const current = state.key ? await readArchive(state.key) : known;
       if (!current) throw new Error("cette conversation n’est plus dans les archives");
       const { key, title } = await saveArchive(withExchange(current, exchange, document,
         site && siteKey ? { engineId: engine.id, key: siteKey, url: siteUrl } : undefined));
       state.key = key;
+      // The blocks went with this message: the next one starts with none.
+      if (joinedNow && state.context === joinedNow) {
+        delete state.context;
+        if (here()) showModelLabel();
+      }
       rememberRecent({ engineId: engine.id, ...(state.model ? { model: state.model } : {}), ...(state.power ? { power: state.power } : {}) });
       // « Pour ce message seulement »: back to the moteur chosen before.
       if (state.back) {
@@ -3764,20 +3891,26 @@ function openWho(state: Talk): void {
   relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "true");
   // A suite not started yet goes back to its site by « Répondre plutôt sur … », below the moteurs.
   const unstarted = !!state.origin && !state.key;
+  // Each moteur's « Contexte » as last read: the blocks chosen are taken from it.
+  const views = new Map<string, ContextView>();
   drawWho(box, {
-    engines: unstarted ? heldEngines() : talkEngines(),
+    engines: talkEngines(),
     choice: { engineId: state.engineId, ...(state.model ? { model: state.model } : {}), ...(state.power ? { power: state.power } : {}) },
     once: !!state.back,
-    models: async engine => (await openEngine(engine).models()).models.map(({ label, detail }) => ({ label, ...(detail ? { detail } : {}) })),
-    siteMenu: knownMenu,
-    reread: async engine => {
-      const session = RelaySession.fresh(engine.site!);
-      try {
-        await session.models();
-      } finally {
-        void session.end();
+    context: {
+      chosen: state.context?.ids ?? [],
+      load: async engine => {
+        const known = state.key ? await readArchive(state.key) : undefined;
+        const from = known?.conversation.continues ?? state.continues;
+        const origin = from ? (state.origin?.key === from.key ? state.origin : await readArchive(from.key)) : undefined;
+        const view = await talkContext(engine, known, origin, state.continues ? { continues: state.continues } : {});
+        views.set(engine.id, view);
+        return view;
       }
     },
+    models: async engine => (await openEngine(engine).models()).models.map(({ label, detail }) => ({ label, ...(detail ? { detail } : {}) })),
+    siteMenu: knownMenu,
+    reread: rereadSiteModels,
     preview: (engine, choice) => talkPreview(state, engine, choice),
     diagnose: engine => void diagnoseSite(RelaySession.fresh(engine.site!)),
     use: (choice, once) => {
@@ -3790,10 +3923,20 @@ function openWho(state: Talk): void {
       else delete state.model;
       if (choice.power) state.power = choice.power;
       else delete state.power;
+      // The blocks chosen, as read for this moteur: none read (the tab not opened), those kept before.
+      const view = views.get(choice.engineId);
+      if (view) {
+        const chosen = chosenBlocks(view, choice.context);
+        if (chosen) state.context = chosen;
+        else delete state.context;
+      } else if (choice.engineId !== before.engineId) delete state.context;
       const engine = talkEngines().find(each => each.id === choice.engineId);
       if (engine && !once) localStorage.setItem(LAST_SITE, engineParam(engine));
-      closeModels();
-      showModelLabel();
+      if (unstarted && state.origin && engine) mountSuite(state.origin, engine);
+      else {
+        closeModels();
+        showModelLabel();
+      }
       relayText.focus();
     },
     cancel: () => {
@@ -3809,6 +3952,12 @@ function knownMenu(engine: Engine): SiteMenu | undefined {
   const known = knownChoices(engine.site!);
   return known && { ...(known.current ? { current: known.current } : {}), models: known.models,
     ...(known.power ? { power: known.power } : {}), ...(known.readAt ? { readAt: known.readAt } : {}) };
+}
+
+async function rereadSiteModels(engine: Engine): Promise<void> {
+  const session = RelaySession.fresh(engine.site!);
+  try { await session.models(); }
+  finally { void session.end(); }
 }
 
 /**
@@ -3849,11 +3998,24 @@ function openSiteWho(session: RelaySession): void {
   relayForm.querySelector("#relay-model")!.setAttribute("aria-expanded", "true");
   const site = siteEngine(session);
   const origin = relayOrigin;
-  const suites = origin && session.archive.key && !session.sending ? heldEngines() : [];
+  const suites = origin && session.archive.key && !session.sending ? talkEngines().filter(engine => engine.id !== site.id) : [];
   const fresh = () => modelCache?.session === session ? modelCache : undefined;
   const now = fresh();
+  const views = new Map<string, ContextView>();
   drawWho(box, {
     engines: [site, ...suites],
+    context: {
+      chosen: siteJoined?.session === session ? siteJoined.ids : [],
+      load: async engine => {
+        // The site has its own conversation; another moteur would begin a suite of it, held here.
+        const known = session.archive.key ? origin ?? await readArchive(session.archive.key) : undefined;
+        const last = known?.messages.at(-1);
+        const view = engine.id === site.id ? await siteOwnContext(known)
+          : await talkContext(engine, undefined, known, known ? { continues: { key: known.key, ...(last ? { messageId: last.id } : {}) } } : {});
+        views.set(engine.id, view);
+        return view;
+      }
+    },
     choice: { engineId: site.id, ...(now?.current ? { model: now.current } : {}), ...(now?.power?.current ? { power: now.power.current } : {}) },
     once: false,
     live: site.id,
@@ -3864,7 +4026,8 @@ function openSiteWho(session: RelaySession): void {
       if (!read) return knownMenu(engine);
       return { ...(read.current ? { current: read.current } : {}), models: read.models, ...(read.power ? { power: read.power } : {}), readAt: new Date().toISOString() };
     },
-    reread: async () => {
+    reread: async engine => {
+      if (engine.id !== site.id) return rereadSiteModels(engine);
       showRelayState("Lecture des modèles…", { busy: true });
       try {
         const choices = await session.models(step => {
@@ -3882,7 +4045,9 @@ function openSiteWho(session: RelaySession): void {
     },
     preview: async engine => engine.id === site.id
       ? { title: "Répond dans cette conversation.", text: "Sur " + providers[session.archive.provider] + ", avec le modèle et la puissance choisis ici, réglés sur le site avant l’envoi." + (session.archive.key ? " Sa réponse est archivée avec la conversation." : "") }
-      : { title: "Une suite tenue ici.", text: engine.name + " reçoit toute cette conversation (" + (origin?.messages.length ?? 0) + " messages) avec votre question ; celle de " + providers[session.archive.provider] + " ne change pas." },
+      : engine.kind === "relay" && engine.site === site.site
+        ? { title: "Répond dans cette conversation.", text: engine.name + " reprend le fil sur le site avec ses propres réglages." }
+        : { title: "Une suite tenue ici.", text: engine.name + " reçoit cette conversation (" + (origin?.messages.length ?? 0) + " messages) avec votre question." },
     use: choice => {
       closeModels();
       if (relay !== session) return;
@@ -3893,9 +4058,16 @@ function openSiteWho(session: RelaySession): void {
         if (talk) {
           if (choice.model) talk.model = choice.model;
           if (choice.power) talk.power = choice.power;
+          const chosen = chosenBlocks(views.get(engine.id), choice.context);
+          if (chosen) talk.context = chosen;
           showModelLabel();
         }
         return;
+      }
+      if (views.has(site.id)) {
+        const chosen = chosenBlocks(views.get(site.id), choice.context);
+        siteJoined = chosen ? { session, ...chosen } : undefined;
+        showModelLabel();
       }
       void (async () => {
         const read = fresh();
@@ -3909,7 +4081,7 @@ function openSiteWho(session: RelaySession): void {
       closeModels();
       relayForm.querySelector<HTMLElement>("#relay-model")!.focus();
     },
-    diagnose: () => void diagnoseSite()
+    diagnose: engine => void diagnoseSite(engine.id === site.id ? undefined : RelaySession.fresh(engine.site!))
   });
 }
 
@@ -3926,7 +4098,7 @@ async function talkPreview(state: Talk, engine: Engine, choice: WhoChoice): Prom
   const chars = (count: number) => "environ " + (Math.round(count / 1000) * 1000 || count).toLocaleString("fr-FR") + " caractères";
   const messages = (count: number) => count === 1 ? "1 message" : count + " messages";
   if (engine.kind === "relay") {
-    const thread = known ? siteThread(known, engine.id, engine.site!, origin) : undefined;
+    const thread = siteThread(held, engine.id, engine.site!, origin);
     const missing = unseen(line, thread);
     if (!missing.length) return { title: "A tout vu de cette conversation.", text: "Seule votre question partira." };
     const detail = catchUpMessage(missing, "", !thread).trim();
@@ -4027,11 +4199,15 @@ function startSuite(origin: StoredArchive, engine: Engine): void {
   const last = origin.messages[origin.messages.length - 1];
   talk = { key: undefined, engineId: engine.id, origin, continues: { key: origin.key, ...(last ? { messageId: last.id } : {}) } };
   relayFolder = origin.folderId ?? "";
-  mountRelay(readerRoot(), "Continuer avec " + engine.name + "…",
-    "Une suite tenue ici : " + engine.name + " reçoit cette conversation, et celle de " + providers[origin.provider] + " ne change pas.",
-    "Continuer avec " + engine.name, true);
+  mountSuite(origin, engine);
   relayText.value = draft;
   relayText.focus();
+}
+
+function mountSuite(origin: StoredArchive, engine: Engine): void {
+  mountRelay(readerRoot(), "Continuer avec " + engine.name + "…",
+    "Une suite tenue ici avec " + engine.name + ", à partir de la conversation de " + providers[origin.provider] + ".",
+    "Continuer avec " + engine.name, true);
 }
 
 /** The reply just archived: a sheen passes over it once, and its header says so a moment (relay.css). */
@@ -4087,7 +4263,8 @@ function showModelLabel(): void {
     if (engine) button.dataset.tone = engineTone(engine);
     else delete button.dataset.tone;
     relayForm.querySelector(".relay-model-label")!.textContent = engine
-      ? choiceLabel(engine, { ...(talk.model ? { model: talk.model } : {}), ...(talk.power ? { power: talk.power } : {}) }) + (talk.back ? " · ce message" : "")
+      ? choiceLabel(engine, { ...(talk.model ? { model: talk.model } : {}), ...(talk.power ? { power: talk.power } : {}) }) + (talk.back ? " · ce message" : "") +
+        (talk.context ? " · +" + talk.context.blocks.length + (talk.context.blocks.length > 1 ? " contextes" : " contexte") : "")
       : "Choisir qui répond";
     button.title = "Qui répond : le moteur, son modèle et sa puissance";
     button.setAttribute("aria-haspopup", "dialog");
@@ -4106,7 +4283,9 @@ function showModelLabel(): void {
   relayForm.querySelector<HTMLElement>("#relay-note")!.hidden = true;
   const choices = modelCache?.session === relay ? modelCache : undefined;
   const label = [choices?.current, choices?.power?.current].filter(Boolean).join(" · ");
-  relayForm.querySelector(".relay-model-label")!.textContent = label || "Modèle du site";
+  const joined = siteJoined && siteJoined.session === relay ? siteJoined.blocks.length : 0;
+  relayForm.querySelector(".relay-model-label")!.textContent = (label || "Modèle du site") +
+    (joined ? " · +" + joined + (joined > 1 ? " contextes" : " contexte") : "");
 }
 
 function closeModels(): void {

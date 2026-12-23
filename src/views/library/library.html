@@ -33,6 +33,8 @@
         <button id="import-folder" type="button">Importer un dossier</button>
         <button id="import-archive" type="button" title="Le ZIP d’une conversation ou d’un dossier de sauvegarde, ou une session Claude Code (.jsonl, dans ~/.claude/projects)">Importer une archive (ZIP ou .jsonl)</button>
         <input id="import-directory" type="file" webkitdirectory multiple hidden />
+        <button id="repair-chatgpt" type="button" title="Choisir le fichier conversations.json de l’export ChatGPT pour vérifier et réparer les archives de la bibliothèque">Réparer avec un export ChatGPT</button>
+        <input id="repair-reference" type="file" accept=".json,application/json" hidden />
         <input id="import-file" type="file" accept=".zip,application/zip,.jsonl" multiple hidden />
       </div>
       <p id="status" role="status"></p>
@@ -64,10 +66,19 @@
           </div>
           <div class="search-bar">
             <input id="search" type="search" placeholder="Rechercher dans toutes les archives" aria-label="Rechercher dans toutes les archives" autocomplete="off" />
+            <div id="filter-wrap" class="filter-wrap" hidden>
+              <button id="filter-toggle" class="filter-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="filter-popover">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7z"/></svg>
+                <span>Filtres</span>
+                <span id="filter-badge" class="filter-badge" hidden></span>
+              </button>
+              <div id="filter-popover" class="filter-popover" role="dialog" aria-label="Filtrer les archives" hidden></div>
+            </div>
             <span id="search-count" aria-live="polite"></span>
             <button id="select-mode" type="button" aria-pressed="false" aria-controls="archives" title="Cocher des conversations pour les ranger, taguer, mettre à jour, exporter ou supprimer ensemble">Sélectionner</button>
             <button id="gather" type="button" title="Les brins affichés en un seul texte, groupés par étiquette : à copier, enregistrer ou donner à une nouvelle conversation" hidden>Composer un folio</button>
           </div>
+          <div id="active-filters" class="active-filters" role="group" aria-label="Filtres actifs" hidden></div>
           <div id="label-filter" class="label-filter" role="group" aria-label="Filtrer par étiquette" hidden></div>
           <div id="selection-bar" role="toolbar" aria-label="Actions sur les conversations sélectionnées" hidden>
             <span class="selection-count" aria-live="polite"></span>
