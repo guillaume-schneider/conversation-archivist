@@ -642,7 +642,7 @@ test("comparison restores the archived components, table tools and final relay m
       output: {format:"iife", name:"api", inlineDynamicImports:true}
     }}
   });
-  const w = new JSDOM("<article><section></section></article>", {runScripts:"outside-only"}).window;
+  const w = new JSDOM('<article><section></section><button class="compare-repair"></button></article>', {runScripts:"outside-only"}).window;
   const {streamAnswer} = w.eval(built.output.find(item => item.type === "chunk").code + ";api");
   const body = w.document.querySelector("section");
   w.archive = {provider:"chatgpt", messages:[{
@@ -650,8 +650,17 @@ test("comparison restores the archived components, table tools and final relay m
     html:'<div class="bf-row"><b>1</b><strong>Observer</strong></div><table><tr><th>Impact</th></tr></table>'
   }]};
   const answer = {site:"chatgpt", state:"saved", source:{key:"key"}, markdown:"1 Observer"};
-  streamAnswer(body, answer)();
+  const repair = w.document.querySelector(".compare-repair");
+  const render = streamAnswer(body, answer);
+  answer.state = "failed";
+  render();
+  assert.equal(repair.hidden, false);
+  render({phase:"opening"});
+  assert.equal(repair.hidden, true);
+  answer.state = "saved";
+  render();
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(repair.hidden, true);
   assert.equal(body.querySelector(".bf-row strong").textContent, "Observer");
   assert.ok(body.querySelector(".bf-table .bf-table-scroll th"));
   body.querySelector("table").dispatchEvent(new w.MouseEvent("mouseover", {bubbles:true}));
@@ -660,12 +669,14 @@ test("comparison restores the archived components, table tools and final relay m
   const next = body.parentElement.cloneNode(false);
   w.document.body.append(next);
   const section = w.document.createElement("section");
-  next.append(section);
+  const missingRepair = repair.cloneNode();
+  next.append(section, missingRepair);
   const draw = streamAnswer(section, answer);
   draw({phase:"writing", markdown:answer.markdown, html:"<em>Observer</em>"});
   draw({phase:"saving"});
   draw();
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(missingRepair.hidden, false);
   assert.equal(section.querySelector("em").textContent, "Observer");
   assert.equal(section.querySelector("table"), null);
   w.close();

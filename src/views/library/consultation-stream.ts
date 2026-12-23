@@ -51,6 +51,8 @@ export function streamAnswer(body: HTMLElement, answer: Answer, measure?: () => 
   const article = body.closest("article")!;
   article.classList.add("message", "assistant");
   let writer: ReturnType<typeof liveResponse> | undefined;
+  const repair = article.querySelector<HTMLButtonElement>(".compare-repair");
+  let generation = 0;
   let previous = "";
   let finalHtml = "";
   let animation: Promise<void> | undefined;
@@ -70,6 +72,7 @@ export function streamAnswer(body: HTMLElement, answer: Answer, measure?: () => 
       }
     }
     if (!match?.html && answer.state === "saved") {
+      if (repair) repair.hidden = false;
       const status = article.querySelector("small[role=status]");
       if (status) status.textContent = "Copie conservée · source modifiée ou indisponible";
     }
@@ -81,16 +84,22 @@ export function streamAnswer(body: HTMLElement, answer: Answer, measure?: () => 
     measure?.();
   }
 
-  async function restore() {
+  async function restore(version: number) {
     const source = archivedHtml(answer).catch(() => undefined);
     await animation;
     const match = await source;
-    if (!body.isConnected) return;
+    if (!body.isConnected || version !== generation) return;
     display(match);
     if (writer && answer.state === "saved") markArchived(article);
   }
 
   return (step?: RelayProgress) => {
+    ++generation;
+    if (repair) {
+      const issue = answer.state === "failed" || answer.state === "unsaved" || answer.state === "pending" ||
+        (answer.state === "saved" && !answer.markdown.trim());
+      repair.hidden = !!step || !issue;
+    }
     const changed = previous !== answer.markdown;
     previous = answer.markdown;
     if (step) {
@@ -117,6 +126,6 @@ export function streamAnswer(body: HTMLElement, answer: Answer, measure?: () => 
     if (!writer && !previous && !finalHtml) return;
     if (writer) writer.finish();
     else if (changed || !body.hasChildNodes()) body.replaceChildren(renderMarkdown(previous, document, WHOLE));
-    void restore();
+    void restore(generation);
   };
 }
