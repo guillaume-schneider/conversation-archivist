@@ -176,34 +176,55 @@ export function relayConnection(provider: Provider): ConnectionResult {
     return true;
   };
   const shown = (selector: string) => Array.from(document.querySelectorAll(selector)).some(visible);
+  const inConversation = (node: Element) => node.closest('[data-message-author-role], [data-role="assistant"], [data-role="user"], [data-testid="answer"], [data-testid="query"], [data-testid="user-message"], [data-testid="assistant-message"], .ds-message, .ds-markdown, .prose, .user-message, .assistant-message');
+  const shownControl = (selector: string) => Array.from(document.querySelectorAll(selector)).some(node => !inConversation(node) && visible(node));
   if (shown('#challenge-form, #cf-challenge, iframe[src*="challenges.cloudflare.com"], iframe[src*="hcaptcha.com/captcha"], iframe[src*="recaptcha"][title*="challenge" i]') ||
       /^(?:just a moment|un instant|checking your browser|verify you are human)/i.test(document.title)) {
     return { status: "verification", detail: "Le site affiche un contrôle de sécurité." };
   }
   const redirected = connectionRedirect(location.href);
   if (redirected) return redirected;
-  if (shown('[data-testid="login-button"], [data-testid="signup-button"], form input[type="password"], a[href^="https://accounts.google.com/ServiceLogin"], a[href^="/login"], a[href^="/auth/login"]')) {
+  if (shownControl('[data-testid="login-button"], [data-testid="signup-button"], form input[type="password"], a[href^="https://accounts.google.com/ServiceLogin"], a[href^="/login"], a[href^="/auth/login"], a[href^="/sign_in"]')) {
     return { status: "login", detail: "Le site affiche une invitation à se connecter." };
   }
-  const signIn = /^(?:log in|login|sign in|se connecter|connexion|s’identifier|s'identifier)$/i;
-  if (Array.from(document.querySelectorAll("header button, header a, nav button, nav a, [role=navigation] button, [role=navigation] a, form button"))
-      .some(node => visible(node) && signIn.test((node.getAttribute("aria-label") || node.textContent || "").trim()))) {
+  const extra = extraRelayControls[provider as keyof typeof extraRelayControls];
+  const siteControls = "header button, header a, nav button, nav a, [role=navigation] button, [role=navigation] a, form button";
+  // Those two sites use a sidebar made of divs and accessible buttons, rather than a nav.
+  const clickable = provider === "deepseek" || provider === "perplexity"
+    ? siteControls + ', button, a, [role="button"], [role="menuitem"]' : siteControls;
+  const controls = Array.from(document.querySelectorAll(clickable)).filter(node =>
+    !inConversation(node) && visible(node));
+  const labelled = (pattern: RegExp) => controls.some(node => pattern.test((node.getAttribute("aria-label") || visibleText(node) || "").trim()));
+  const signIn = /^(?:log in|login|sign in|sign up|se connecter|connexion|s’inscrire|s'inscrire|s’identifier|s'identifier)(?:\s+to\s+(?:deepseek|perplexity))?$/i;
+  if (labelled(signIn)) {
     return { status: "login", detail: "Le site affiche une invitation à se connecter." };
   }
-  const account = shown({
+  const account = shownControl({
     claude: '[data-testid="user-menu"], [data-testid="user-menu-trigger"], [data-testid="user-menu-button"], [data-testid="profile-button"], button[data-testid="account-menu"], button[aria-label*="account menu" i], button[aria-label*="menu du compte" i], button[aria-label*="profile menu" i], nav a[href="/recents"], nav a[href="/settings/profile"]',
     chatgpt: '[data-testid="profile-button"], [data-testid="user-menu-button"], [data-testid="user-menu"], button[aria-label*="account menu" i], button[aria-label*="menu du compte" i], button[aria-label*="profile menu" i]',
     gemini: 'a[aria-label^="Google Account" i], a[aria-label^="Compte Google" i], button[aria-label^="Google Account" i], button[aria-label^="Compte Google" i], a[href^="https://accounts.google.com/SignOutOptions"]'
-  }[provider as "claude" | "chatgpt" | "gemini"] ?? extraRelayControls[provider as keyof typeof extraRelayControls]?.account ?? "never-match");
+  }[provider as "claude" | "chatgpt" | "gemini"] ?? extra?.account ?? "never-match") ||
+    !!extra && labelled(/^(?:my profile|mon profil|my account|mon compte|sign out|log out|se déconnecter|déconnexion)$/i);
   const site = relayControls(provider);
   const composer = site.composer.some(shown);
-  if (composer && account) return { status: "connected", detail: "Compte reconnu et zone de saisie disponible." };
+  if (composer && account) return { status: "connected", detail: "Compte reconnu et zone de saisie disponible.", ready: true, account: true };
   // Claude's signed-in conversation interface exposes both the prompt and the model picker.
   if (provider === "claude" && composer && site.model.some(shown)) {
     return { status: "connected", detail: "Interface de conversation Claude et sélecteur de modèle disponibles." };
   }
-  if (composer) return { status: "unknown", detail: "Zone de saisie disponible ; session du compte non confirmée." };
-  return { status: "unavailable", detail: "Zone de saisie introuvable sur la page." };
+  // Perplexity's account details are restricted to a signed-in account. Detect only the
+  // presence of its profile controls, never their values. This page is checked after the composer.
+  if (provider === "perplexity" && /^\/account\/details\/?$/.test(location.pathname)) {
+    const fields = Array.from(document.querySelectorAll('label, h1, h2, h3, [role="heading"]')).filter(visible);
+    const field = (pattern: RegExp) => fields.some(node => pattern.test(visibleText(node).trim()));
+    const details = field(/^(?:email(?: address)?|e-?mail|adresse e-?mail|adresse électronique)$/i) &&
+      field(/^(?:username|user name|display name|nom d’utilisateur|nom d'utilisateur|nom affiché)$/i);
+    if (account || details || labelled(/^(?:delete account|delete my account|supprimer (?:mon|le) compte)$/i)) {
+      return { status: "unknown", detail: "Compte reconnu sur la page des paramètres.", ready: false, account: true };
+    }
+  }
+  if (composer) return { status: "unknown", detail: "Zone de saisie disponible ; session du compte non confirmée.", ready: true };
+  return { status: "unavailable", detail: "Zone de saisie introuvable sur la page.", ready: false };
 }
 
 export async function relayState(provider: Provider, messages: () => Promise<ArchivedMessage[]>, key: string | undefined): Promise<RelayState> {

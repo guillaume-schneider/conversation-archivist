@@ -23,10 +23,11 @@ export function providerStatus(site: Site) {
   const fresh = record && Date.now() - record.checkedAt < maxAge;
   const status = fresh && record ? record.status : "unknown";
   const busy = checking.has(site);
-  const label = busy ? "Vérification…" : labels[status];
+  const available = Boolean(fresh && record && status === "unknown" && record.ready !== false);
+  const label = busy ? "Vérification…" : available ? "Saisie disponible · compte à confirmer" : labels[status];
   const date = record ? new Date(record.checkedAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "";
   const detail = busy ? "Lecture du site via le relais." : fresh && record ? record.detail : record ? "Dernière vérification ancienne." : "Connexion pas encore vérifiée.";
-  return { status: busy ? "checking" : status, label, detail: detail + (date ? " Vérifié le " + date + "." : "") };
+  return { status: busy ? "checking" : available ? "available" : status, label, detail: detail + (date ? " Vérifié le " + date + "." : "") };
 }
 
 /** A link is separate from the engine-selection button so it can open the login page. */

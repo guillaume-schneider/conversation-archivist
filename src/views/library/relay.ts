@@ -67,14 +67,38 @@ export class RelaySession extends RefreshSession {
   async checkConnection(): Promise<ConnectionResult> {
     return this.exclusive(async () => {
       const read = (tabId: number) => this.send<ConnectionResult>(tabId, { type: "ARCHIVIST_RELAY_CONNECTION" }).catch(() => undefined);
+      const confirmPerplexity = async (available: ConnectionResult): Promise<ConnectionResult> => {
+        // The chat can be used by a guest, so the account page is read in a relay-owned tab
+        // only when the composer was found but the signed-in session could not be confirmed.
+        if (this.archive.provider !== "perplexity") return available;
+        const accountTab = await this.open("https://www.perplexity.ai/account/details").catch(() => undefined);
+        if (accountTab === undefined) return available;
+        const deadline = Date.now() + 8_000;
+        while (Date.now() < deadline && !this.stopped) {
+          const tab = await chrome.tabs.get(accountTab).catch(() => undefined);
+          if (!tab) return available;
+          const redirected = tab.url && connectionRedirect(tab.url);
+          if (redirected) return redirected;
+          const result = await read(accountTab);
+          if (result?.status === "login" || result?.status === "verification") return result;
+          if (result?.account || result?.status === "connected") {
+            return { status: "connected", detail: "Compte Perplexity reconnu dans ses paramètres et zone de saisie disponible.", ready: true, account: true };
+          }
+          await pause(700);
+        }
+        return available;
+      };
       // Existing user tabs are only read; their URL, focus and lifetime stay under the user's control.
       const origin = new URL(this.archive.url).origin;
       const existing = await chrome.tabs.query?.({ url: origin + "/*", status: "complete" }).catch(() => []) ?? [];
+      let readyInExisting: ConnectionResult | undefined;
       for (const tab of existing) {
         if (tab.id === undefined || tab.discarded) continue;
         const result = await read(tab.id);
         if (result?.status === "connected") return result;
+        if (result?.status === "unknown" && result.ready === true) readyInExisting = result;
       }
+      if (readyInExisting && this.archive.provider === "perplexity") return confirmPerplexity(readyInExisting);
       const tabId = await this.open(this.archive.url);
       const deadline = Date.now() + 20_000;
       let last: ConnectionResult | undefined;
@@ -88,14 +112,15 @@ export class RelaySession extends RefreshSession {
         if (result?.status === "connected" || result?.status === "login" || result?.status === "verification") return result;
         // A usable composer without an account marker is already an answer. Give late account
         // controls a short chance to appear, instead of waiting for the full page-load timeout.
-        if (result?.status === "unknown") {
+        if (result?.status === "unknown" && result.ready !== false) {
           composerSince ??= Date.now();
-          if (Date.now() - composerSince >= 2_000) return result;
+          if (Date.now() - composerSince >= 2_000) return confirmPerplexity(result);
         } else composerSince = undefined;
         if (result) last = result;
         await pause(700);
       }
-      return last ?? { status: "unavailable", detail: "Le relais n’a pas pu lire la page du site." };
+      if (last?.status === "unknown" && last.ready === true) return confirmPerplexity(last);
+      return readyInExisting ?? last ?? { status: "unavailable", detail: "Le relais n’a pas pu lire la page du site." };
     });
   }
 
