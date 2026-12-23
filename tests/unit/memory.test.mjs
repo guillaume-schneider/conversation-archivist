@@ -14,7 +14,7 @@ const bundle = async name => {
 before(async () => {
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
-  for (const name of ["data/memory", "data/store", "data/merge"]) {
+  for (const name of ["data/memory", "data/store", "data/merge", "data/fils"]) {
     modules[name] = await import("data:text/javascript;base64," + Buffer.from(await bundle(name)).toString("base64"));
   }
 });
@@ -36,21 +36,29 @@ test("a conversation that fits goes whole, as before", () => {
   assert.deepEqual(plan.history, line.map(({ role, content }) => ({ role, content })));
 });
 
-test("too long: the last exchanges go whole, the memory before them, and the cut is to be asked", () => {
+test("too long: the last exchanges go whole, the memory and the knowledge before them, each under its name, and the cut is to be asked", () => {
   const { planSend, newItem } = modules["data/memory"];
   const line = lineOf(20);
   const memory = { items: [newItem({ kind: "contrainte", text: "Budget de 5 000 €" })], proposals: [], updatedAt: at };
   const brins = [{ id: "b1", messageId: "m2", quote: { exact: "Réponse 2", prefix: "", suffix: "" }, markdown: "Réponse 2, retenue", createdAt: at, updatedAt: at }];
-  const plan = planSend({ line, question: "Et ensuite ?", memory, brins, budget: 2_000 });
+  const plan = planSend({ line, question: "Et ensuite ?", memory, brins, fils: ["Le client paie en deux fois"], budget: 2_000 });
   assert.ok(plan.fits);
   assert.ok(plan.cut > 0 && plan.kept > 0);
   assert.equal(plan.kept % 2, 0, "whole exchanges only");
   assert.equal(plan.uncovered, plan.cut);
   assert.ok(plan.tokens <= 2_000);
-  assert.equal(plan.history[0].role, "system");
-  assert.match(plan.history[0].content, /Contrainte : Budget de 5 000 €/);
-  assert.match(plan.history[0].content, /\(message 2\) Réponse 2, retenue/);
-  assert.equal(plan.history[1].content, line[plan.cut].content);
+  // The memory, what a machine understood; then the knowledge, what the person holds as established.
+  assert.deepEqual(plan.history.slice(0, 2).map(each => each.role), ["system", "system"]);
+  assert.equal(plan.history[0].content, plan.memoryText);
+  assert.match(plan.memoryText, /^\[Brinfolio · mémoire de cette conversation\]/);
+  assert.match(plan.memoryText, /Contrainte : Budget de 5 000 €/);
+  assert.doesNotMatch(plan.memoryText, /Réponse 2, retenue|deux fois/, "no brin, no fil in the memory");
+  assert.equal(plan.history[1].content, plan.knowledgeText);
+  assert.match(plan.knowledgeText, /^\[Brinfolio · connaissance de la personne\]/);
+  assert.match(plan.knowledgeText, /\(message 2\) Réponse 2, retenue/);
+  assert.match(plan.knowledgeText, /- Le client paie en deux fois/);
+  assert.doesNotMatch(plan.knowledgeText, /Budget de 5 000/);
+  assert.equal(plan.history[2].content, line[plan.cut].content);
   assert.equal(plan.history.at(-1).content, line.at(-1).content);
 });
 
@@ -70,7 +78,10 @@ test("a question that names an old passage gets it back word for word", () => {
   const plan = planSend({ line, question: "Combien coûtait le serveur Hetzner par mois ?", budget: 2_000 });
   assert.equal(plan.recalled.length, 1);
   assert.equal(plan.recalled[0].number, 3);
-  assert.match(plan.memoryText, /\(message 3\) Le serveur Hetzner coûte 40 euros/);
+  assert.match(plan.recalledText, /^\[Brinfolio · passages rappelés\]/);
+  assert.match(plan.recalledText, /\(message 3\) Le serveur Hetzner coûte 40 euros/);
+  assert.equal(plan.memoryText, "", "a passage recalled is not the memory");
+  assert.equal(plan.history[0].content, plan.recalledText);
 });
 
 test("nothing fits: the plan says so", () => {
@@ -97,7 +108,7 @@ test("proposals are kept only on passages found word for word, and a refused one
   ];
   const old = newItem({ kind: "contrainte", text: "Budget de 5 000 €", sources: ["a"] });
   const memory = { items: [old], proposals: [], updatedAt: at };
-  const scope = { line, from: 2, memory, fils: [], crowded: false };
+  const scope = { line, from: 2, memory, crowded: false };
   const reply = `
 <proposition op="mettre-a-jour" nature="contrainte" element="E1">
 <texte>Budget de 8 000 €</texte>
@@ -139,12 +150,43 @@ test("distilling moves how far the memory covers the conversation", () => {
   line[0].content = "Nous choisissons Postgres pour la base.";
   const memory = { items: [], proposals: [], updatedAt: at };
   const reply = `<proposition op="distiller" nature="decision" jusqu-a="4"><texte>Base : Postgres</texte><raison>Décidé au début.</raison><citation message="1">Nous choisissons Postgres</citation></proposition>`;
-  const [proposal] = parseMemoryReply(reply, { line, from: 0, memory, fils: [], crowded: true }).proposals;
+  const [proposal] = parseMemoryReply(reply, { line, from: 0, memory, crowded: true }).proposals;
   memory.proposals.push(proposal);
   acceptProposal(memory, proposal.id, line.map(message => message.id), "Base de données : Postgres");
   assert.equal(memory.distilledUpTo, "m4");
   assert.equal(memory.items[0].text, "Base de données : Postgres");
   assert.equal(memory.items[0].kind, "decision");
+});
+
+test("the memory holds no knowledge: an earlier memory's fils dropped at reading, none proposed, the linked ones kept on the fils", async () => {
+  const { parseMemory, memoryRequest, parseMemoryReply } = modules["data/memory"];
+  const { accompanying, accompany, createFil, listFils } = modules["data/fils"];
+  const old = parseMemory({
+    items: [{ id: "i1", kind: "decision", text: "Postgres", state: "active", sources: [], by: "engine", filId: "f1", createdAt: at, updatedAt: at }],
+    proposals: [
+      { id: "p1", op: "consolidate", target: "i1", reason: "Stable.", quotes: [], state: "open", createdAt: at, updatedAt: at },
+      { id: "p2", op: "link", filId: "f1", reason: "Même sujet.", quotes: [], state: "open", createdAt: at, updatedAt: at },
+      { id: "p3", op: "aside", target: "i1", reason: "Dépassé.", quotes: [], state: "open", createdAt: at, updatedAt: at }
+    ],
+    links: ["f1"], updatedAt: at
+  });
+  assert.equal("filId" in old.items[0], false, "an item is no longer « devenu un fil »");
+  assert.deepEqual(old.proposals.map(each => each.id), ["p3"], "linking or making a fil is not the memory's to propose");
+  assert.deepEqual(old.links, ["f1"], "kept until moved onto the fils");
+
+  const request = memoryRequest({ line: lineOf(2, 20), from: 0, crowded: false });
+  assert.doesNotMatch(request, /relier|consolider|Fils du dossier|fil=/);
+  const reply = `<proposition op="consolider" element="E1"><raison>Stable.</raison></proposition><proposition op="relier" fil="F1"><raison>x</raison><citation message="1">Question 1</citation></proposition>`;
+  assert.deepEqual(parseMemoryReply(reply, { line: lineOf(2, 20), from: 0, memory: old, crowded: false }).proposals, []);
+
+  const fil = await createFil({ statement: "On garde Postgres" });
+  const other = await createFil({ statement: "Ailleurs" });
+  await accompany(fil.id, "claude:x", true);
+  const fils = await listFils();
+  assert.deepEqual(accompanying(fils, "claude:x").map(each => each.id), [fil.id]);
+  assert.deepEqual(accompanying(fils, "claude:x", [other.id]).map(each => each.id).sort(), [fil.id, other.id].sort(), "an earlier memory's links read until moved");
+  await accompany(fil.id, "claude:x", false);
+  assert.deepEqual(accompanying(await listFils(), "claude:x"), []);
 });
 
 test("a memory read from a file drops what is malformed; two versions merge item by item", () => {
@@ -191,7 +233,7 @@ test("« Relire depuis le début »: tranches that fit, no more than 24 messages
   const big = [{ id: "a", role: "user", content: "x".repeat(70_000) }, ...lineOf(1, 10)];
   assert.deepEqual(tranches(big, 2_000).map(each => [each.from, each.to]), [[0, 1], [1, 3]], "too large: alone");
   // One tranche of the line: the request stops at its end.
-  const request = memoryRequest({ line: lineOf(10, 10), from: 4, to: 8, fils: [], crowded: false });
+  const request = memoryRequest({ line: lineOf(10, 10), from: 4, to: 8, crowded: false });
   assert.match(request, /<message n="3"/);
   assert.match(request, /<message n="8"/);
   assert.doesNotMatch(request, /<message n="9"/);
@@ -221,7 +263,7 @@ test("the review of a conversation that no longer fits reads what the memory doe
   assert.ok(cut.length > 1 && cut.every(each => each.tokens <= 2_000 && each.to - each.from <= 24));
   assert.ok(cut.every((each, index) => !index || each.from === cut[index - 1].to), "end to end");
   // A crowded request starts two messages before its tranche, not at the first message.
-  const request = memoryRequest({ line, from: 30, to: 40, fils: [], crowded: true });
+  const request = memoryRequest({ line, from: 30, to: 40, crowded: true });
   assert.doesNotMatch(request, /<message n="1"/);
   assert.match(request, /<message n="29"/);
   assert.doesNotMatch(request, /<message n="41"/);

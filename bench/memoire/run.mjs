@@ -113,11 +113,11 @@ async function buildMemory(m, engine, line, crowded, log) {
   let memory = m.emptyMemory();
   const order = line.map(message => message.id);
   const budget = m.sendBudget(engine.contextTokens ?? 8192);
-  const bare = m.tokensOf(m.memoryRequest({ line: [], from: 0, to: 0, fils: [], crowded }));
+  const bare = m.tokensOf(m.memoryRequest({ line: [], from: 0, to: 0, crowded }));
   const cut = m.tranches(line, Math.max(1_000, budget - bare - 600));
   const stats = { engine: engine.name, tranches: cut.length, proposals: 0, applied: 0, unfound: 0, overBudget: 0, sentTokens: 0, failed: 0 };
   for (const [index, tranche] of cut.entries()) {
-    const scope = { line, from: tranche.from, to: tranche.to, fils: [], crowded, memory };
+    const scope = { line, from: tranche.from, to: tranche.to, crowded, memory };
     const request = m.memoryRequest(scope);
     const tokens = m.tokensOf(request);
     stats.sentTokens += tokens;
@@ -205,7 +205,7 @@ async function main() {
     for (const engine of memoryEngines) {
       const cached = join(cache, slug(file) + "." + slug(engine.name) + ".json");
       if (dry) {
-        const bare = m.tokensOf(m.memoryRequest({ line: [], from: 0, to: 0, fils: [], crowded }));
+        const bare = m.tokensOf(m.memoryRequest({ line: [], from: 0, to: 0, crowded }));
         const cut = m.tranches(line, Math.max(1_000, m.sendBudget(engine.contextTokens ?? 8192) - bare - 600));
         log("  Mémoire par « " + engine.name + " » : " + cut.length + " tranches, ~" + cut.reduce((sum, t) => sum + t.tokens + bare, 0) + " tokens à envoyer.");
         continue;

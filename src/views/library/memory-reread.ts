@@ -208,7 +208,7 @@ export function rereadControl(target: RereadTarget, engine: Engine | undefined, 
  */
 export function proposalGroups(proposals: MemoryProposal[], card: (proposal: MemoryProposal) => HTMLElement,
   act: { accept: (ids: string[]) => Promise<void>; refuse: (ids: string[]) => Promise<void> }, unit = "Messages"): HTMLElement[] {
-  const single = (proposal: MemoryProposal) => !proposal.span || ["consolidate", "split", "link"].includes(proposal.op);
+  const single = (proposal: MemoryProposal) => !proposal.span || proposal.op === "split";
   const loose = proposals.filter(single);
   const spans = new Map<string, MemoryProposal[]>();
   for (const proposal of proposals.filter(each => !single(each))) {
@@ -273,7 +273,7 @@ export function proposalGroups(proposals: MemoryProposal[], card: (proposal: Mem
 export function acceptAll(memory: ConversationMemory, ids: string[], order: string[], about?: (proposal: MemoryProposal) => number | undefined) {
   for (const id of ids) {
     const proposal = memory.proposals.find(each => each.id === id);
-    if (!proposal || ["consolidate", "split", "link"].includes(proposal.op)) continue;
+    if (!proposal || proposal.op === "split") continue;
     const at = about?.(proposal);
     acceptProposal(memory, id, order, undefined, at ? { about: at } : undefined);
   }

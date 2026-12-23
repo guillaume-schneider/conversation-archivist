@@ -2,10 +2,14 @@ import type { Brin } from "./schema";
 import { later, mergeRecords } from "./records";
 
 /**
- * A conversation's memory (docs/memoire.md): what Brinfolio knows of it, and what goes to a
+ * A conversation's memory (docs/memoire.md): what a machine understood of it, and what goes to a
  * moteur that keeps no dialogue when the whole conversation no longer fits. Its items are
  * written by the person, or proposed by a moteur in the background and kept only once the
  * person accepted them; a refused proposal is remembered, so that it does not come back.
+ *
+ * It holds no knowledge: no brin, no fil, nothing the person established. The brins and the fils
+ * that go with a conversation are the person's (data/brins.ts, data/fils.ts), sent beside the
+ * memory under their own name, and making the memory again loses none of them.
  *
  * This module holds what does not touch the storage: the memory's shape, its merge at a sync,
  * what fits in a moteur (planSend), and the proposals' request and reading.
@@ -36,8 +40,6 @@ export interface MemoryItem {
   /** The messages it comes from, in the conversation (its line, a suite's origin included). */
   sources: string[];
   by: "person" | "engine";
-  /** Made into a fil of the folder (docs/memoire.md, « Consolider »). */
-  filId?: string;
   /**
    * In the Analyste's memory: how many messages the conversation had when it was established, so
    * it reads « sur les messages 1 à 12 », and shows when the conversation has gone on since.
@@ -48,7 +50,7 @@ export interface MemoryItem {
   deleted?: true;
 }
 
-export type MemoryOp = "distill" | "update" | "aside" | "open" | "close" | "link" | "consolidate" | "split";
+export type MemoryOp = "distill" | "update" | "aside" | "open" | "close" | "split";
 
 export interface MemoryQuote {
   messageId: string;
@@ -66,10 +68,8 @@ export interface MemoryProposal {
   /** The new item's text (distill, update, open). */
   text?: string;
   kind?: MemoryKind;
-  /** The item it changes (update, aside, close, consolidate). */
+  /** The item it changes (update, aside, close). */
   target?: string;
-  /** The fil it links (link). */
-  filId?: string;
   /** distill: the last message the passage covers; split: the message where the new subject starts. */
   messageId?: string;
   state: "open" | "accepted" | "refused";
@@ -85,7 +85,10 @@ export interface MemoryProposal {
 export interface ConversationMemory {
   items: MemoryItem[];
   proposals: MemoryProposal[];
-  /** Fils of the folder whose statement goes with what is sent. */
+  /**
+   * Written by an earlier version: fils linked to the conversation. They are the person's, and now
+   * kept on the fils (Fil.conversations); read until moved there (moveMemoryLinks), never written.
+   */
   links?: string[];
   /** Messages up to this one are covered by the memory: cut first, without asking. */
   distilledUpTo?: string;
@@ -113,9 +116,13 @@ const isTime = (value: unknown): value is string => typeof value === "string" &&
 const isId = (value: unknown): value is string => typeof value === "string" && /^[\w~:.-]{1,200}$/.test(value);
 const cut = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
 const kinds = new Set(MEMORY_KINDS.map(each => each.kind));
-const ops = new Set<MemoryOp>(["distill", "update", "aside", "open", "close", "link", "consolidate", "split"]);
+const ops = new Set<MemoryOp>(["distill", "update", "aside", "open", "close", "split"]);
 
-/** A memory read from a file or another browser: anything malformed is dropped, texts are cut. */
+/**
+ * A memory read from a file or another browser: anything malformed is dropped, texts are cut. What
+ * an earlier version kept there of the knowledge goes: an item's fil, a proposal to link a fil or to
+ * make one; the fils linked (`links`) are kept until moved onto the fils.
+ */
 export function parseMemory(value: unknown): ConversationMemory | undefined {
   if (!value || typeof value !== "object") return undefined;
   const raw = value as Partial<ConversationMemory>;
@@ -132,7 +139,6 @@ export function parseMemory(value: unknown): ConversationMemory | undefined {
       ...(isId(item.replacedBy) ? { replacedBy: item.replacedBy } : {}),
       sources: (Array.isArray(item.sources) ? item.sources : []).filter(isId).slice(0, 50),
       by: item.by === "engine" ? "engine" : "person",
-      ...(isId(item.filId) ? { filId: item.filId } : {}),
       ...(Number.isSafeInteger(item.about) && item.about! > 0 ? { about: item.about } : {})
     }];
   }).slice(-MAX_ITEMS);
@@ -149,7 +155,6 @@ export function parseMemory(value: unknown): ConversationMemory | undefined {
       ...(text ? { text } : {}),
       ...(kinds.has(item.kind as MemoryKind) ? { kind: item.kind as MemoryKind } : {}),
       ...(isId(item.target) ? { target: item.target } : {}),
-      ...(isId(item.filId) ? { filId: item.filId } : {}),
       ...(isId(item.messageId) ? { messageId: item.messageId } : {}),
       state: (["open", "accepted", "refused"] as const).find(each => each === item.state) ?? "open",
       ...(typeof item.engine === "string" && item.engine ? { engine: item.engine.slice(0, 120) } : {}),
@@ -218,7 +223,7 @@ export function aboutLabel(about: number): string {
 }
 
 /** Changes an item in place (inside changedMemory): its time moves on. */
-export function touchItem(memory: ConversationMemory, id: string, change: Partial<Pick<MemoryItem, "text" | "kind" | "state" | "replacedBy" | "filId">>, now = Date.now()) {
+export function touchItem(memory: ConversationMemory, id: string, change: Partial<Pick<MemoryItem, "text" | "kind" | "state" | "replacedBy">>, now = Date.now()) {
   const item = memory.items.find(each => each.id === id && !each.deleted);
   if (!item) return undefined;
   Object.assign(item, change);
@@ -262,10 +267,17 @@ export interface LineEntry {
 }
 
 export interface SendPlan {
-  /** The messages sent before the question: the memory first (as instructions), then the history kept. */
+  /**
+   * The messages sent before the question: the blocks first (as instructions), each under its
+   * name, then the history kept.
+   */
   history: { role: "system" | "user" | "assistant"; content: string }[];
-  /** The memory as sent, empty when nothing of it goes. */
+  /** The memory as sent: what a machine understood. Empty when none goes. */
   memoryText: string;
+  /** The knowledge as sent: what the person holds as established, brins and fils. Empty when none goes. */
+  knowledgeText: string;
+  /** The passages given back for this question, word for word. Empty when none. */
+  recalledText: string;
   /** Messages kept word for word, from the end. */
   kept: number;
   /** Messages left out, and among them those no item of the memory covers. */
@@ -286,28 +298,36 @@ export interface SendInput {
   question: string;
   memory?: ConversationMemory;
   brins?: Brin[];
-  /** Statements of the fils linked to the conversation. */
+  /** Statements of the fils that go with the conversation (knowledge, the person's). */
   fils?: string[];
   budget: number;
 }
 
-const MEMORY_START = "[Brinfolio · mémoire de cette conversation]";
-const MEMORY_END = "[Brinfolio · fin de la mémoire]";
+/**
+ * The blocks that go before the history, each under its name (docs/memoire.md, « Ce qui part ») :
+ * the memory, what a machine understood; the knowledge, what the person holds as established; the
+ * passages recalled for this question. The moteur knows so what it may hold as sure.
+ */
+const block = (name: string, lead: string, body: string[]) => body.length
+  ? ["[Brinfolio · " + name + "]", lead, ...body, "[Brinfolio · fin]"].join("\n\n") : "";
 
-function memoryBlock(items: MemoryItem[], brins: { number: number; text: string; note?: string }[], fils: string[],
-  recalled: { number: number; text: string }[], cutCount: number): string {
+function memoryBlock(items: MemoryItem[], cutCount: number): string {
+  return block("mémoire de cette conversation",
+    (cutCount ? "Les " + cutCount + " premiers messages ne sont pas repris ici. " : "") + "Ce qu’une machine en a compris, à vérifier en cas de doute.",
+    items.length ? [items.map(item => "- " + kindLabel(item.kind) + " : " + item.text.replace(/\n/g, "\n  ")).join("\n")] : []);
+}
+
+function knowledgeBlock(brins: { number: number; text: string; note?: string }[], fils: string[]): string {
   const parts: string[] = [];
-  if (items.length) parts.push("Ce qui a été établi :\n" + items.map(item => "- " + kindLabel(item.kind) + " : " + item.text.replace(/\n/g, "\n  ")).join("\n"));
   if (brins.length) parts.push("Passages retenus par la personne, mot pour mot :\n" + brins.map(brin =>
     "- (message " + brin.number + ") " + brin.text.trim().replace(/\n/g, "\n  ") + (brin.note ? "\n  Note : " + brin.note : "")).join("\n"));
-  if (fils.length) parts.push("Savoir établi dans le dossier :\n" + fils.map(fil => "- " + fil.replace(/\n/g, " ")).join("\n"));
-  if (recalled.length) parts.push("Passages anciens rappelés pour cette question, mot pour mot :\n" + recalled.map(each =>
-    "- (message " + each.number + ") " + each.text.trim().replace(/\n/g, "\n  ")).join("\n"));
-  if (!parts.length) return "";
-  return [MEMORY_START,
-    cutCount ? "Les " + cutCount + " premiers messages de cette conversation ne sont pas repris ci-dessous ; voici ce qu’on en sait." :
-      "Ce qu’on sait de cette conversation, en plus de ses messages.",
-    ...parts, MEMORY_END].join("\n\n");
+  if (fils.length) parts.push("Ce que la personne tient pour établi :\n" + fils.map(fil => "- " + fil.replace(/\n/g, " ")).join("\n"));
+  return block("connaissance de la personne", "Ce que la personne a retenu et établi : à tenir pour sûr.", parts);
+}
+
+function recalledBlock(recalled: { number: number; text: string }[]): string {
+  return block("passages rappelés", "Des messages anciens, proches de cette question, mot pour mot.",
+    recalled.length ? [recalled.map(each => "- (message " + each.number + ") " + each.text.trim().replace(/\n/g, "\n  ")).join("\n")] : []);
 }
 
 /** Words that tell a question apart: four letters or more, accents and case set aside. */
@@ -354,44 +374,47 @@ export function planSend(input: SendInput): SendPlan {
   const items = liveItems(input.memory).filter(item => item.state === "active");
   const fils = input.fils ?? [];
   const questionTokens = tokensOf(question) + 4;
-  const block = (cutCount: number, recalled: { number: number; text: string }[] = []) => {
+  const blocks = (cutCount: number, recalled: { number: number; text: string }[] = []) => {
     const leftOut = new Set(line.slice(0, cutCount).map(message => message.id));
     const brins = (input.brins ?? []).filter(brin => !brin.deleted && leftOut.has(brin.messageId))
       .map(brin => ({ number: number.get(brin.messageId) ?? 0, text: brin.markdown, ...(brin.note ? { note: brin.note } : {}) }));
-    return memoryBlock(items, brins, fils, recalled, cutCount);
+    const memoryText = memoryBlock(items, cutCount), knowledgeText = knowledgeBlock(brins, fils), recalledText = recalledBlock(recalled);
+    const texts = [memoryText, knowledgeText, recalledText].filter(Boolean);
+    return { memoryText, knowledgeText, recalledText, tokens: texts.reduce((sum, text) => sum + tokensOf(text) + 4, 0),
+      history: texts.map(content => ({ role: "system" as const, content })) };
   };
   // Exchanges: a question and the replies until the next one, kept or left out together.
   const starts = line.flatMap((message, index) => message.role === "user" || index === 0 ? [index] : []);
   const sizes = line.map(message => tokensOf(message.content) + 4);
   const total = sizes.reduce((sum, size) => sum + size, 0);
   let from = 0;
-  let memoryText = block(0);
-  if (questionTokens + tokensOf(memoryText) + total > budget) {
-    // From the newest exchange back, as many as fit beside the memory of what is left out.
+  let sent = blocks(0);
+  if (questionTokens + sent.tokens + total > budget) {
+    // From the newest exchange back, as many as fit beside the blocks of what is left out.
     from = line.length;
     for (let s = starts.length - 1; s >= 0; s--) {
       const start = starts[s]!;
       const kept = sizes.slice(start).reduce((sum, size) => sum + size, 0);
-      if (questionTokens + tokensOf(block(start)) + kept > budget) break;
+      if (questionTokens + blocks(start).tokens + kept > budget) break;
       from = start;
     }
-    memoryText = block(from);
-    const used = questionTokens + tokensOf(memoryText) + sizes.slice(from).reduce((sum, size) => sum + size, 0);
-    const recalled = recall(question, line.slice(0, from).map((message, index) => ({ id: message.id, number: index + 1, content: message.content })), budget - used - 40);
-    if (recalled.length) memoryText = block(from, recalled);
-    const tokens = questionTokens + tokensOf(memoryText) + sizes.slice(from).reduce((sum, size) => sum + size, 0);
+    sent = blocks(from);
+    const used = questionTokens + sent.tokens + sizes.slice(from).reduce((sum, size) => sum + size, 0);
+    const recalled = recall(question, line.slice(0, from).map((message, index) => ({ id: message.id, number: index + 1, content: message.content })), budget - used - 60);
+    if (recalled.length) sent = blocks(from, recalled);
+    const tokens = questionTokens + sent.tokens + sizes.slice(from).reduce((sum, size) => sum + size, 0);
     const covered = covers(input.memory, line);
     return {
-      history: [...(memoryText ? [{ role: "system" as const, content: memoryText }] : []), ...line.slice(from).map(({ role, content }) => ({ role, content }))],
-      memoryText, kept: line.length - from, cut: from,
+      history: [...sent.history, ...line.slice(from).map(({ role, content }) => ({ role, content }))],
+      memoryText: sent.memoryText, knowledgeText: sent.knowledgeText, recalledText: sent.recalledText, kept: line.length - from, cut: from,
       uncovered: line.slice(covered, from).length,
       recalled, tokens, whole: questionTokens + total, budget, fits: tokens <= budget
     };
   }
   return {
-    history: [...(memoryText ? [{ role: "system" as const, content: memoryText }] : []), ...line.map(({ role, content }) => ({ role, content }))],
-    memoryText, kept: line.length, cut: 0, uncovered: 0, recalled: [],
-    tokens: questionTokens + tokensOf(memoryText) + total, whole: questionTokens + total, budget, fits: true
+    history: [...sent.history, ...line.map(({ role, content }) => ({ role, content }))],
+    memoryText: sent.memoryText, knowledgeText: sent.knowledgeText, recalledText: "", kept: line.length, cut: 0, uncovered: 0, recalled: [],
+    tokens: questionTokens + sent.tokens + total, whole: questionTokens + total, budget, fits: true
   };
 }
 
@@ -405,13 +428,13 @@ export function covers(memory: ConversationMemory | undefined, line: { id: strin
 
 const opNames: Record<string, MemoryOp> = {
   "distiller": "distill", "mettre-a-jour": "update", "mettre-de-cote": "aside", "ouvrir": "open",
-  "clore": "close", "relier": "link", "consolider": "consolidate", "separer": "split"
+  "clore": "close", "separer": "split"
 };
 
 /** Words a proposal is known by: the same proposal, refused once, is not made again. */
-export function proposalSignature(proposal: Pick<MemoryProposal, "op" | "text" | "target" | "filId" | "messageId">): string {
+export function proposalSignature(proposal: Pick<MemoryProposal, "op" | "text" | "target" | "messageId">): string {
   const words = (proposal.text ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
-  return [proposal.op, proposal.target ?? "", proposal.filId ?? "", proposal.op === "split" ? proposal.messageId ?? "" : "", words].join("|");
+  return [proposal.op, proposal.target ?? "", proposal.op === "split" ? proposal.messageId ?? "" : "", words].join("|");
 }
 
 export interface ReviewScope {
@@ -419,8 +442,6 @@ export interface ReviewScope {
   /** The first message not read yet, by index in the line. */
   from: number;
   memory?: ConversationMemory;
-  /** Fils of the folder that could be linked. */
-  fils: { id: string; statement: string }[];
   /** Whether the history no longer fits: distilling is then worth proposing. */
   crowded: boolean;
   /** Where to stop reading, by index in the line (excluded): one tranche of « Relire depuis le début ». */
@@ -436,8 +457,6 @@ export interface ReviewScope {
 export function memoryRequest(scope: ReviewScope): string {
   if (scope.analyst) return analystRequest(scope, scope.analyst.messages);
   const items = liveItems(scope.memory).filter(item => item.state === "active");
-  const linked = new Set(scope.memory?.links ?? []);
-  const fils = scope.fils.filter(fil => !linked.has(fil.id)).slice(0, 30);
   const start = Math.max(0, scope.from - 2);
   const messages = scope.line.slice(start, scope.to).map((message, index) =>
     `<message n="${start + index + 1}" auteur="${(message.author ?? (message.role === "user" ? "Vous" : "IA")).replace(/"/g, "")}">\n${message.content.trim()}\n</message>`);
@@ -450,14 +469,11 @@ export function memoryRequest(scope: ReviewScope): string {
     "- mettre-a-jour : un message corrige ou contredit un élément ; donne le nouvel énoncé.",
     "- mettre-de-cote : un élément ne sert plus, ou sort du sujet.",
     "- ouvrir : une question reste sans réponse. clore : une question ouverte a trouvé sa réponse.",
-    ...(fils.length ? ["- relier : un fil du dossier traite du même sujet que la conversation."] : []),
-    "- consolider : un élément est stable et vaudrait d’être gardé comme savoir établi du dossier.",
     "- separer : la conversation a changé de sujet ; cite le message où le nouveau sujet commence.",
     "Réponds uniquement par des blocs de cette forme, sans autre texte (aucun bloc si rien n’est utile) :",
     "<proposition op=\"distiller\" nature=\"decision|contrainte|fait|preference|question|resume\" jusqu-a=\"12\">\n<texte>L’énoncé, court et autonome.</texte>\n<raison>Pourquoi, en une phrase.</raison>\n<citation message=\"9\">passage exact</citation>\n</proposition>",
-    "Pour mettre-a-jour, mettre-de-cote, clore et consolider, ajoute element=\"E2\". Pour relier, ajoute fil=\"F1\".",
+    "Pour mettre-a-jour, mettre-de-cote et clore, ajoute element=\"E2\".",
     items.length ? "Éléments actifs de la mémoire :\n" + items.map((item, index) => `E${index + 1} (${kindLabel(item.kind)}) : ${item.text}`).join("\n") : "La mémoire est vide.",
-    ...(fils.length ? ["Fils du dossier :\n" + fils.map((fil, index) => `F${index + 1} : ${fil.statement}`).join("\n")] : []),
     ...(refused.length ? ["Déjà refusé par la personne, à ne pas reproposer :\n" + refused.map(proposal => "- " + proposal.text).join("\n")] : []),
     ...(waiting(scope.memory).length ? ["Déjà proposé, en attente de la personne, à ne pas reproposer :\n" + waiting(scope.memory).map(text => "- " + text).join("\n")] : []),
     (start ? "Messages depuis le message " + (start + 1) + " :" : "Messages :") + "\n\n" + messages.join("\n\n")
@@ -547,13 +563,11 @@ const attribute = (head: string, name: string) => new RegExp(name + "=\"([^\"]*)
  * The proposals of a reply, kept only when each citation is found word for word in its message,
  * the elements and fils named exist, and the same proposal was not refused before.
  */
-/** What the Analyste's memory can be asked: no fil, no new conversation, that is the conversation's. */
+/** What the Analyste's memory can be asked: no new conversation, that is the conversation's. */
 const analystOps = new Set<MemoryOp>(["distill", "update", "aside", "open", "close"]);
 
 export function parseMemoryReply(reply: string, scope: ReviewScope, engine?: string, now = Date.now()): { proposals: MemoryProposal[]; unfound: number } {
   const items = liveItems(scope.memory).filter(item => item.state === "active");
-  const linked = new Set(scope.memory?.links ?? []);
-  const fils = scope.fils.filter(fil => !linked.has(fil.id)).slice(0, 30);
   const known = new Set((scope.memory?.proposals ?? []).filter(proposal => !proposal.deleted).map(proposalSignature));
   const proposals: MemoryProposal[] = [];
   let unfound = 0;
@@ -571,7 +585,7 @@ export function parseMemoryReply(reply: string, scope: ReviewScope, engine?: str
       quotes.push({ messageId: message.id, text: quote!.trim().slice(0, MAX_QUOTE) });
     }
     // A proposal stands on its passages: one not found makes it doubtful, none makes it baseless.
-    if (bad || (!quotes.length && op !== "aside" && op !== "consolidate")) {
+    if (bad || (!quotes.length && op !== "aside")) {
       unfound++;
       continue;
     }
@@ -579,12 +593,9 @@ export function parseMemoryReply(reply: string, scope: ReviewScope, engine?: str
     const reason = cut(/<raison>([\s\S]*?)<\/raison>/.exec(inner!)?.[1], MAX_REASON);
     const element = /^E(\d+)$/i.exec(attribute(head!, "element") ?? "")?.[1];
     const target = element ? items[Number(element) - 1]?.id : undefined;
-    const fil = /^F(\d+)$/i.exec(attribute(head!, "fil") ?? "")?.[1];
-    const filId = fil ? fils[Number(fil) - 1]?.id : undefined;
     const kind = kinds.has(attribute(head!, "nature") as MemoryKind) ? attribute(head!, "nature") as MemoryKind : op === "open" ? "question" : "fait";
     const upTo = Number(attribute(head!, "jusqu-a"));
-    if (["update", "aside", "close", "consolidate"].includes(op) && !target) continue;
-    if (op === "link" && !filId) continue;
+    if (["update", "aside", "close"].includes(op) && !target) continue;
     if (["distill", "update", "open"].includes(op) && !text) continue;
     if (!reason) continue;
     const messageId = op === "distill" ? scope.line[(upTo || 0) - 1]?.id ?? quotes.at(-1)?.messageId
@@ -593,7 +604,7 @@ export function parseMemoryReply(reply: string, scope: ReviewScope, engine?: str
     const proposal: MemoryProposal = {
       id: crypto.randomUUID(), op, reason, quotes,
       ...(text ? { text } : {}), ...(["distill", "update", "open"].includes(op) ? { kind } : {}),
-      ...(target ? { target } : {}), ...(filId ? { filId } : {}), ...(messageId ? { messageId } : {}),
+      ...(target ? { target } : {}), ...(messageId ? { messageId } : {}),
       state: "open", ...(engine ? { engine } : {}), createdAt: at, updatedAt: at
     };
     const signature = proposalSignature(proposal);
@@ -605,12 +616,12 @@ export function parseMemoryReply(reply: string, scope: ReviewScope, engine?: str
 }
 
 /**
- * An accepted proposal, made in the memory (inside changedMemory). Linking, consolidating and
- * splitting also need the page (a fil, a new conversation): it does them, then calls this.
+ * An accepted proposal, made in the memory (inside changedMemory). Splitting also needs the page
+ * (a new conversation): it does it, then calls this.
  * `order` is the conversation's line, to know how far the memory covers it.
  */
 export function acceptProposal(memory: ConversationMemory, id: string, order: string[], edited?: string,
-  extra?: { filId?: string; about?: number }, now = Date.now()): MemoryProposal | undefined {
+  extra?: { about?: number }, now = Date.now()): MemoryProposal | undefined {
   const proposal = memory.proposals.find(each => each.id === id && !each.deleted && each.state === "open");
   if (!proposal) return undefined;
   const text = (edited ?? proposal.text ?? "").trim();
@@ -642,12 +653,6 @@ export function acceptProposal(memory: ConversationMemory, id: string, order: st
       break;
     case "close":
       if (proposal.target) touchItem(memory, proposal.target, { state: "closed" }, now);
-      break;
-    case "link":
-      if (proposal.filId) memory.links = [...new Set([...(memory.links ?? []), proposal.filId])];
-      break;
-    case "consolidate":
-      if (proposal.target && extra?.filId) touchItem(memory, proposal.target, { filId: extra.filId }, now);
       break;
     case "split":
       break;

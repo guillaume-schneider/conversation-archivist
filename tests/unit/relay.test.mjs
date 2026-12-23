@@ -1398,8 +1398,9 @@ test("a held conversation too long for its local moteur: the cut asked with its 
   assert.match(asked[0], /Recommandé : envoyer les \d+ derniers messages tels quels, avec la mémoire/);
   const answer = sent[0].messages;
   assert.equal(answer[0].role, "system");
-  assert.match(answer[0].content, /Contrainte : Rester sous 10 € par mois/);
-  assert.match(answer[0].content, /\(message 1\) Nous choisissons Postgres/, "the old passage recalled for this question");
+  assert.match(answer[0].content, /^\[Brinfolio · mémoire de cette conversation\][\s\S]*Contrainte : Rester sous 10 € par mois/);
+  assert.ok(answer.some(each => each.role === "system" && /^\[Brinfolio · passages rappelés\][\s\S]*\(message 1\) Nous choisissons Postgres/.test(each.content)),
+    "the old passage recalled for this question, in its own block");
   assert.ok(answer.length < 22, "not the whole conversation");
   assert.equal(answer.at(-1).content, "Quelle base avions-nous choisie avec Postgres ?");
   assert.equal(answer.at(-2).content, messages.at(-1).text);

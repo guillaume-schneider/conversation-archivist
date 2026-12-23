@@ -21,7 +21,7 @@ import { serializeAnalyses } from "../../sync/analyses";
 import { analystEnabled, closeReaderAnalyst, openReaderAnalyst } from "./reader-analyst";
 import { cutQuestion, planSummary, plannedSend, tokenCount as countTokens } from "./memory-send";
 import { closeMemoryPanel, drawMemory, memoryPanelOpen, openMemoryPanel, type MemoryPanelContext } from "./memory-panel";
-import { filFromItem, memoryExtras, reviewAfterAnswer, splitDraft, type MemoryReviewContext } from "./memory-review";
+import { memoryExtras, reviewAfterAnswer, splitDraft, type MemoryReviewContext } from "./memory-review";
 import { analystMemorySection, reviewAnalystAfterAnswer, type AnalystMemoryContext } from "./analyst-memory";
 import type { AnalystDialog } from "./analyst-panel";
 import { openProposals } from "../../data/memory";
@@ -4418,7 +4418,6 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       engine: () => talk ? talkEngines().find(each => each.id === talk!.engineId) : undefined,
       changed: () => void backgroundSync(),
       waiting: count => markMemoryButton(key, count),
-      itemFil: async (item, current) => (await filFromItem(current, item)).id,
       split: current => {
         const { lead, draft } = splitDraft(current);
         startConversation(draft, lead, { folder: current.folderId ?? "" });

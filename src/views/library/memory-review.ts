@@ -1,5 +1,4 @@
 import type { Engine } from "../../engines/engine";
-import { createFil, listFils, type Fil } from "../../data/fils";
 import { conversationLine } from "../../data/held-conversations";
 import {
   acceptProposal, kindLabel, liveItems, memoryRequest, openProposals, parseMemoryReply, refuseProposal,
@@ -16,9 +15,9 @@ import { acceptAll, proposalGroups, refuseAll, rereadControl, type RereadTarget 
 /**
  * « À examiner » (docs/memoire.md, steps 3 to 5): a moteur reads the conversation in the
  * background, as the bilan does, and proposes changes to its memory; each one waits, with its
- * reason and its passages, for « Accepter », « Modifier » or « Refuser ». Linking a fil, making
- * an item a fil and starting a new conversation from the memory are proposals too, and the
- * person can also do them by hand.
+ * reason and its passages, for « Accepter », « Modifier » or « Refuser ». Starting a new
+ * conversation from the memory is a proposal too, and the person can also do it by hand. No fil
+ * is proposed here: the fils are knowledge, which the memory neither holds nor proposes.
  */
 
 export interface MemoryReviewContext {
@@ -46,12 +45,6 @@ export function reviewing(key: string): string | undefined {
   return running.get(key)?.engine;
 }
 
-/** The folder's fils, to link: those of the conversation's folder first. */
-async function folderFils(archive: StoredArchive): Promise<Fil[]> {
-  const fils = await listFils();
-  return fils.filter(fil => (fil.folderId ?? "") === (archive.folderId ?? "") && fil.status !== "dropped" && fil.status !== "replaced");
-}
-
 /**
  * Asks the moteur for proposals on what it has not read yet; saves them, with how far it read.
  * Resolves to what to tell the person.
@@ -73,12 +66,11 @@ export async function runMemoryReview(context: MemoryReviewContext, engine: Engi
     const read = archive.memory?.reviewedUpTo ? line.findIndex(message => message.id === archive.memory!.reviewedUpTo) + 1 : 0;
     const answering = context.answering();
     const crowded = !!answering && answering.kind !== "relay" && (await plannedSend(answering, archive, origin, "")).uncovered > 0;
-    const fils = (await folderFils(archive)).map(fil => ({ id: fil.id, statement: fil.statement }));
     const from = reviewStart(archive.memory, line, read, crowded);
     if (from >= line.length) return note("Rien de nouveau à examiner.");
     // What the moteur reads goes in tranches that fit in it, beside the instructions and the memory:
     // a long stretch, or the beginning of a conversation that no longer fits, is never sent whole.
-    const bare = tokensOf(memoryRequest({ line: [], from: 0, to: 0, fils, crowded, ...(archive.memory ? { memory: archive.memory } : {}) }));
+    const bare = tokensOf(memoryRequest({ line: [], from: 0, to: 0, crowded, ...(archive.memory ? { memory: archive.memory } : {}) }));
     const cut = reviewTranches(line, from, Math.max(1_000, engineBudget(engine) - bare - 600));
     const save = memorySaver(context.key, context.changed);
     let made = 0;
@@ -87,7 +79,7 @@ export async function runMemoryReview(context: MemoryReviewContext, engine: Engi
       const where = cut.length > 1 ? " (tranche " + (index + 1) + " sur " + cut.length + ")" : "";
       if (stopped) return note("Examen arrêté" + where + ".");
       const memory = (await readArchive(context.key))?.memory;
-      const scope: ReviewScope = { line, from: tranche.from, to: tranche.to, fils, crowded, ...(memory ? { memory } : {}) };
+      const scope: ReviewScope = { line, from: tranche.from, to: tranche.to, crowded, ...(memory ? { memory } : {}) };
       session = open(engine);
       const outcome = await session.reply(memoryRequest(scope), () => {});
       await session.close().catch(() => {});
@@ -130,7 +122,7 @@ export async function reviewAfterAnswer(context: MemoryReviewContext): Promise<v
   if ("engine" in found) await runMemoryReview(context, found.engine);
 }
 
-/** « Relire depuis le début » on the conversation: its line, its memory, its folder's fils. */
+/** « Relire depuis le début » on the conversation: its line and its memory. */
 export function conversationReread(context: MemoryReviewContext): RereadTarget {
   const read = async () => {
     const archive = await readArchive(context.key);
@@ -142,10 +134,7 @@ export function conversationReread(context: MemoryReviewContext): RereadTarget {
     id: "conversation:" + context.key,
     line: async () => (await read()).line,
     memory: async () => (await read()).archive.memory,
-    scope: async (line, from, to, memory) => {
-      const { archive } = await read();
-      return { line, from, to, fils: (await folderFils(archive)).map(fil => ({ id: fil.id, statement: fil.statement })), crowded: false, ...(memory ? { memory } : {}) };
-    },
+    scope: async (line, from, to, memory) => ({ line, from, to, crowded: false, ...(memory ? { memory } : {}) }),
     save: change => memorySaver(context.key, context.changed)(memory => change(memory)),
     changed: context.changed
   };
@@ -153,7 +142,7 @@ export function conversationReread(context: MemoryReviewContext): RereadTarget {
 
 const opLabels: Record<MemoryProposal["op"], string> = {
   distill: "Distiller", update: "Mettre à jour", aside: "Mettre de côté", open: "Ouvrir une question", close: "Clore une question",
-  link: "Relier un fil", consolidate: "En faire un fil", split: "Séparer"
+  split: "Séparer"
 };
 
 const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") => {
@@ -171,7 +160,7 @@ const button = (text: string, className: string, click: () => void, title = "") 
 };
 
 /** What the proposal would do, in words. */
-function change(proposal: MemoryProposal, items: MemoryItem[], fils: Fil[]): string {
+function change(proposal: MemoryProposal, items: MemoryItem[]): string {
   const target = items.find(item => item.id === proposal.target);
   const quoted = (text: string | undefined) => "« " + (text ?? "?") + " »";
   switch (proposal.op) {
@@ -180,8 +169,6 @@ function change(proposal: MemoryProposal, items: MemoryItem[], fils: Fil[]): str
     case "update": return "Remplacer " + quoted(target?.text) + " par " + quoted(proposal.text);
     case "aside": return "Ne plus envoyer " + quoted(target?.text);
     case "close": return "Clore la question " + quoted(target?.text);
-    case "link": return "Faire entrer le fil " + quoted(fils.find(fil => fil.id === proposal.filId)?.statement) + " dans ce qui part";
-    case "consolidate": return "Faire de " + quoted(target?.text) + " un fil du dossier";
     case "split": return "Ouvrir une nouvelle conversation pour le nouveau sujet, avec la mémoire utile";
   }
 }
@@ -200,10 +187,9 @@ export function splitDraft(archive: StoredArchive): { lead: string; draft: strin
   };
 }
 
-/** « À examiner », and « Fils reliés »: the panel's extra parts. */
+/** « À examiner »: the panel's extra part. */
 export function memoryExtras(context: MemoryReviewContext, root: ShadowRoot) {
   return async (archive: StoredArchive, line: { id: string }[], save: SaveMemory, redraw: () => void): Promise<HTMLElement[]> => {
-    const fils = await listFils();
     const items = liveItems(archive.memory);
     const order = line.map(message => message.id);
     const say = element("p", "memory-review-state", notes.get(context.key) ?? "");
@@ -231,16 +217,9 @@ export function memoryExtras(context: MemoryReviewContext, root: ShadowRoot) {
     else if (!proposals.length && !say.textContent) review.append(element("p", "memory-hint",
       "Rien en attente. « " + found.engine.name + " » relit la conversation après vos échanges et propose ce qui change ; rien ne change sans votre accord."));
     review.append(say);
-    const card = (proposal: MemoryProposal) => proposalCard(proposal, items, fils, ids => sourceLinks(ids, line, root), {
+    const card = (proposal: MemoryProposal) => proposalCard(proposal, items, ids => sourceLinks(ids, line, root), {
       accept: async edited => {
-        // Done in the page first when it needs more than the memory: a fil, a new conversation.
-        let filId: string | undefined;
-        if (proposal.op === "consolidate") {
-          const target = items.find(item => item.id === proposal.target);
-          if (!target) return;
-          filId = (await filFromItem(archive, target, edited)).id;
-        }
-        await save(memory => { acceptProposal(memory, proposal.id, order, edited, filId ? { filId } : undefined); });
+        await save(memory => { acceptProposal(memory, proposal.id, order, edited); });
         if (proposal.op === "split") {
           const { lead, draft } = splitDraft(archive);
           context.split(draft, lead, archive.folderId);
@@ -252,59 +231,19 @@ export function memoryExtras(context: MemoryReviewContext, root: ShadowRoot) {
       accept: async ids => { await save(memory => acceptAll(memory, ids, order)); },
       refuse: async ids => { await save(memory => refuseAll(memory, ids)); }
     }));
-
-    // « Fils reliés »: in what is sent; linked or made by hand, by the person.
-    const linked = new Set(archive.memory?.links ?? []);
-    const filsBox = element("details", "memory-fils memory-fold");
-    filsBox.open = linked.size > 0;
-    filsBox.append(element("summary", "", "Fils reliés" + (linked.size ? " · " + linked.size : "")));
-    filsBox.append(element("p", "memory-hint", "Leur énoncé part avec la mémoire : le savoir établi du dossier, sans recopier la conversation."));
-    const filList = element("ul", "memory-list");
-    for (const fil of fils.filter(each => linked.has(each.id))) {
-      const row = element("li", "memory-item memory-fil");
-      row.append(element("p", "memory-text", fil.statement));
-      const actions = element("div", "memory-actions");
-      actions.append(button("Délier", "memory-unlink", () => void save(memory => { memory.links = (memory.links ?? []).filter(id => id !== fil.id); })));
-      row.append(actions);
-      filList.append(row);
-    }
-    if (linked.size) filsBox.append(filList);
-    const candidates = fils.filter(fil => !linked.has(fil.id) && fil.status !== "dropped" && fil.status !== "replaced")
-      .sort((a, b) => Number((b.folderId ?? "") === (archive.folderId ?? "")) - Number((a.folderId ?? "") === (archive.folderId ?? "")));
-    if (candidates.length) {
-      const pick = element("select", "memory-link-select");
-      pick.setAttribute("aria-label", "Fil à relier");
-      pick.append(Object.assign(element("option", "", "Relier un fil…"), { value: "" }));
-      for (const fil of candidates.slice(0, 80)) pick.append(Object.assign(element("option", "", fil.statement.slice(0, 90)), { value: fil.id }));
-      pick.addEventListener("change", () => {
-        if (pick.value) void save(memory => { memory.links = [...new Set([...(memory.links ?? []), pick.value])]; });
-      });
-      filsBox.append(pick);
-    }
-    return [review, filsBox];
+    return [review];
   };
 }
 
-/** A fil of the conversation's folder from an item, with the brins of its messages as sources. */
-export async function filFromItem(archive: StoredArchive, item: MemoryItem, text?: string): Promise<Fil> {
-  const brins = (archive.brins ?? []).filter(brin => !brin.deleted && item.sources.includes(brin.messageId));
-  return createFil({
-    statement: (text ?? item.text).trim() || item.text,
-    status: "validated",
-    ...(archive.folderId ? { folderId: archive.folderId } : {}),
-    sources: brins.map(brin => ({ archiveKey: archive.key, brinId: brin.id }))
-  });
-}
-
 /** A proposal, its reason and its passages (`from` says where each comes from), and Accepter / Modifier / Refuser. */
-export function proposalCard(proposal: MemoryProposal, items: MemoryItem[], fils: Fil[], from: (ids: string[]) => HTMLElement | undefined,
+export function proposalCard(proposal: MemoryProposal, items: MemoryItem[], from: (ids: string[]) => HTMLElement | undefined,
   act: { accept: (edited?: string) => Promise<void>; refuse: () => void }): HTMLElement {
   const card = element("li", "memory-item memory-proposal");
   card.dataset.op = proposal.op;
   const top = element("div", "memory-item-top");
   top.append(element("span", "memory-kind", opLabels[proposal.op]));
   if (proposal.engine) top.append(element("span", "memory-by", "proposé par « " + proposal.engine + " »"));
-  const what = element("p", "memory-text memory-change", change(proposal, items, fils));
+  const what = element("p", "memory-text memory-change", change(proposal, items));
   const why = element("p", "memory-reason");
   why.append(element("strong", "", "Pourquoi : "), proposal.reason);
   const quotes = element("div", "memory-quotes");
@@ -315,7 +254,7 @@ export function proposalCard(proposal: MemoryProposal, items: MemoryItem[], fils
     quotes.append(block);
   }
   const actions = element("div", "memory-actions");
-  const editable = ["distill", "update", "open", "consolidate"].includes(proposal.op);
+  const editable = ["distill", "update", "open"].includes(proposal.op);
   const accept = button("Accepter", "memory-accept primary", () => {
     accept.disabled = true;
     void act.accept();

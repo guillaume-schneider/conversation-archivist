@@ -55,6 +55,11 @@ export interface Fil {
   sources: FilSource[];
   /** Its relations to other fils, from it to them. */
   relations?: FilRelation[];
+  /**
+   * The conversations it goes with, by archive key: the person set it beside them, and its
+   * statement goes with what their moteurs receive, apart from their memory (docs/memoire.md).
+   */
+  conversations?: string[];
   createdAt: string;
   updatedAt: string;
   deleted?: true;
@@ -65,6 +70,7 @@ export const FILS_FILE = "fils.json";
 export const MAX_STATEMENT = 2000;
 export const MAX_SOURCES = 100;
 export const MAX_RELATIONS = 50;
+export const MAX_CONVERSATIONS = 200;
 /** A validated fil without a source for this long is brought back for review. */
 export const UNSOURCED_DAYS = 30;
 const ID = /^[\w-]{1,64}$/;
@@ -136,6 +142,7 @@ export async function editFil(id: string, change: (fil: Fil) => Fil | undefined)
       ...(next.folderId ? { folderId: next.folderId } : {}),
       sources: unique(next.sources).slice(0, MAX_SOURCES),
       ...relationsField(cleanRelations(next.relations ?? [], id)),
+      ...conversationsField(cleanConversations(next.conversations ?? [])),
       updatedAt: later(fil.updatedAt)
     };
     accepted = fil.status === "proposed" && result.status !== "proposed";
@@ -231,6 +238,33 @@ function replaces(list: Fil[], from: string, to: string, seen = new Set<string>(
 function withRelations(fil: Fil, relations: FilRelation[]): Fil {
   const { relations: _, ...rest } = fil;
   return { ...rest, ...relationsField(relations), updatedAt: later(fil.updatedAt) };
+}
+
+/** Archive keys, each once: anything else is dropped. */
+function cleanConversations(keys: unknown[]): string[] {
+  return [...new Set(keys.filter((key): key is string => typeof key === "string" && key.length > 0 && key.length <= 300))].slice(0, MAX_CONVERSATIONS);
+}
+
+function conversationsField(keys: string[]): { conversations?: string[] } {
+  return keys.length ? { conversations: keys } : {};
+}
+
+/**
+ * The fils that go with a conversation: those the person set beside it, and those an earlier
+ * version kept in its memory (`legacy`, ConversationMemory.links) until they are moved.
+ */
+export function accompanying(fils: Fil[], key: string, legacy: string[] = []): Fil[] {
+  const old = new Set(legacy);
+  return fils.filter(fil => !fil.deleted && (fil.conversations?.includes(key) || old.has(fil.id)));
+}
+
+/** Sets a fil beside a conversation (`on`), or takes it away. */
+export function accompany(id: string, key: string, on: boolean): Promise<Fil> {
+  return editFil(id, fil => {
+    const has = fil.conversations?.includes(key) ?? false;
+    if (has === on) return undefined;
+    return { ...fil, conversations: on ? [...(fil.conversations ?? []), key] : (fil.conversations ?? []).filter(each => each !== key) };
+  });
 }
 
 function relationsField(relations: FilRelation[]): { relations?: FilRelation[] } {
@@ -388,9 +422,10 @@ export function parseFils(text: string): Fil[] {
       typeof source?.archiveKey === "string" && source.archiveKey.length <= 300 && typeof source.brinId === "string" && ID.test(source.brinId)
         ? [{ archiveKey: source.archiveKey, brinId: source.brinId }] : [])).slice(0, MAX_SOURCES);
     const relations = cleanRelations(Array.isArray(record.relations) ? record.relations : [], record.id);
+    const conversations = cleanConversations(Array.isArray(record.conversations) ? record.conversations : []);
     return [{
       id: record.id, statement, status, ...(labels.length ? { labels } : {}), ...(folderId ? { folderId } : {}),
-      sources, ...relationsField(relations), createdAt, updatedAt: record.updatedAt
+      sources, ...relationsField(relations), ...conversationsField(conversations), createdAt, updatedAt: record.updatedAt
     }];
   });
 }

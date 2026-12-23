@@ -51,7 +51,21 @@ function library(t) {
   const dialogs = page.HTMLDialogElement.prototype;
   dialogs.showModal = function () { this.open = true; };
   dialogs.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new page.Event("close")); };
-  return { page, doc: page.document, toWorker, start: () => page.eval(bundles["views/library/library"]) };
+  return { page, doc: page.document, toWorker, factory, start: () => page.eval(bundles["views/library/library"]) };
+}
+
+/** A setting of the library's database, written or read as another page would. */
+function setting(factory, name, value) {
+  return new Promise((resolve, reject) => {
+    const open = factory.open("archivist-library");
+    open.onsuccess = () => {
+      const tx = open.result.transaction(["settings"], value === undefined ? "readonly" : "readwrite");
+      const request = value === undefined ? tx.objectStore("settings").get(name) : tx.objectStore("settings").put(value, name);
+      tx.oncomplete = () => { open.result.close(); resolve(value === undefined ? request.result : undefined); };
+      tx.onerror = () => reject(tx.error);
+    };
+    open.onerror = () => reject(open.error);
+  });
 }
 
 const until = async (check, label) => {
@@ -499,11 +513,18 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   await until(() => !doc.getElementById("settings-view").hidden && box.checked, "kept on");
 });
 
-test("« Mémoire » beside the conversation: items written by hand, kept with the archive, set aside and deleted", async t => {
-  const { page, doc, toWorker, start } = library(t);
+test("« Mémoire » beside the conversation: items written by hand, kept with the archive, set aside and deleted; apart, what the person retained", async t => {
+  const { page, doc, toWorker, factory, start } = library(t);
   const key = "claude:memory";
-  const brin = { id: "b1", messageId: "a1", quote: { exact: "1 To par mois", prefix: "", suffix: "" }, markdown: "1 To par mois", createdAt: "2026-12-18T10:00:00.000Z", updatedAt: "2026-12-18T10:00:00.000Z" };
-  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf(key, { brins: [brin] }), dropped: [] })).error, undefined);
+  const at = "2026-12-18T10:00:00.000Z";
+  const brin = { id: "b1", messageId: "a1", quote: { exact: "1 To par mois", prefix: "", suffix: "" }, markdown: "1 To par mois", createdAt: at, updatedAt: at };
+  // A memory of an earlier version linked a fil: it is the person's, moved onto the fil.
+  const earlier = { items: [], proposals: [], links: ["f-old"], updatedAt: at };
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: archiveOf(key, { brins: [brin], memory: earlier }), dropped: [] })).error, undefined);
+  await setting(factory, "fils", [
+    { id: "f-old", statement: "Sauvegardes chiffrées", status: "validated", sources: [], createdAt: at, updatedAt: at },
+    { id: "f-new", statement: "Hébergement en Europe", status: "validated", sources: [], createdAt: at, updatedAt: at }
+  ]);
   page.history.replaceState(null, "", "?key=" + encodeURIComponent(key));
   start();
   const host = doc.getElementById("reader-content");
@@ -517,6 +538,11 @@ test("« Mémoire » beside the conversation: items written by hand, kept with t
   assert.ok(doc.body.classList.contains("memory-open"));
   assert.match(panel.querySelector(".memory-brins").textContent, /1 To par mois/);
   assert.match(panel.querySelector(".memory-brins .memory-source").textContent, /2/);
+  assert.ok(panel.querySelector(".memory-knowledge .memory-brins"), "the brins under « Ce que vous en avez retenu », apart from the memory");
+  const filOf = async id => (await setting(factory, "fils")).find(fil => fil.id === id);
+  await until(async () => (await filOf("f-old")).conversations?.includes(key), "the earlier link moved onto the fil");
+  await until(async () => (await stored()).memory.links === undefined, "and gone from the memory");
+  await until(() => /Sauvegardes chiffrées/.test(panel.querySelector(".memory-knowledge .memory-fils .memory-list")?.textContent ?? ""), "shown as linked");
 
   // Added by hand: no confirmation, it is the person's.
   panel.querySelector(".memory-add select").value = "contrainte";
@@ -539,19 +565,21 @@ test("« Mémoire » beside the conversation: items written by hand, kept with t
   panel.querySelector(".memory-others .memory-remove").click();
   await until(async () => (await stored()).memory.items[0].deleted === true, "deleted, as a tombstone");
 
-  // Another item, made a fil of the folder by hand; linked to what is sent, then a new conversation from the memory.
+  // An item, never made a fil from here: the memory holds no knowledge. A fil linked by the person, kept on the fil.
   panel.querySelector(".memory-add textarea").value = "Hébergement chez Hetzner";
   panel.querySelector(".memory-add").dispatchEvent(new page.Event("submit", { cancelable: true }));
-  await until(() => panel.querySelector(".memory-items .memory-to-fil"), "« En faire un fil » offered");
-  panel.querySelector(".memory-items .memory-to-fil").click();
-  await until(async () => (await stored()).memory.items.some(item => item.filId), "the item knows its fil");
-  const filId = (await stored()).memory.items.find(item => item.filId).filId;
-  await until(() => panel.querySelector(".memory-link-select option[value='" + filId + "']"), "the fil offered to link");
+  await until(async () => (await stored()).memory.items.some(item => item.text === "Hébergement chez Hetzner" && !item.deleted), "item added");
+  await until(() => panel.querySelector(".memory-items .memory-item:not([data-state=aside])"), "item shown");
+  assert.equal(panel.querySelector(".memory-to-fil"), null, "no « En faire un fil » on an item");
+  await until(() => panel.querySelector(".memory-link-select option[value='f-new']"), "the fil offered to link");
   const pick = panel.querySelector(".memory-link-select");
-  pick.value = filId;
+  pick.value = "f-new";
   pick.dispatchEvent(new page.Event("change"));
-  await until(async () => (await stored()).memory.links?.includes(filId), "linked");
-  await until(() => /Hébergement chez Hetzner/.test(panel.querySelector(".memory-fils .memory-list")?.textContent ?? ""), "shown as linked");
+  await until(async () => (await filOf("f-new")).conversations?.includes(key), "linked, on the fil");
+  assert.equal((await stored()).memory.links, undefined, "nothing of it in the memory");
+  await until(() => /Hébergement en Europe/.test(panel.querySelector(".memory-fils .memory-list")?.textContent ?? ""), "shown as linked");
+  [...panel.querySelectorAll(".memory-fils .memory-fil")].find(row => /Sauvegardes/.test(row.textContent)).querySelector(".memory-unlink").click();
+  await until(async () => !(await filOf("f-old")).conversations?.includes(key), "unlinked, on the fil");
   await until(() => panel.querySelector(".memory-split"), "« Nouvelle conversation » offered");
   panel.querySelector(".memory-split").click();
   const draft = () => (doc.getElementById("relay-text") ?? doc.getElementById("reader-content").shadowRoot.getElementById("relay-text"))?.value ?? "";

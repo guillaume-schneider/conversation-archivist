@@ -1,14 +1,22 @@
 import type { Engine } from "../../engines/engine";
-import { listFils } from "../../data/fils";
+import { accompanying, listFils, type Fil } from "../../data/fils";
 import { conversationLine } from "../../data/held-conversations";
 import { contextSize, planSend, sendBudget, type SendPlan } from "../../data/memory";
 import type { StoredArchive } from "../../data/schema";
 import { engineGroup } from "./who-answers";
 
+/**
+ * The fils that go with a conversation, as they are sent: the validated ones, and those to check,
+ * said so. A fil proposed, replaced or dropped is not what the person holds as established.
+ */
+export function sentFils(fils: Fil[], archive: Pick<StoredArchive, "key" | "memory">): string[] {
+  return accompanying(fils, archive.key, archive.memory?.links).flatMap(fil =>
+    fil.status === "validated" ? [fil.statement] : fil.status === "to-check" ? [fil.statement + " (à vérifier)"] : []);
+}
+
 /** What a moteur that keeps no dialogue reads of this conversation before the question (docs/memoire.md). */
 export async function plannedSend(engine: Engine, archive: StoredArchive, origin: StoredArchive | undefined, question: string): Promise<SendPlan> {
-  const linked = new Set(archive.memory?.links ?? []);
-  const fils = linked.size ? (await listFils()).filter(fil => linked.has(fil.id)).map(fil => fil.statement) : [];
+  const fils = sentFils(await listFils(), archive);
   return planSend({
     line: conversationLine(archive, origin),
     question,
@@ -32,7 +40,7 @@ export const tokenCount = (tokens: number) => tokens.toLocaleString("fr-FR");
 export function cutQuestion(engine: Engine, plan: SendPlan): { title: string; text: string[]; ok: string } | undefined {
   if (!plan.uncovered) return undefined;
   const kept = plan.kept ? "les " + plan.kept + " derniers messages tels quels" : "seulement votre question";
-  const memory = plan.memoryText ? ", avec la mémoire de la conversation" : "";
+  const memory = plan.memoryText || plan.knowledgeText ? ", avec " + [plan.memoryText ? "la mémoire de la conversation" : "", plan.knowledgeText ? "ce que vous en avez retenu" : ""].filter(Boolean).join(" et ") : "";
   return {
     title: "La conversation dépasse ce que « " + engine.name + " » peut lire",
     text: [
@@ -48,5 +56,5 @@ export function cutQuestion(engine: Engine, plan: SendPlan): { title: string; te
 /** What goes, in a few words, for the line under the field. */
 export function planSummary(plan: SendPlan): string {
   if (!plan.cut) return "";
-  return plan.kept + " derniers messages" + (plan.memoryText ? " + mémoire" : "") + (plan.recalled.length ? " + " + plan.recalled.length + " rappel" + (plan.recalled.length > 1 ? "s" : "") : "");
+  return plan.kept + " derniers messages" + (plan.memoryText ? " + mémoire" : "") + (plan.knowledgeText ? " + connaissance" : "") + (plan.recalled.length ? " + " + plan.recalled.length + " rappel" + (plan.recalled.length > 1 ? "s" : "") : "");
 }

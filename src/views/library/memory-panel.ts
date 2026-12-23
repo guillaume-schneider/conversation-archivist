@@ -1,4 +1,5 @@
 import type { Engine } from "../../engines/engine";
+import { accompany, accompanying, listFils, type Fil } from "../../data/fils";
 import { conversationLine } from "../../data/held-conversations";
 import {
   changedMemory, covers, kindLabel, liveItems, MEMORY_KINDS, newItem, openProposals, removeItem, touchItem,
@@ -9,9 +10,11 @@ import { readArchive, updateArchive } from "../../data/store";
 import { plannedSend, tokenCount } from "./memory-send";
 
 /**
- * « Mémoire » beside a conversation (docs/memoire.md): what Brinfolio knows of it, what a moteur
- * that keeps no dialogue receives, and the changes proposed, each with its reason, made only
+ * « Mémoire » beside a conversation (docs/memoire.md): what a machine understood of it, what a
+ * moteur that keeps no dialogue receives, and the changes proposed, each with its reason, made only
  * once the person accepts them. Items written here by the person are theirs: no confirmation.
+ * Beside it, apart, what the person retained of the conversation (brins, fils linked): knowledge,
+ * which the memory neither holds nor changes, sent next to it under its own name.
  */
 
 export interface MemoryPanelContext {
@@ -22,11 +25,9 @@ export interface MemoryPanelContext {
   engine: () => Engine | undefined;
   /** A change was saved: the backup and the other browsers are told. */
   changed: () => void;
-  /** « En faire un fil », by hand: the fil made, its id. */
-  itemFil?: (item: MemoryItem, archive: StoredArchive) => Promise<string>;
   /** « Nouvelle conversation », by hand: from the memory. */
   split?: (archive: StoredArchive) => void;
-  /** Extra parts of the panel (proposals, fils), drawn after the items. */
+  /** Extra parts of the panel (proposals), drawn before the items. */
   extras?: (archive: StoredArchive, line: { id: string }[], save: SaveMemory, redraw: () => void) => Promise<HTMLElement[]>;
   /** Proposals waiting, counted at each drawing: shown on the button that opens the panel. */
   waiting?: (count: number) => void;
@@ -123,7 +124,25 @@ export function memorySaver(key: string, changed: () => void): SaveMemory {
   };
 }
 
+/**
+ * Fils an earlier version linked in the memory (`links`), moved onto the fils, where the person's
+ * knowledge is kept: making the memory again would lose them. Done once, when the memory is opened.
+ */
+export async function moveMemoryLinks(key: string, changed: () => void): Promise<void> {
+  const archive = await readArchive(key);
+  const links = archive?.memory?.links ?? [];
+  if (!links.length) return;
+  const known = new Set((await listFils()).map(fil => fil.id));
+  for (const id of links) if (known.has(id)) await accompany(id, key, true);
+  await memorySaver(key, changed)(memory => { delete memory.links; });
+}
+
+/** Each drawing of the panel, numbered: one begun earlier and done later does not replace a newer one. */
+let drawings = 0;
+
 export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext): Promise<void> {
+  const drawing = ++drawings;
+  await moveMemoryLinks(context.key, context.changed).catch(() => {});
   const archive = await readArchive(context.key);
   if (!archive || open?.key !== context.key) return;
   const origin = archive.conversation.continues ? await readArchive(archive.conversation.continues.key) : undefined;
@@ -160,12 +179,8 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
   if (!active.length) itemsBox.append(element("p", "memory-empty", "Rien encore. Notez ce qui doit rester su de cette conversation : une décision, une contrainte, une préférence. Ce que vous écrivez ici est à vous : rien à confirmer."));
   itemsBox.append(add);
   const list = element("ul", "memory-list");
-  const toFil = context.itemFil && (async (item: MemoryItem) => {
-    const filId = await context.itemFil!(item, archive);
-    await save(memory => { touchItem(memory, item.id, { filId }); });
-  });
   const from = (item: MemoryItem) => { const links = sourceLinks(item.sources, line, context.root); return links ? [links] : []; };
-  for (const item of active) list.append(itemRow(item, from, save, toFil));
+  for (const item of active) list.append(itemRow(item, from, save));
   if (active.length) itemsBox.append(list);
   const covered = covers(memory, line);
   if (covered) itemsBox.append(element("p", "memory-covered", (covered > 1 ? "Couvre les messages 1 à " + covered + " : ils peuvent" : "Couvre le message 1 : il peut") +
@@ -179,14 +194,20 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
     itemsBox.append(fold);
   }
 
-  // What waits for the person first, then what the memory holds, then what goes with it.
-  const extras = context.extras ? await context.extras(archive, line, save, redraw) : [];
+  // What waits for the person first, then what the memory holds; apart, what the person retained.
+  // Read before « À examiner » is built: its controls are put in place as soon as they are made.
+  const fils = await listFils();
   const status = await sendSection(archive, origin, context.engine());
-  if (open?.key !== context.key) return;
+  const extras = context.extras ? await context.extras(archive, line, save, redraw) : [];
+  const knowledge = knowledgeSection(archive, line, context.root, fils, async (fil, on) => {
+    await accompany(fil.id, context.key, on);
+    context.changed();
+    redraw();
+  });
+  if (open?.key !== context.key || drawing !== drawings) return;
   const body = element("div", "memory-body");
   const conversation = element("div", "memory-conversation");
-  conversation.append(status, ...extras.filter(node => node.classList.contains("memory-review")), itemsBox, brinsSection(archive, line, context.root),
-    ...extras.filter(node => !node.classList.contains("memory-review")));
+  conversation.append(status, ...extras, itemsBox, knowledge);
   if (context.split && (active.length || (archive.brins ?? []).some(brin => !brin.deleted))) {
     const foot = element("p", "memory-foot");
     foot.append("Un nouveau sujet ? ", button("Ouvrir une conversation avec cette mémoire", "memory-split", () => context.split!(archive),
@@ -204,14 +225,13 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
 const states: Record<string, string> = { replaced: "Remplacé", aside: "Mis de côté", closed: "Clos" };
 
 /** An item, with what it comes from (`from`), and its gestures: no confirmation, they are the person's. */
-export function itemRow(item: MemoryItem, from: (item: MemoryItem) => Node[], save: SaveItems, toFil?: (item: MemoryItem) => Promise<void>): HTMLElement {
+export function itemRow(item: MemoryItem, from: (item: MemoryItem) => Node[], save: SaveItems): HTMLElement {
   const row = element("li", "memory-item");
   row.dataset.state = item.state;
   const top = element("div", "memory-item-top");
   top.append(element("span", "memory-kind", kindLabel(item.kind)));
   if (item.state !== "active") top.append(element("span", "memory-state", states[item.state] ?? ""));
   if (item.by === "engine") top.append(element("span", "memory-by", "proposé, accepté"));
-  if (item.filId) top.append(element("span", "memory-by", "devenu un fil"));
   const text = element("p", "memory-text", item.text);
   const actions = element("div", "memory-actions");
   top.append(...from(item));
@@ -223,7 +243,7 @@ export function itemRow(item: MemoryItem, from: (item: MemoryItem) => Node[], sa
     const done = button("Enregistrer", "memory-save primary", () => void save(memory => {
       touchItem(memory, item.id, { text: field.value, kind: kind.value as MemoryKind });
     }));
-    const cancel = button("Annuler", "memory-cancel", () => row.replaceWith(itemRow(item, from, save, toFil)));
+    const cancel = button("Annuler", "memory-cancel", () => row.replaceWith(itemRow(item, from, save)));
     const editing = element("div", "memory-editing");
     const buttons = element("div", "memory-actions");
     buttons.append(done, cancel);
@@ -232,8 +252,6 @@ export function itemRow(item: MemoryItem, from: (item: MemoryItem) => Node[], sa
     actions.remove();
     field.focus();
   }));
-  if (toFil && item.state === "active" && !item.filId) actions.append(button("En faire un fil", "memory-to-fil", () => void toFil(item),
-    "Le garder comme savoir établi du dossier, validé : il sert alors dans toutes ses conversations"));
   if (item.state === "active") actions.append(button("Mettre de côté", "memory-aside", () => void save(memory => { touchItem(memory, item.id, { state: "aside" }); }),
     "Ne l’envoie plus ; il reste dans la mémoire"));
   else actions.append(button("Remettre", "memory-restore", () => void save(memory => { touchItem(memory, item.id, { state: "active" }); }),
@@ -276,13 +294,27 @@ export function addForm(save: SaveItems): HTMLElement {
   return form;
 }
 
+/**
+ * « Ce que vous en avez retenu »: the brins of the conversation and the fils linked to it. The
+ * person's knowledge, not the memory: it goes beside the memory, under its own name, and making the
+ * memory again changes none of it.
+ */
+function knowledgeSection(archive: StoredArchive, line: { id: string }[], root: ShadowRoot, fils: Fil[], link: (fil: Fil, on: boolean) => Promise<void>): HTMLElement {
+  const box = element("section", "memory-knowledge");
+  const head = element("div", "memory-section-head");
+  head.append(element("h3", "", "Ce que vous en avez retenu"));
+  box.append(head, element("p", "memory-hint", "Vos brins et les fils liés : ce que vous tenez pour établi. Ce n’est pas la mémoire : il part à côté d’elle, sous son nom, et la refaire n’en change rien."),
+    brinsSection(archive, line, root), filsSection(archive, fils, link));
+  return box;
+}
+
 function brinsSection(archive: StoredArchive, line: { id: string }[], root: ShadowRoot): HTMLElement {
   const brins = (archive.brins ?? []).filter(brin => !brin.deleted);
   const box = element("details", "memory-brins memory-fold");
   box.append(element("summary", "", "Brins retenus" + (brins.length ? " · " + brins.length : "")));
   box.append(element("p", "memory-hint", brins.length
-    ? "Ils en font partie d’office : quand leur message ne part plus, ils partent mot pour mot."
-    : "Les passages que vous retenez dans la conversation en feront partie d’office."));
+    ? "Quand leur message ne part plus, ils partent mot pour mot."
+    : "Les passages que vous retenez dans la conversation partiront mot pour mot quand leur message ne partira plus."));
   const list = element("ul", "memory-list");
   for (const brin of brins.slice(0, 40)) {
     const row = element("li", "memory-item memory-brin");
@@ -293,6 +325,40 @@ function brinsSection(archive: StoredArchive, line: { id: string }[], root: Shad
     list.append(row);
   }
   if (brins.length) box.append(list);
+  return box;
+}
+
+/** « Fils liés »: those the person set beside the conversation; validated ones go, those to check said so. */
+function filsSection(archive: StoredArchive, fils: Fil[], link: (fil: Fil, on: boolean) => Promise<void>): HTMLElement {
+  const linked = accompanying(fils, archive.key);
+  const ids = new Set(linked.map(fil => fil.id));
+  const box = element("details", "memory-fils memory-fold");
+  box.open = linked.length > 0;
+  box.append(element("summary", "", "Fils liés" + (linked.length ? " · " + linked.length : "")));
+  box.append(element("p", "memory-hint", "Leur énoncé part avec ce qu’un moteur reçoit de cette conversation : validé, ou signalé « à vérifier »."));
+  const list = element("ul", "memory-list");
+  for (const fil of linked) {
+    const row = element("li", "memory-item memory-fil");
+    row.append(element("p", "memory-text", fil.statement));
+    const actions = element("div", "memory-actions");
+    actions.append(button("Délier", "memory-unlink", () => void link(fil, false)));
+    row.append(actions);
+    list.append(row);
+  }
+  if (linked.length) box.append(list);
+  const candidates = fils.filter(fil => !ids.has(fil.id) && fil.status !== "dropped" && fil.status !== "replaced")
+    .sort((a, b) => Number((b.folderId ?? "") === (archive.folderId ?? "")) - Number((a.folderId ?? "") === (archive.folderId ?? "")));
+  if (candidates.length) {
+    const pick = element("select", "memory-link-select");
+    pick.setAttribute("aria-label", "Fil à relier");
+    pick.append(Object.assign(element("option", "", "Relier un fil…"), { value: "" }));
+    for (const fil of candidates.slice(0, 80)) pick.append(Object.assign(element("option", "", fil.statement.slice(0, 90)), { value: fil.id }));
+    pick.addEventListener("change", () => {
+      const fil = candidates.find(each => each.id === pick.value);
+      if (fil) void link(fil, true);
+    });
+    box.append(pick);
+  }
   return box;
 }
 
@@ -327,9 +393,10 @@ async function sendSection(archive: StoredArchive, origin: StoredArchive | undef
   box.append(meter, element("p", "memory-plan", "≈ " + tokenCount(plan.tokens) + " tokens sur " + tokenCount(plan.budget) +
     (!plan.cut ? "." : ". Les " + plan.cut + " premiers messages ne partent pas" +
       (plan.uncovered ? " ; la mémoire n’en couvre pas " + plan.uncovered + " : on vous le demandera à l’envoi." : " : la mémoire les couvre."))));
-  if (plan.memoryText) {
+  const before = [plan.memoryText, plan.knowledgeText, plan.recalledText].filter(Boolean).join("\n\n");
+  if (before) {
     const fold = element("details", "memory-preview");
-    fold.append(element("summary", "", "Voir la mémoire telle qu’elle part"), element("pre", "", plan.memoryText));
+    fold.append(element("summary", "", "Voir ce qui part avant les messages"), element("pre", "", before));
     box.append(fold);
   }
   return box;

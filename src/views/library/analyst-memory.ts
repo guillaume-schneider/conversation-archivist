@@ -83,7 +83,7 @@ export async function runAnalystReview(context: AnalystMemoryContext, engine: En
     if (!line.length || read >= line.length) return note("Rien de nouveau dans le dialogue.");
     const archive = await readArchive(context.key);
     const scope: ReviewScope = {
-      line, from: read, fils: [], crowded: false, analyst: { messages: archive?.messages.length ?? 0 },
+      line, from: read, crowded: false, analyst: { messages: archive?.messages.length ?? 0 },
       ...(analysis.memory ? { memory: analysis.memory } : {})
     };
     session = open(engine);
@@ -118,7 +118,7 @@ export function analystReread(context: AnalystMemoryContext): RereadTarget {
     line: async () => analysisLine(await readAnalysis(context.key)),
     memory: async () => (await readAnalysis(context.key)).memory,
     scope: async (line, from, to, memory) => ({
-      line, from, to, fils: [], crowded: false, analyst: { messages: (await readArchive(context.key))?.messages.length ?? 0 },
+      line, from, to, crowded: false, analyst: { messages: (await readArchive(context.key))?.messages.length ?? 0 },
       ...(memory ? { memory } : {})
     }),
     save: change => changeAnalystMemory(context.key, change),
@@ -190,7 +190,7 @@ export async function analystMemorySection(context: AnalystMemoryContext, redraw
   review.append(say);
   const order = analysisLine(analysis).map(entry => entry.id);
   const aboutQuotes = (proposal: MemoryProposal) => aboutOf(analysis, proposal.quotes.map(quote => quote.messageId));
-  const card = (proposal: MemoryProposal) => proposalCard(proposal, items, [], exchanges, {
+  const card = (proposal: MemoryProposal) => proposalCard(proposal, items, exchanges, {
     accept: async edited => {
       const about = aboutQuotes(proposal);
       await save(next => { acceptProposal(next, proposal.id, order, edited, about ? { about } : undefined); });
