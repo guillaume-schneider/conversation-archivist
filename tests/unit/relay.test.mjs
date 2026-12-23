@@ -1380,7 +1380,8 @@ test("a held conversation too long for its local moteur: the cut asked with its 
     sent.push(body);
     if (/^Tu vérifies/.test(body.messages.at(-1).content)) return stream(faithful(body.messages.at(-1).content));
     if (/Tu tiens la mémoire/.test(body.messages.at(-1).content)) return stream(
-      "<operation op=\"ajouter\" nature=\"decision\"><texte>Base : Postgres</texte><citation message=\"1\">Nous choisissons Postgres pour la base.</citation></operation>" +
+      "<ou-on-en-est><ligne messages=\"1\">La base est choisie : Postgres.</ligne></ou-on-en-est>" +
+      "<operation op=\"ajouter\" nature=\"decision\" porte=\"decide\"><texte>Base : Postgres</texte><citation message=\"1\">Nous choisissons Postgres pour la base.</citation></operation>" +
       "<operation op=\"invalider\" element=\"E1\"><raison>Le budget ne compte plus.</raison><citation message=\"1\">Nous choisissons Postgres</citation></operation>" +
       "<operation op=\"ajouter\" nature=\"question\"><texte>Inventée</texte><citation message=\"2\">Rien de tel</citation></operation>");
     return stream("D’accord.");
@@ -1424,6 +1425,8 @@ test("a held conversation too long for its local moteur: the cut asked with its 
   assert.equal(card.querySelector(".memory-accept").textContent, "Mettre de côté");
   const rows = () => [...panel.querySelectorAll(".memory-items .memory-item")];
   assert.deepEqual(rows().map(row => row.querySelector(".memory-by")?.textContent), ["épinglé", "lu par la machine"]);
+  assert.equal(rows()[1].querySelector(".memory-holder").textContent, "décidé");
+  assert.match(panel.querySelector(".memory-now").textContent, /Où on en estLa base est choisie : Postgres\. message 1/);
   card.querySelector(".memory-refuse").click();
   await until(() => !panel.querySelector(".memory-proposal"), "the note kept");
   archive = await store.readArchive(key);
@@ -1431,7 +1434,7 @@ test("a held conversation too long for its local moteur: the cut asked with its 
   assert.equal(archive.memory.proposals[0].state, "refused");
   // The first pass, undone: what it added goes; the note stays as the person wrote it.
   const first = [...panel.querySelectorAll(".memory-pass")].at(-1);
-  assert.match(first.querySelector(".memory-text").textContent, /^1 ajouté ; écartés : 1 sans passage retrouvé mot pour mot/);
+  assert.match(first.querySelector(".memory-text").textContent, /^1 ajouté, « Où on en est » réécrit ; écartés : 1 sans passage retrouvé mot pour mot/);
   first.querySelector(".memory-pass-undo").click();
   await until(async () => (await store.readArchive(key)).memory.items.filter(item => !item.deleted).length === 1, "undone");
   archive = await store.readArchive(key);

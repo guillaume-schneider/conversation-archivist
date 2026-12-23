@@ -1,7 +1,7 @@
 import { capabilities, type Engine } from "../../engines/engine";
 import { conversationLine } from "../../data/held-conversations";
 import {
-  acceptProposal, covers, kindLabel, liveItems, openProposals, refuseProposal, type MemoryItem, type MemoryProposal
+  acceptProposal, covers, kindLabel, liveItems, memoryDigest, openProposals, refuseProposal, type MemoryItem, type MemoryProposal
 } from "../../data/memory";
 import type { StoredArchive } from "../../data/schema";
 import { readArchive } from "../../data/store";
@@ -126,17 +126,16 @@ function change(proposal: MemoryProposal, items: MemoryItem[], said: string): st
   }
 }
 
-/** The draft of a new conversation from the memory: its active items, and the brins kept. */
+/** The draft of a new conversation from the memory: « Où on en est », its active items, and the brins kept. */
 export function splitDraft(archive: StoredArchive): { lead: string; draft: string } {
-  const items = liveItems(archive.memory).filter(item => item.state === "active");
   const brins = (archive.brins ?? []).filter(brin => !brin.deleted);
-  const lines = [
-    ...items.map(item => "- " + kindLabel(item.kind) + " : " + item.text),
-    ...brins.slice(0, 12).map(brin => "- Passage retenu : " + brin.markdown.trim().replace(/\n/g, " ").slice(0, 400))
-  ];
+  const parts = [
+    memoryDigest(archive.memory),
+    brins.length ? "Passages retenus :\n" + brins.slice(0, 12).map(brin => "- " + brin.markdown.trim().replace(/\n/g, " ").slice(0, 400)).join("\n") : ""
+  ].filter(Boolean);
   return {
     lead: "Je reprends un sujet ouvert dans la conversation « " + archive.conversation.title + " ». Ce qui y est établi :",
-    draft: lines.join("\n") || "(rien d’établi pour l’instant)"
+    draft: parts.join("\n\n") || "(rien d’établi pour l’instant)"
   };
 }
 

@@ -141,7 +141,7 @@ async function buildMemory(m, engine, line, crowded, log) {
     memory = m.changedMemory(memory, next => {
       const pass = m.applyPass(next, kept, {
         engine: engine.name, span: [tranche.from + 1, tranche.to], upTo: line[tranche.to - 1].id, order,
-        unfound: parsed.unfound, refused: parsed.ops.length - kept.length
+        unfound: parsed.unfound, refused: parsed.ops.length - kept.length, ...(parsed.now ? { now: parsed.now } : {})
       });
       stats.applied += pass.changes.length;
       stats.unfound += pass.unfound;
@@ -159,7 +159,11 @@ function memoryReport(m, title, engine, memory, line) {
   return [
     "# Mémoire de « " + title + " » par « " + engine + " »", "",
     "Cocher les éléments faux : ils comptent dans « éléments faux » du rapport, à reporter à la main.", "",
-    ...items.map(item => "- [ ] **" + m.kindLabel(item.kind) + "** (" + item.state + ") : " + item.text.replace(/\n/g, " ") +
+    "## Où on en est", "",
+    ...(memory.now?.lines ?? []).map(line => "- [ ] " + line.text + " — messages " + line.sources.map(id => number.get(id) ?? "?").join(", ")),
+    memory.now?.lines.length ? "" : "(rien)", "",
+    "## Éléments", "",
+    ...items.map(item => "- [ ] **" + m.kindLabel(item.kind) + "**" + (item.holder ? " _" + m.holderLabel(item.holder) + "_" : "") + " (" + item.state + ") : " + item.text.replace(/\n/g, " ") +
       (item.sources.length ? " — messages " + item.sources.map(id => number.get(id) ?? "?").join(", ") : "")),
     items.length ? "" : "(vide)",
     "Couvre jusqu'au message " + (memory.distilledUpTo ? number.get(memory.distilledUpTo) : "— (aucun)") + " sur " + line.length + ".", ""

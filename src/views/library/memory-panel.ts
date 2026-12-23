@@ -2,7 +2,7 @@ import type { Engine } from "../../engines/engine";
 import { accompany, accompanying, listFils, type Fil } from "../../data/fils";
 import { conversationLine } from "../../data/held-conversations";
 import {
-  changedMemory, covers, isPinned, kindLabel, liveItems, MEMORY_KINDS, newItem, openProposals, removeItem, touchItem,
+  changedMemory, covers, holderLabel, isPinned, kindLabel, liveItems, MEMORY_KINDS, newItem, openProposals, removeItem, touchItem,
   type ConversationMemory, type MemoryItem, type MemoryKind
 } from "../../data/memory";
 import type { StoredArchive } from "../../data/schema";
@@ -207,7 +207,8 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
   if (open?.key !== context.key || drawing !== drawings) return;
   const body = element("div", "memory-body");
   const conversation = element("div", "memory-conversation");
-  conversation.append(status, ...extras, itemsBox, knowledge);
+  const now = nowSection(memory, ids => sourceLinks(ids, line, context.root));
+  conversation.append(status, ...extras, ...(now ? [now] : []), itemsBox, knowledge);
   if (context.split && (active.length || (archive.brins ?? []).some(brin => !brin.deleted))) {
     const foot = element("p", "memory-foot");
     foot.append("Un nouveau sujet ? ", button("Ouvrir une conversation avec cette mémoire", "memory-split", () => context.split!(archive),
@@ -222,6 +223,24 @@ export async function drawMemory(panel: HTMLElement, context: MemoryPanelContext
   body.scrollTop = scroll;
 }
 
+/** « Où on en est »: the present state, as the last pass rewrote it, each line with its messages. None before a pass. */
+export function nowSection(memory: ConversationMemory | undefined, from: (ids: string[]) => HTMLElement | undefined): HTMLElement | undefined {
+  const lines = memory?.now?.lines ?? [];
+  if (!lines.length) return undefined;
+  const box = element("section", "memory-now");
+  const head = element("div", "memory-section-head");
+  head.append(element("h3", "", "Où on en est"));
+  const list = element("ul", "memory-now-lines");
+  for (const line of lines) {
+    const row = element("li", "", line.text);
+    const links = from(line.sources);
+    if (links) row.append(" ", links);
+    list.append(row);
+  }
+  box.append(head, list, element("p", "memory-hint", "Réécrit à chaque mise à jour, d’après les derniers messages lus."));
+  return box;
+}
+
 const states: Record<string, string> = { replaced: "Remplacé", aside: "Mis de côté", closed: "Clos" };
 
 /** An item, with what it comes from (`from`), and its gestures: no confirmation, they are the person's. */
@@ -231,6 +250,7 @@ export function itemRow(item: MemoryItem, from: (item: MemoryItem) => Node[], sa
   const top = element("div", "memory-item-top");
   top.append(element("span", "memory-kind", kindLabel(item.kind)));
   if (item.state !== "active") top.append(element("span", "memory-state", states[item.state] ?? ""));
+  if (item.holder) top.append(element("span", "memory-holder", holderLabel(item.holder)));
   if (isPinned(item)) {
     const pin = element("span", "memory-by memory-pinned", "épinglé");
     pin.title = "Écrit ou corrigé par vous : une mise à jour ne le change pas";

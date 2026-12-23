@@ -213,6 +213,61 @@ test("a note of the person's is pinned: no pass changes it, a contradiction wait
   assert.equal(stored.proposals.length, 1);
 });
 
+test("« Où on en est », « porté par » and « piste écartée »: read from a pass, checked, sent, undone", () => {
+  const { parsePass, verifyRequest, applyPass, undoPass, planSend, parseMemory, mergeMemory, memoryRequest, memoryDigest } = modules["data/memory"];
+  const line = [
+    { id: "a", role: "user", content: "Où héberger le site ?" },
+    { id: "b", role: "assistant", content: "Je propose Hetzner, ou OVH." },
+    { id: "c", role: "user", content: "OVH, non : trop cher. On part sur Hetzner." },
+    { id: "d", role: "assistant", content: "Entendu, Hetzner." }
+  ];
+  const order = line.map(message => message.id);
+  const memory = { items: [], proposals: [], updatedAt: at };
+  const first = parsePass(`<operation op="ajouter" nature="decision" porte="IA"><texte>Héberger chez Hetzner</texte><citation message="2">Je propose Hetzner</citation></operation>
+<ou-on-en-est>
+<ligne messages="1, 2">On cherche un hébergeur ; une IA propose Hetzner.</ligne>
+<ligne messages="9">Hors de ce qui a été lu.</ligne>
+</ou-on-en-est>`, { line, from: 0, to: 2, memory, crowded: false });
+  assert.equal(first.ops[0].holder, "ai");
+  assert.deepEqual(first.now, [{ text: "On cherche un hébergeur ; une IA propose Hetzner.", sources: ["a", "b"] }], "a line on messages not read is dropped");
+  assert.match(verifyRequest(first.ops, { line, from: 0, to: 2, memory, crowded: false }), /V1 : Une IA propose, sans que ce soit décidé : Héberger chez Hetzner/);
+  const one = applyPass(memory, first.ops, { engine: "Qwen", span: [1, 2], upTo: "b", order, unfound: 0, refused: 0, now: first.now });
+  assert.equal(memory.items[0].holder, "ai");
+  assert.equal(memory.now.pass, one.id);
+  const request = memoryRequest({ line, from: 2, to: 4, memory, crowded: false });
+  assert.match(request, /E1 \(Décision, proposé par l’IA, non décidé\) : Héberger chez Hetzner/);
+  assert.match(request, /État présent, à réécrire :\n- On cherche un hébergeur ; une IA propose Hetzner\. \(messages 1, 2\)/);
+  assert.match(request, /porte="personne\|ia\|decide"/);
+
+  // The person chooses: the AI's proposal is decided; OVH set aside, with why; the state rewritten.
+  const second = parsePass(`<operation op="preciser" element="E1" porte="decide"><texte>Héberger chez Hetzner</texte><citation message="3">On part sur Hetzner.</citation></operation>
+<operation op="ajouter" nature="ecartee" porte="personne"><texte>OVH écarté : trop cher</texte><citation message="3">OVH, non : trop cher.</citation></operation>
+<ou-on-en-est><ligne messages="3">Hetzner est choisi ; OVH écarté pour son prix.</ligne></ou-on-en-est>`, { line, from: 2, to: 4, memory, crowded: false });
+  const two = applyPass(memory, second.ops, { engine: "Qwen", span: [3, 4], upTo: "d", order, unfound: 0, refused: 0, now: second.now });
+  assert.deepEqual(memory.items.map(item => [item.kind, item.holder, item.text]), [["decision", "decided", "Héberger chez Hetzner"], ["ecartee", "person", "OVH écarté : trop cher"]]);
+  assert.deepEqual(memory.now.lines.map(each => each.text), ["Hetzner est choisi ; OVH écarté pour son prix."]);
+  assert.deepEqual(two.nowBefore.lines.map(each => each.text), ["On cherche un hébergeur ; une IA propose Hetzner."]);
+
+  // Sent: the state first, then the items with who holds them.
+  const plan = planSend({ line: [...line, ...lineOf(30, 400)], question: "Et ensuite ?", memory, budget: 3_000 });
+  assert.match(plan.memoryText, /Où on en est :\n- Hetzner est choisi ; OVH écarté pour son prix\.\n\nÉléments :\n- Décision \(décidé\) : Héberger chez Hetzner\n- Piste écartée \(dit par la personne\) : OVH écarté : trop cher/);
+  assert.match(memoryDigest(memory), /^Où on en est :/);
+  // Kept as read, and the later state wins a merge.
+  const read = parseMemory(JSON.parse(JSON.stringify(memory)));
+  assert.deepEqual(read.now, memory.now);
+  assert.equal(read.items[1].holder, "person");
+  assert.equal(read.passes[1].wroteNow, true);
+  const older = { ...read, now: { lines: [{ text: "Ancien", sources: [] }], updatedAt: "2026-01-01T00:00:00.000Z" }, updatedAt: "2030-01-01T00:00:00.000Z" };
+  assert.deepEqual(mergeMemory(older, read).now, memory.now);
+
+  // Undone: the decision is the AI's proposal again, the earlier state comes back.
+  undoPass(memory, two.id);
+  assert.equal(memory.items[0].holder, "ai");
+  assert.deepEqual(memory.now.lines.map(each => each.text), ["On cherche un hébergeur ; une IA propose Hetzner."]);
+  undoPass(memory, one.id);
+  assert.equal(memory.now, undefined);
+});
+
 test("the coverage never goes back: a later pass on an earlier tranche leaves it where it is", () => {
   const { applyPass, covers } = modules["data/memory"];
   const line = lineOf(4, 20);

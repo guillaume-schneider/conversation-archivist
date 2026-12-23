@@ -585,7 +585,7 @@ test("« Mémoire » beside the conversation: items written by hand, kept with t
   const draft = () => (doc.getElementById("relay-text") ?? doc.getElementById("reader-content").shadowRoot.getElementById("relay-text"))?.value ?? "";
   await until(() => /Je reprends un sujet ouvert dans la conversation « Hébergement »/.test(draft()), () => "the new conversation drafted: " + draft());
   assert.match(draft(), /- Décision : Hébergement chez Hetzner/);
-  assert.match(draft(), /- Passage retenu : 1 To par mois/);
+  assert.match(draft(), /Passages retenus :\n- 1 To par mois/);
   await until(() => panel.hidden, "the reader left, the panel closed");
   assert.ok(!doc.body.classList.contains("memory-open"));
 });

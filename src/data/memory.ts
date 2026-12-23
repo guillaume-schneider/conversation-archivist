@@ -18,7 +18,7 @@ import { later, mergeRecords } from "./records";
  * what fits in a moteur (planSend), and the proposals' request and reading.
  */
 
-export type MemoryKind = "decision" | "contrainte" | "fait" | "preference" | "question" | "resume";
+export type MemoryKind = "decision" | "contrainte" | "fait" | "preference" | "question" | "ecartee" | "resume";
 /** active: sent; replaced: by another item; aside: kept, no longer sent; closed: a question answered. */
 export type MemoryState = "active" | "replaced" | "aside" | "closed";
 
@@ -28,10 +28,37 @@ export const MEMORY_KINDS: { kind: MemoryKind; label: string }[] = [
   { kind: "fait", label: "Fait établi" },
   { kind: "preference", label: "Préférence" },
   { kind: "question", label: "Question ouverte" },
+  { kind: "ecartee", label: "Piste écartée" },
   { kind: "resume", label: "Résumé" }
 ];
 
 export const kindLabel = (kind: MemoryKind) => MEMORY_KINDS.find(each => each.kind === kind)?.label ?? kind;
+
+/**
+ * « Porté par » (docs/memoire.md): the person said it; an AI proposed it, which decides nothing; or
+ * the person accepted or chose it in the conversation. None: not said (an earlier version, a note).
+ */
+export type MemoryHolder = "person" | "ai" | "decided";
+const holders: Record<MemoryHolder, string> = { person: "dit par la personne", ai: "proposé par l’IA, non décidé", decided: "décidé" };
+export const holderLabel = (holder: MemoryHolder) => holders[holder];
+const isHolder = (value: unknown): value is MemoryHolder => typeof value === "string" && value in holders;
+
+/** A line of « Où on en est », with the messages it stands on. */
+export interface NowLine {
+  text: string;
+  sources: string[];
+}
+
+/** « Où on en est »: the present state, rewritten whole by each pass that gives one. */
+export interface MemoryNow {
+  lines: NowLine[];
+  /** The pass that wrote it. */
+  pass?: string;
+  updatedAt: string;
+}
+
+export const MAX_NOW_LINES = 6;
+const MAX_NOW_TEXT = 400;
 
 export interface MemoryItem {
   id: string;
@@ -43,6 +70,7 @@ export interface MemoryItem {
   /** The messages it comes from, in the conversation (its line, a suite's origin included). */
   sources: string[];
   by: "person" | "engine";
+  holder?: MemoryHolder;
   /** Written or corrected by the person: no pass changes it (docs/memoire.md). */
   pinned?: true;
   /**
@@ -100,7 +128,7 @@ export interface PassChange {
   item: string;
   /** revise: the item that replaces it. */
   by?: string;
-  before?: { text: string; kind: MemoryKind; state: MemoryState; sources: string[]; replacedBy?: string };
+  before?: { text: string; kind: MemoryKind; state: MemoryState; sources: string[]; replacedBy?: string; holder?: MemoryHolder };
   after: { text: string; state: MemoryState };
 }
 
@@ -118,6 +146,9 @@ export interface MemoryPass {
   unfound: number;
   refused: number;
   duplicates: number;
+  /** It rewrote « Où on en est »: what it was before (none: there was none), given back if undone. */
+  wroteNow?: true;
+  nowBefore?: { lines: NowLine[]; pass?: string };
   undone?: true;
   createdAt: string;
   updatedAt: string;
@@ -129,6 +160,7 @@ export interface ConversationMemory {
   proposals: MemoryProposal[];
   /** The passes, the last ones (MAX_PASSES). */
   passes?: MemoryPass[];
+  now?: MemoryNow;
   /**
    * Written by an earlier version: fils linked to the conversation. They are the person's, and now
    * kept on the fils (Fil.conversations); read until moved there (moveMemoryLinks), never written.
@@ -183,6 +215,7 @@ export function parseMemory(value: unknown): ConversationMemory | undefined {
       ...(isId(item.replacedBy) ? { replacedBy: item.replacedBy } : {}),
       sources: (Array.isArray(item.sources) ? item.sources : []).filter(isId).slice(0, 50),
       by: item.by === "engine" ? "engine" : "person",
+      ...(isHolder(item.holder) ? { holder: item.holder } : {}),
       ...(item.pinned === true || item.by !== "engine" ? { pinned: true as const } : {}),
       ...(Number.isSafeInteger(item.about) && item.about! > 0 ? { about: item.about } : {})
     }];
@@ -224,17 +257,23 @@ export function parseMemory(value: unknown): ConversationMemory | undefined {
       const before = change.before && typeof change.before.text === "string" && kinds.has(change.before.kind as MemoryKind) && states.includes(change.before.state as MemoryState)
         ? { text: cut(change.before.text, MAX_ITEM_TEXT), kind: change.before.kind as MemoryKind, state: change.before.state as MemoryState,
           sources: (Array.isArray(change.before.sources) ? change.before.sources : []).filter(isId).slice(0, 50),
-          ...(isId(change.before.replacedBy) ? { replacedBy: change.before.replacedBy } : {}) } : undefined;
+          ...(isId(change.before.replacedBy) ? { replacedBy: change.before.replacedBy } : {}),
+          ...(isHolder(change.before.holder) ? { holder: change.before.holder } : {}) } : undefined;
       return [{ op: change.op as PassChange["op"], item: change.item, ...(isId(change.by) ? { by: change.by } : {}), ...(before ? { before } : {}), after }];
     }).slice(0, 60);
     return [{
       ...base, engine: typeof pass.engine === "string" ? pass.engine.slice(0, 120) : "", span: [pass.span[0]!, pass.span[1]!],
       ...(isId(pass.coveredBefore) ? { coveredBefore: pass.coveredBefore } : {}), upTo: pass.upTo, changes,
-      unfound: count(pass.unfound), refused: count(pass.refused), duplicates: count(pass.duplicates), ...(pass.undone === true ? { undone: true as const } : {})
+      unfound: count(pass.unfound), refused: count(pass.refused), duplicates: count(pass.duplicates),
+      ...(pass.wroteNow === true ? { wroteNow: true as const } : {}),
+      ...(pass.nowBefore && typeof pass.nowBefore === "object" ? { nowBefore: { lines: nowLines(pass.nowBefore.lines), ...(isId(pass.nowBefore.pass) ? { pass: pass.nowBefore.pass } : {}) } } : {}),
+      ...(pass.undone === true ? { undone: true as const } : {})
     }];
   }).slice(-MAX_PASSES);
+  const now = raw.now && typeof raw.now === "object" && isTime(raw.now.updatedAt)
+    ? { lines: nowLines(raw.now.lines), ...(isId(raw.now.pass) ? { pass: raw.now.pass } : {}), updatedAt: raw.now.updatedAt } : undefined;
   return {
-    items, proposals, ...(passes.length ? { passes } : {}),
+    items, proposals, ...(passes.length ? { passes } : {}), ...(now ? { now } : {}),
     ...(Array.isArray(raw.links) ? { links: [...new Set(raw.links.filter(isId))].slice(0, 50) } : {}),
     ...(isId(raw.distilledUpTo) ? { distilledUpTo: raw.distilledUpTo } : {}),
     ...(isId(raw.reviewedUpTo) ? { reviewedUpTo: raw.reviewedUpTo } : {}),
@@ -244,19 +283,27 @@ export function parseMemory(value: unknown): ConversationMemory | undefined {
   };
 }
 
+function nowLines(value: unknown): NowLine[] {
+  return (Array.isArray(value) ? value : []).flatMap((line: Partial<NowLine> | null) => {
+    const text = line && typeof line === "object" ? cut(line.text, MAX_NOW_TEXT) : "";
+    return text ? [{ text, sources: (Array.isArray(line!.sources) ? line!.sources : []).filter(isId).slice(0, 12) }] : [];
+  }).slice(0, MAX_NOW_LINES);
+}
+
 /**
  * Two versions of a memory as one: items and proposals one by one, the later change of each
- * winning; the rest (links, how far it is distilled and read) from the later version.
+ * winning; « Où on en est », the later one; the rest (how far it is read) from the later version.
  */
 export function mergeMemory(mine: ConversationMemory | undefined, theirs: ConversationMemory | undefined): ConversationMemory | undefined {
   if (!mine || !theirs) return mine ?? theirs;
   const newer = theirs.updatedAt > mine.updatedAt ? theirs : mine;
   const byTime = <T extends { createdAt: string; id: string }>(list: T[]) =>
     list.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-  const { items: _items, proposals: _proposals, passes: _passes, ...rest } = newer;
+  const { items: _items, proposals: _proposals, passes: _passes, now: _now, ...rest } = newer;
   const passes = byTime(mergeRecords(mine.passes ?? [], theirs.passes ?? [])).slice(-MAX_PASSES);
+  const now = !mine.now || (theirs.now && theirs.now.updatedAt > mine.now.updatedAt) ? theirs.now : mine.now;
   return {
-    ...rest,
+    ...rest, ...(now ? { now } : {}),
     items: byTime(mergeRecords(mine.items, theirs.items)),
     proposals: byTime(mergeRecords(mine.proposals, theirs.proposals)),
     ...(passes.length ? { passes } : {})
@@ -280,13 +327,13 @@ export function openProposals(memory: ConversationMemory | undefined): MemoryPro
 }
 
 /** An item: the person's, pinned, unless a pass makes it. */
-export function newItem(input: { kind: MemoryKind; text: string; sources?: string[]; by?: "person" | "engine"; about?: number; pinned?: boolean }, now = Date.now()): MemoryItem {
+export function newItem(input: { kind: MemoryKind; text: string; sources?: string[]; by?: "person" | "engine"; holder?: MemoryHolder; about?: number; pinned?: boolean }, now = Date.now()): MemoryItem {
   const text = input.text.trim().slice(0, MAX_ITEM_TEXT);
   if (!text) throw new Error("Écrivez ce que la mémoire doit garder.");
   const at = later(undefined, now);
   const by = input.by ?? "person";
   return {
-    id: crypto.randomUUID(), kind: input.kind, text, state: "active", sources: input.sources ?? [], by,
+    id: crypto.randomUUID(), kind: input.kind, text, state: "active", sources: input.sources ?? [], by, ...(input.holder ? { holder: input.holder } : {}),
     ...(input.pinned ?? by === "person" ? { pinned: true as const } : {}),
     ...(input.about ? { about: input.about } : {}), createdAt: at, updatedAt: at
   };
@@ -306,12 +353,13 @@ export function aboutLabel(about: number): string {
 }
 
 /** Changes an item in place (inside changedMemory): its time moves on. */
-export function touchItem(memory: ConversationMemory, id: string, change: Partial<Pick<MemoryItem, "text" | "kind" | "state" | "replacedBy" | "pinned" | "sources">>, now = Date.now()) {
+export function touchItem(memory: ConversationMemory, id: string, change: Partial<Pick<MemoryItem, "text" | "kind" | "state" | "replacedBy" | "pinned" | "sources">> & { holder?: MemoryHolder | undefined }, now = Date.now()) {
   const item = memory.items.find(each => each.id === id && !each.deleted);
   if (!item) return undefined;
   Object.assign(item, change);
   if (change.text !== undefined) item.text = change.text.trim().slice(0, MAX_ITEM_TEXT) || item.text;
   if (item.state !== "replaced") delete item.replacedBy;
+  if ("holder" in change && !change.holder) delete item.holder;
   item.updatedAt = later(item.updatedAt, now);
   return item;
 }
@@ -394,10 +442,28 @@ export interface SendInput {
 const block = (name: string, lead: string, body: string[]) => body.length
   ? ["[Brinfolio · " + name + "]", lead, ...body, "[Brinfolio · fin]"].join("\n\n") : "";
 
-function memoryBlock(items: MemoryItem[], cutCount: number): string {
+/** An item as it is sent or drafted: its nature, who holds it, its statement. */
+export function itemText(item: MemoryItem, dated = false): string {
+  const notes = [item.holder ? holderLabel(item.holder) : "", dated && item.about ? aboutLabel(item.about) : ""].filter(Boolean);
+  return kindLabel(item.kind) + (notes.length ? " (" + notes.join(", ") + ")" : "") + " : " + item.text.replace(/\n/g, "\n  ");
+}
+
+function digest(items: MemoryItem[], now: NowLine[], dated = false): string[] {
+  return [
+    ...(now.length ? ["Où on en est :\n" + now.map(line => "- " + line.text.replace(/\n/g, " ")).join("\n")] : []),
+    ...(items.length ? [(now.length ? "Éléments :\n" : "") + items.map(item => "- " + itemText(item, dated)).join("\n")] : [])
+  ];
+}
+
+/** The memory as text, for a block or a first message: « Où on en est », then its active items. Empty when there is nothing. */
+export function memoryDigest(memory: ConversationMemory | undefined, dated = false): string {
+  return digest(liveItems(memory).filter(item => item.state === "active"), memory?.now?.lines ?? [], dated).join("\n\n");
+}
+
+function memoryBlock(items: MemoryItem[], now: NowLine[], cutCount: number): string {
+  const parts = digest(items, now);
   return block("mémoire de cette conversation",
-    (cutCount ? "Les " + cutCount + " premiers messages ne sont pas repris ici. " : "") + "Ce qu’une machine en a compris, à vérifier en cas de doute.",
-    items.length ? [items.map(item => "- " + kindLabel(item.kind) + " : " + item.text.replace(/\n/g, "\n  ")).join("\n")] : []);
+    (cutCount ? "Les " + cutCount + " premiers messages ne sont pas repris ici. " : "") + "Ce qu’une machine en a compris, à vérifier en cas de doute.", parts);
 }
 
 function knowledgeBlock(brins: { number: number; text: string; note?: string }[], fils: string[]): string {
@@ -455,13 +521,14 @@ export function planSend(input: SendInput): SendPlan {
   const { line, question, budget } = input;
   const number = new Map(line.map((message, index) => [message.id, index + 1]));
   const items = liveItems(input.memory).filter(item => item.state === "active");
+  const now = input.memory?.now?.lines ?? [];
   const fils = input.fils ?? [];
   const questionTokens = tokensOf(question) + 4;
   const blocks = (cutCount: number, recalled: { number: number; text: string }[] = []) => {
     const leftOut = new Set(line.slice(0, cutCount).map(message => message.id));
     const brins = (input.brins ?? []).filter(brin => !brin.deleted && leftOut.has(brin.messageId))
       .map(brin => ({ number: number.get(brin.messageId) ?? 0, text: brin.markdown, ...(brin.note ? { note: brin.note } : {}) }));
-    const memoryText = memoryBlock(items, cutCount), knowledgeText = knowledgeBlock(brins, fils), recalledText = recalledBlock(recalled);
+    const memoryText = memoryBlock(items, now, cutCount), knowledgeText = knowledgeBlock(brins, fils), recalledText = recalledBlock(recalled);
     const texts = [memoryText, knowledgeText, recalledText].filter(Boolean);
     return { memoryText, knowledgeText, recalledText, tokens: texts.reduce((sum, text) => sum + tokensOf(text) + 4, 0),
       history: texts.map(content => ({ role: "system" as const, content })) };
@@ -539,14 +606,28 @@ const passFormat = [
   "- reviser : un message corrige ou contredit un élément ; donne le nouvel énoncé.",
   "- invalider : un élément est dépassé, ou une question ouverte a trouvé sa réponse.",
   "Chaque opération cite au moins un passage exact, copié mot pour mot d’un message, avec son numéro : celui qui l’établit, ou qui rend l’élément dépassé.",
-  "Réponds uniquement par des blocs de cette forme, sans autre texte (aucun bloc si ces messages ne changent rien) :",
-  "<operation op=\"ajouter\" nature=\"decision|contrainte|fait|preference|question|resume\">\n<texte>L’énoncé, court et autonome : il se comprend sans la conversation.</texte>\n<citation message=\"9\">passage exact</citation>\n</operation>",
+  "Réponds uniquement par des blocs de cette forme, sans autre texte (aucune opération si ces messages ne changent rien) :",
+  "<operation op=\"ajouter\" nature=\"decision|contrainte|fait|preference|question|ecartee|resume\" porte=\"personne|ia|decide\">\n<texte>L’énoncé, court et autonome : il se comprend sans la conversation.</texte>\n<citation message=\"9\">passage exact</citation>\n</operation>",
+  "ecartee : une piste envisagée puis abandonnée ; l’énoncé dit pourquoi.",
+  "porte : personne si la personne l’a dit ; ia si une IA l’a proposé sans que la personne l’accepte ; decide si la personne l’a accepté ou choisi. Une proposition de l’IA que la personne accepte ensuite : preciser, avec porte=\"decide\".",
   "Pour preciser, reviser et invalider, ajoute element=\"E2\". Pour reviser et invalider, ajoute <raison>pourquoi, en une phrase</raison>.",
-  "Un élément épinglé a été écrit par la personne : ne le précise pas ; s’il est corrigé ou dépassé, dis-le quand même, elle tranchera."
+  "Un élément épinglé a été écrit par la personne : ne le précise pas ; s’il est corrigé ou dépassé, dis-le quand même, elle tranchera.",
+  "Termine toujours par l’état présent, réécrit en entier d’après le précédent et ces messages : le sujet, ce qui est en cours, ce qui reste à trancher. De 2 à 5 lignes courtes, chacune avec les numéros des messages sur lesquels elle s’appuie :\n<ou-on-en-est>\n<ligne messages=\"12,14\">…</ligne>\n</ou-on-en-est>"
 ];
 
+/** « Où on en est » as the moteur reads it, the messages by their number. */
+const nowText = (scope: ReviewScope) => {
+  const lines = scope.memory?.now?.lines ?? [];
+  if (!lines.length) return "État présent : rien encore.";
+  const number = new Map(scope.line.map((message, index) => [message.id, index + 1]));
+  return "État présent, à réécrire :\n" + lines.map(line => {
+    const at = line.sources.map(id => number.get(id)).filter((n): n is number => !!n);
+    return "- " + line.text + (at.length ? " (messages " + at.join(", ") + ")" : "");
+  }).join("\n");
+};
+
 const itemLine = (item: MemoryItem, index: number, dated = false) =>
-  `E${index + 1} (${kindLabel(item.kind)}${isPinned(item) ? ", épinglé" : ""}${dated && item.about ? ", " + aboutLabel(item.about) : ""}) : ${item.text}`;
+  `E${index + 1} (${kindLabel(item.kind)}${item.holder ? ", " + holderLabel(item.holder) : ""}${isPinned(item) ? ", épinglé" : ""}${dated && item.about ? ", " + aboutLabel(item.about) : ""}) : ${item.text}`;
 
 const messagesOf = (scope: ReviewScope, other: string) => {
   const start = Math.max(0, scope.from - 2);
@@ -567,6 +648,7 @@ export function memoryRequest(scope: ReviewScope): string {
     ...passFormat,
     "- separer : la conversation a changé de sujet ; <operation op=\"separer\"><raison>…</raison><citation message=\"n\">le passage où le nouveau sujet commence</citation></operation>.",
     items.length ? "Éléments actifs de la mémoire :\n" + items.map((item, index) => itemLine(item, index)).join("\n") : "La mémoire est vide.",
+    nowText(scope),
     messagesOf(scope, "IA")
   ].join("\n\n");
 }
@@ -584,6 +666,7 @@ function analystRequest(scope: ReviewScope, messages: number): string {
     "Rends seulement ce que ces échanges changent à la mémoire, par opérations : ce que tu ne mentionnes pas reste tel quel. Invalide un élément qui portait sur un état de la conversation que des échanges plus récents montrent dépassé.",
     ...passFormat,
     items.length ? "Éléments actifs de la mémoire de l’Analyste :\n" + items.map((item, index) => itemLine(item, index, true)).join("\n") : "La mémoire de l’Analyste est vide.",
+    nowText(scope),
     messagesOf(scope, "Analyste")
   ].join("\n\n");
 }
@@ -625,6 +708,7 @@ const attribute = (head: string, name: string) => new RegExp(name + "=\"([^\"]*)
 export interface PassOp {
   op: "add" | "refine" | "revise" | "invalidate";
   kind?: MemoryKind;
+  holder?: MemoryHolder;
   text?: string;
   /** refine, revise, invalidate: the item. */
   target?: string;
@@ -642,7 +726,7 @@ const passOps: Record<string, PassOp["op"] | "split"> = {
  * A pass's reply read: each operation kept only when its passages are found word for word in their
  * messages, among those it was given, and the item it names exists. A change of subject is a proposal for the person.
  */
-export function parsePass(reply: string, scope: ReviewScope, engine?: string, now = Date.now()): { ops: PassOp[]; split?: MemoryProposal; unfound: number } {
+export function parsePass(reply: string, scope: ReviewScope, engine?: string, now = Date.now()): { ops: PassOp[]; split?: MemoryProposal; now?: NowLine[]; unfound: number } {
   const items = liveItems(scope.memory).filter(item => item.state === "active");
   const ops: PassOp[] = [];
   let split: MemoryProposal | undefined;
@@ -686,16 +770,28 @@ export function parsePass(reply: string, scope: ReviewScope, engine?: string, no
     if (op !== "invalidate" && !text) continue;
     const nature = attribute(head!, "nature") as MemoryKind;
     const kind = kinds.has(nature) ? nature : word(head!) === "ouvrir" ? "question" : undefined;
-    ops.push({ op, ...(kind ? { kind } : {}), ...(text && op !== "invalidate" ? { text } : {}), ...(target ? { target } : {}), quotes, ...(reason ? { reason } : {}) });
+    const holder = carriers[(attribute(head!, "porte") ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")];
+    ops.push({ op, ...(kind ? { kind } : {}), ...(holder && op !== "invalidate" ? { holder } : {}), ...(text && op !== "invalidate" ? { text } : {}), ...(target ? { target } : {}), quotes, ...(reason ? { reason } : {}) });
   }
-  return { ops: ops.slice(0, 20), ...(split ? { split } : {}), unfound };
+  // « Où on en est »: each line on messages the moteur was given or already read; none valid, the state stays.
+  const state = /<ou-on-en-est>([\s\S]*?)<\/ou-on-en-est>/.exec(reply)?.[1];
+  const lines = state ? [...state.matchAll(/<ligne\s+messages="([^"]*)"\s*>([\s\S]*?)<\/ligne>/g)].flatMap(([, numbers, text]) => {
+    const sources = [...new Set(numbers!.split(/[^\d]+/).filter(Boolean).map(n => Number(n) - 1).filter(index => index >= 0 && index < last).map(index => scope.line[index]!.id))].slice(0, 12);
+    const said = cut(text, MAX_NOW_TEXT).replace(/\s+/g, " ");
+    return said && sources.length ? [{ text: said, sources }] : [];
+  }).slice(0, MAX_NOW_LINES) : [];
+  return { ops: ops.slice(0, 20), ...(split ? { split } : {}), ...(lines.length ? { now: lines } : {}), unfound };
 }
+
+const carriers: Record<string, MemoryHolder> = { personne: "person", ia: "ai", decide: "decided" };
 
 /** What an operation says, to be checked against its passages. */
 function claim(op: PassOp, items: MemoryItem[]): string {
   const target = items.find(item => item.id === op.target);
   if (op.op === "invalidate") return target?.kind === "question" ? "La question « " + target.text + " » a trouvé sa réponse." : "« " + (target?.text ?? "") + " » n’est plus vrai, ou ne sert plus.";
-  return op.text ?? "";
+  // Who holds it is checked too: a proposal of an AI is not a decision.
+  const holder = op.holder ?? target?.holder;
+  return (holder === "ai" ? "Une IA propose, sans que ce soit décidé : " : holder === "decided" ? "La personne a décidé ou accepté : " : holder === "person" ? "La personne dit : " : "") + (op.text ?? "");
 }
 
 /**
@@ -745,9 +841,12 @@ export interface PassMeta {
   refused: number;
   /** The Analyste's memory: what state of the conversation an operation was established on. */
   about?: (op: PassOp) => number | undefined;
+  /** « Où on en est », rewritten by the pass. */
+  now?: NowLine[];
 }
 
-const snapshot = (item: MemoryItem) => ({ text: item.text, kind: item.kind, state: item.state, sources: [...item.sources], ...(item.replacedBy ? { replacedBy: item.replacedBy } : {}) });
+const snapshot = (item: MemoryItem) => ({ text: item.text, kind: item.kind, state: item.state, sources: [...item.sources],
+  ...(item.replacedBy ? { replacedBy: item.replacedBy } : {}), ...(item.holder ? { holder: item.holder } : {}) });
 
 /**
  * A pass applied (inside changedMemory): its operations, already checked, made without asking,
@@ -782,14 +881,15 @@ export function applyPass(memory: ConversationMemory, ops: PassOp[], meta: PassM
       if (twin) {
         pass.duplicates++;
         const more = sources.filter(id => !twin.sources.includes(id));
-        if (more.length && !isPinned(twin)) {
+        const holder = op.holder && op.holder !== twin.holder ? op.holder : undefined;
+        if ((more.length || holder) && !isPinned(twin)) {
           pass.changes.push({ op: "refine", item: twin.id, before: snapshot(twin), after: { text: twin.text, state: twin.state } });
-          touchItem(memory, twin.id, { sources: [...twin.sources, ...more].slice(0, 50) }, now);
+          touchItem(memory, twin.id, { sources: [...twin.sources, ...more].slice(0, 50), ...(holder ? { holder } : {}) }, now);
         }
         continue;
       }
       const about = meta.about?.(op);
-      const item = newItem({ kind: op.kind ?? "fait", text: op.text!, sources, by: "engine", ...(about ? { about } : {}) }, now);
+      const item = newItem({ kind: op.kind ?? "fait", text: op.text!, sources, by: "engine", ...(op.holder ? { holder: op.holder } : {}), ...(about ? { about } : {}) }, now);
       memory.items.push(item);
       pass.changes.push({ op: "add", item: item.id, after: { text: item.text, state: item.state } });
       continue;
@@ -798,7 +898,7 @@ export function applyPass(memory: ConversationMemory, ops: PassOp[], meta: PassM
     if (op.op === "refine") {
       if (isPinned(target)) continue;
       pass.changes.push({ op: "refine", item: target.id, before: snapshot(target), after: { text: op.text!, state: target.state } });
-      touchItem(memory, target.id, { text: op.text!, ...(op.kind ? { kind: op.kind } : {}), sources: [...new Set([...target.sources, ...sources])].slice(0, 50) }, now);
+      touchItem(memory, target.id, { text: op.text!, ...(op.kind ? { kind: op.kind } : {}), ...(op.holder ? { holder: op.holder } : {}), sources: [...new Set([...target.sources, ...sources])].slice(0, 50) }, now);
       continue;
     }
     if (isPinned(target)) {
@@ -807,7 +907,8 @@ export function applyPass(memory: ConversationMemory, ops: PassOp[], meta: PassM
     }
     if (op.op === "revise") {
       const about = meta.about?.(op);
-      const item = newItem({ kind: op.kind ?? target.kind, text: op.text!, sources, by: "engine", ...(about ? { about } : {}) }, now);
+      const holder = op.holder ?? target.holder;
+      const item = newItem({ kind: op.kind ?? target.kind, text: op.text!, sources, by: "engine", ...(holder ? { holder } : {}), ...(about ? { about } : {}) }, now);
       memory.items.push(item);
       pass.changes.push({ op: "revise", item: target.id, by: item.id, before: snapshot(target), after: { text: item.text, state: item.state } });
       touchItem(memory, target.id, { state: "replaced", replacedBy: item.id }, now);
@@ -816,6 +917,11 @@ export function applyPass(memory: ConversationMemory, ops: PassOp[], meta: PassM
     const state = target.kind === "question" ? "closed" : "aside";
     pass.changes.push({ op: state === "closed" ? "close" : "aside", item: target.id, before: snapshot(target), after: { text: target.text, state } });
     touchItem(memory, target.id, { state }, now);
+  }
+  if (meta.now?.length) {
+    pass.wroteNow = true;
+    if (memory.now) pass.nowBefore = { lines: memory.now.lines, ...(memory.now.pass ? { pass: memory.now.pass } : {}) };
+    memory.now = { lines: meta.now.slice(0, MAX_NOW_LINES), pass: pass.id, updatedAt: at };
   }
   const index = meta.order.indexOf(meta.upTo);
   if (index > (memory.distilledUpTo ? meta.order.indexOf(memory.distilledUpTo) : -1)) memory.distilledUpTo = meta.upTo;
@@ -849,7 +955,12 @@ export function undoPass(memory: ConversationMemory, id: string, now = Date.now(
     }
     const item = find(change.item);
     if (!untouched(item, change.after) || !change.before) continue;
-    touchItem(memory, item.id, { text: change.before.text, kind: change.before.kind, state: change.before.state, sources: change.before.sources }, now);
+    touchItem(memory, item.id, { text: change.before.text, kind: change.before.kind, state: change.before.state, sources: change.before.sources, holder: change.before.holder }, now);
+  }
+  // « Où on en est » comes back as it was, unless a later pass rewrote it.
+  if (pass.wroteNow && memory.now?.pass === pass.id) {
+    if (pass.nowBefore) memory.now = { ...pass.nowBefore, updatedAt: later(memory.now.updatedAt, now) };
+    else delete memory.now;
   }
   if (memory.distilledUpTo === pass.upTo) {
     if (pass.coveredBefore) memory.distilledUpTo = pass.coveredBefore;

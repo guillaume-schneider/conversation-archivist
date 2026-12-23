@@ -1,9 +1,9 @@
 import type { Engine } from "../../engines/engine";
 import { aboutOf, analysisLine, changeAnalystMemory, readAnalysis, turnOfEntry } from "../../data/analyses";
-import { aboutLabel, acceptProposal, covers, liveItems, openProposals, refuseProposal, type ConversationMemory, type MemoryItem } from "../../data/memory";
+import { aboutLabel, acceptProposal, covers, liveItems, memoryDigest, openProposals, refuseProposal, type ConversationMemory, type MemoryItem } from "../../data/memory";
 import { readArchive } from "../../data/store";
 import { openEngine, type EngineSession } from "./engines";
-import { addForm, itemRow, type SaveItems } from "./memory-panel";
+import { addForm, itemRow, nowSection, type SaveItems } from "./memory-panel";
 import { memoryEngine, proposalCard, where } from "./memory-review";
 import { passesSection, rereadControl, rereading, runReread, type RereadTarget } from "./memory-reread";
 
@@ -185,13 +185,13 @@ export async function analystMemorySection(context: AnalystMemoryContext, redraw
     fold.append(rest);
     itemsBox.append(fold);
   }
-  node.append(...(proposals.length ? [review] : []), update, itemsBox);
+  const now = nowSection(memory, exchanges);
+  node.append(...(proposals.length ? [review] : []), update, ...(now ? [now] : []), itemsBox);
   return { node, waiting: proposals.length };
 }
 
-/** What the Analyste's memory says, as a block it can be sent: its active items, dated. */
-export function analystMemoryText(memory: ConversationMemory | undefined, kindLabel: (kind: MemoryItem["kind"]) => string): string {
-  const active = liveItems(memory).filter(item => item.state === "active");
-  return active.length ? "Mémoire de l’Analyste\n" + active.map(item =>
-    "- " + kindLabel(item.kind) + (item.about ? " (" + aboutLabel(item.about) + ")" : "") + " : " + item.text).join("\n") : "";
+/** What the Analyste's memory says, as a block it can be sent: « Où on en est », its active items, dated. */
+export function analystMemoryText(memory: ConversationMemory | undefined): string {
+  const text = memoryDigest(memory, true);
+  return text ? "Mémoire de l’Analyste\n" + text : "";
 }

@@ -994,7 +994,11 @@ body.analyst-open .reader-analyst-open, body.memory-open .reader-memory-open { b
 .memory-item[data-state="replaced"] .memory-text { text-decoration: line-through; }
 .memory-item-top { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
 .memory-kind { font-size: 12px; font-weight: 600; color: var(--accent); }
-.memory-state, .memory-by { font-size: 12px; color: var(--text-muted); }
+.memory-state, .memory-by, .memory-holder { font-size: 12px; color: var(--text-muted); }
+.memory-holder { font-style: italic; }
+/* « Où on en est »: a few lines, read as a paragraph, each with its messages. */
+.memory-now-lines { margin: 0 0 6px; padding-left: 18px; display: grid; gap: 4px; line-height: 1.45; color: var(--text-strong); }
+.memory-now-lines .memory-sources { white-space: nowrap; }
 .memory-text { margin: 4px 0 6px; line-height: 1.45; white-space: pre-wrap; color: var(--text-strong); }
 .memory-sources { color: var(--text-muted); font-size: 12px; }
 .memory-item-top .memory-sources { margin-left: auto; }

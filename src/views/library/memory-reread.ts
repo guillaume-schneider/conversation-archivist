@@ -65,14 +65,15 @@ export async function rereadPlan(target: RereadTarget, engine: Engine): Promise<
 const plural = (count: number, one: string, many: string) => count + " " + (count > 1 ? many : one);
 
 /** What a pass did, in words. */
-export function passSummary(pass: Pick<MemoryPass, "changes" | "unfound" | "refused" | "duplicates">): string {
+export function passSummary(pass: Pick<MemoryPass, "changes" | "unfound" | "refused" | "duplicates" | "wroteNow">): string {
   const count = (op: string) => pass.changes.filter(change => change.op === op).length;
   const done = [
     count("add") ? plural(count("add"), "ajouté", "ajoutés") : "",
     count("refine") ? plural(count("refine"), "précisé", "précisés") : "",
     count("revise") ? plural(count("revise"), "révisé", "révisés") : "",
     count("aside") ? plural(count("aside"), "mis de côté", "mis de côté") : "",
-    count("close") ? plural(count("close"), "question close", "questions closes") : ""
+    count("close") ? plural(count("close"), "question close", "questions closes") : "",
+    pass.wroteNow ? "« Où on en est » réécrit" : ""
   ].filter(Boolean);
   const set = [
     pass.unfound ? plural(pass.unfound, "sans passage retrouvé mot pour mot", "sans passage retrouvé mot pour mot") : "",
@@ -137,7 +138,7 @@ async function reread(target: RereadTarget, engine: Engine, open: (engine: Engin
         const before = memory.proposals.filter(proposal => proposal.contradicts && proposal.state === "open" && !proposal.deleted).length;
         passes.push(applyPass(memory, kept, {
           engine: engine.name, span: [from + 1, to], upTo: line[to - 1]!.id, order: line.map(entry => entry.id),
-          unfound: parsed.unfound, refused: parsed.ops.length - kept.length, ...(about ? { about } : {})
+          unfound: parsed.unfound, refused: parsed.ops.length - kept.length, ...(about ? { about } : {}), ...(parsed.now ? { now: parsed.now } : {})
         }));
         contradictions += memory.proposals.filter(proposal => proposal.contradicts && proposal.state === "open" && !proposal.deleted).length - before;
         if (parsed.split && !memory.proposals.some(proposal => proposal.op === "split" && proposal.state !== "accepted" && !proposal.deleted && proposal.messageId === parsed.split!.messageId)) {
@@ -162,7 +163,8 @@ async function reread(target: RereadTarget, engine: Engine, open: (engine: Engin
 function summary(passes: MemoryPass[], contradictions: number, split: boolean): string {
   if (!passes.length) return "";
   const all = { changes: passes.flatMap(pass => pass.changes), unfound: passes.reduce((sum, pass) => sum + pass.unfound, 0),
-    refused: passes.reduce((sum, pass) => sum + pass.refused, 0), duplicates: passes.reduce((sum, pass) => sum + pass.duplicates, 0) };
+    refused: passes.reduce((sum, pass) => sum + pass.refused, 0), duplicates: passes.reduce((sum, pass) => sum + pass.duplicates, 0),
+    ...(passes.some(pass => pass.wroteNow) ? { wroteNow: true as const } : {}) };
   const span = passes.at(-1)!.span[1];
   return "Lue jusqu’au message " + span + " : " + passSummary(all) + "." +
     (contradictions ? " " + plural(contradictions, "changement touche une note épinglée", "changements touchent des notes épinglées") + " : à examiner." : "") +

@@ -7,7 +7,7 @@ import { estimateTokens, exportForAi, numberList } from "../export/ai-exporter";
 import { pickMessages } from "./message-picker";
 import type { PassagePart } from "./brin-reader";
 import type { StoredArchive } from "../../data/schema";
-import { kindLabel, liveItems, newItem } from "../../data/memory";
+import { liveItems, memoryDigest, newItem } from "../../data/memory";
 import { memorySaver } from "./memory-panel";
 import { analystMemoryText } from "./analyst-memory";
 
@@ -127,12 +127,12 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
       { id: "memory", label: "Mémoire de la conversation", icon: "stack" as const,
         hint: () => items().length + (items().length > 1 ? " éléments actifs" : " élément actif"),
         empty: "Rien n’y est encore retenu : voir l’onglet « Mémoire »", text: () => items().length
-        ? "Mémoire de la conversation\n" + items().map(item => "- " + kindLabel(item.kind) + " : " + item.text).join("\n") : "" },
+        ? "Mémoire de la conversation\n" + memoryDigest(archive.memory) : "" },
       { id: "analyst-memory", label: "Mémoire de l’Analyste", icon: "bookmark" as const,
         hint: () => { const count = liveItems(analysis.memory).filter(item => item.state === "active").length; return count + (count > 1 ? " éléments actifs" : " élément actif"); },
         available: () => liveItems(analysis.memory).some(item => item.state === "active"),
         empty: "Ce que l’analyse établit y est gardé, une fois accepté : voir l’onglet « Mémoire », section Analyste",
-        text: () => analystMemoryText(analysis.memory, kindLabel) }
+        text: () => analystMemoryText(analysis.memory) }
     ],
     // Changed in its view (accepted, written, set aside): what « Contexte » and a new moteur get follows.
     ...(memory ? { memory: { draw: async (redraw: () => void) => {
@@ -153,8 +153,8 @@ export async function openReaderAnalyst(panel: HTMLElement, root: ShadowRoot, ar
     scope: turn => turn.archiveMessages ? "Sur les messages 1 à " + turn.archiveMessages : undefined,
     ...(resume ? { resume } : {}),
     catchUp: engine => catchUp(engine, analysis.turns, {
-      conversation: items().length ? "Mémoire de la conversation\n" + items().map(item => "- " + kindLabel(item.kind) + " : " + item.text).join("\n") : "",
-      analyst: analystMemoryText(analysis.memory, kindLabel),
+      conversation: items().length ? "Mémoire de la conversation\n" + memoryDigest(archive.memory) : "",
+      analyst: analystMemoryText(analysis.memory),
       messages: archive.messages.length
     }),
     // The conversation went on since the last turn: said, and what is new can be joined.
