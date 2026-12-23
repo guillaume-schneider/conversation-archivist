@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { JSDOM } from "jsdom";
-import { build } from "vite";
+import { loadModule } from "./bundle.mjs";
 
 let liveWriter;
 before(async () => {
-  const result = await build({
-    configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/views/library/live-writer.ts", preserveEntrySignatures: "strict", output: { format: "es" } } }
-  });
-  ({ liveWriter } = await import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64")));
+  ({ liveWriter } = await loadModule("src/views/library/live-writer.ts"));
 });
 
 /** A page whose frames are run by hand, its text's end placed where the test says. */

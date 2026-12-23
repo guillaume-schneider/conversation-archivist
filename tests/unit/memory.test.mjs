@@ -1,16 +1,10 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { build } from "vite";
+import { bundleCode } from "./bundle.mjs";
 
 const modules = {};
-const bundle = async name => {
-  const result = await build({
-    configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
-  });
-  return result.output.find(entry => entry.type === "chunk").code;
-};
+const bundle = name => bundleCode(name, "es");
 before(async () => {
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;

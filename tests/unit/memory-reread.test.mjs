@@ -2,16 +2,12 @@ import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
-import { build } from "vite";
+import { loadModule } from "./bundle.mjs";
 
 let api;
 before(async () => {
-  const result = await build({
-    configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/views/library/memory-reread.ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
-  });
   Object.assign(globalThis, { indexedDB: new IDBFactory(), IDBKeyRange });
-  api = await import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64"));
+  api = await loadModule("src/views/library/memory-reread.ts");
 });
 
 const line = Array.from({ length: 30 }, (_, index) => ({ id: "m" + (index + 1), role: index % 2 ? "assistant" : "user", content: (index % 2 ? "Réponse " : "Question ") + (index + 1) }));

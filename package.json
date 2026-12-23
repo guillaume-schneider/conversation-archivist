@@ -7,7 +7,7 @@
   "scripts": {
     "build": "vite build",
     "check": "npm run typecheck && npm test && npm run build",
-    "test": "node --test tests/unit/*.test.mjs",
+    "test": "node scripts/prewarm-tests.mjs && node --test tests/unit/*.test.mjs",
     "typecheck": "tsc --noEmit",
     "wt": "node scripts/worktree.mjs"
   },

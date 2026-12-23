@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { JSDOM } from "jsdom";
-import { build } from "vite";
+import { loadModule } from "./bundle.mjs";
 
 let map;
 before(async () => {
-  const result = await build({
-    configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/views/library/knowledge-map.ts", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
-  });
-  map = await import("data:text/javascript;base64," + Buffer.from(result.output.find(entry => entry.type === "chunk").code).toString("base64"));
+  map = await loadModule("src/views/library/knowledge-map.ts");
 });
 
 const summary = (key, title, provider = "claude") => ({ key, title, provider });
