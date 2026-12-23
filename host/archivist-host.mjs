@@ -13,8 +13,8 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** 2: places, setRoot, browse and copies. 3: agentSessions and agentRead. 4: chatModels, chatStart, chatRead and chatStop. 6: chatStart's reasoningEffort. */
-export const VERSION = 6;
+/** 2: places, setRoot, browse and copies. 3: agentSessions and agentRead. 4: chatModels, chatStart, chatRead and chatStop. 6: chatStart's reasoningEffort. 7: chatStart's numCtx, Ollama asked by its own API. */
+export const VERSION = 7;
 export const FOLDER_NAME = "Conversation Archivist";
 const CHUNK = 600 * 1024; // 800 KB once in base64: under the 1 MB reply limit.
 
@@ -287,8 +287,24 @@ export function streamDeltas(buffer, onEvent) {
 /** How hard a model thinks, as OpenAI-compatible APIs and Ollama take it: nothing else is passed on. */
 const EFFORTS = new Set(["low", "medium", "high"]);
 
+/** What an Ollama stream adds, one JSON object a line (version 7). */
+export function ollamaLines(buffer, onEvent) {
+  const lines = buffer.split("\n");
+  const rest = lines.pop() ?? "";
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    try { onEvent(JSON.parse(line)); } catch { /* a line cut by the network is joined to the next read */ }
+  }
+  return rest;
+}
+
+/**
+ * With numCtx (version 7), the engine is an Ollama: its OpenAI-compatible API ignores the context
+ * asked and cuts at the server's, so it is asked by its own (/api/chat), with that context.
+ */
 export function chatStart(request, fetchImpl = fetch) {
-  const url = engineUrl(request.url) + "/chat/completions";
+  const ollama = Number.isSafeInteger(request.numCtx) && request.numCtx > 0 && typeof request.model === "string" && request.model;
+  const url = ollama ? engineUrl(request.url).replace(/\/v1$/, "") + "/api/chat" : engineUrl(request.url) + "/chat/completions";
   if (!Array.isArray(request.messages) || !request.messages.length) throw new Error("Aucun message à envoyer");
   const headers = keyHeaders(request);
   for (const [id, job] of chats) if (Date.now() - job.touched > CHAT_IDLE) { job.controller.abort(); chats.delete(id); }
@@ -299,15 +315,30 @@ export function chatStart(request, fetchImpl = fetch) {
     try {
       const response = await fetchImpl(url, {
         method: "POST", signal: job.controller.signal, headers: { "content-type": "application/json", ...headers },
-        body: JSON.stringify({ ...(request.model ? { model: request.model } : {}), messages: request.messages, stream: true,
-          ...(EFFORTS.has(request.reasoningEffort) ? { reasoning_effort: request.reasoningEffort } : {}),
-          ...(request.includeUsage === true ? { stream_options: { include_usage: true } } : {}) })
+        body: JSON.stringify(ollama
+          ? { model: request.model, messages: request.messages, stream: true, options: { num_ctx: request.numCtx },
+            ...(EFFORTS.has(request.reasoningEffort) ? { think: request.reasoningEffort } : {}) }
+          : { ...(request.model ? { model: request.model } : {}), messages: request.messages, stream: true,
+            ...(EFFORTS.has(request.reasoningEffort) ? { reasoning_effort: request.reasoningEffort } : {}),
+            ...(request.includeUsage === true ? { stream_options: { include_usage: true } } : {}) })
       });
       if (!response.ok) throw new Error("Le moteur répond " + response.status + " : " + (await response.text().catch(() => "")).slice(0, 300));
       const decoder = new TextDecoder();
       let buffer = "";
       for await (const chunk of response.body) {
-        buffer = streamDeltas(buffer + decoder.decode(chunk, { stream: true }), event => {
+        const more = buffer + decoder.decode(chunk, { stream: true });
+        if (ollama) {
+          let said = "";
+          buffer = ollamaLines(more, event => {
+            if (typeof event?.model === "string") job.model = event.model;
+            if (typeof event?.error === "string") said = event.error;
+            const delta = event?.message?.content;
+            if (typeof delta === "string") job.text += delta;
+          });
+          if (said) throw new Error(said);
+          continue;
+        }
+        buffer = streamDeltas(more, event => {
           if (typeof event?.model === "string") job.model = event.model;
           const input = event?.usage?.prompt_tokens, output = event?.usage?.completion_tokens;
           if (Number.isSafeInteger(input) && Number.isSafeInteger(output)) job.usage = { input, output };

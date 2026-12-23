@@ -47,7 +47,7 @@ test("the native host speaks length-prefixed JSON and stays inside its base", as
     child.stdin.write(frame({ id, ...request }));
   });
 
-  assert.deepEqual(await ask({ op: "hello" }), { id: 1, version: 6, root: resolve(root) });
+  assert.deepEqual(await ask({ op: "hello" }), { id: 1, version: 7, root: resolve(root) });
   // A file larger than one reply arrives in parts, and goes out in parts too.
   const big = Buffer.alloc(1_500_000, 7);
   big.write("début", 0);

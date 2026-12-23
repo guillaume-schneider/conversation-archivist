@@ -123,6 +123,17 @@ export function isLocalUrl(url: string | undefined): boolean {
   return host === "localhost" || host === "[::1]" || /^127(\.\d{1,3}){3}$/.test(host ?? "");
 }
 
+/**
+ * An Ollama, by its port (11434, its own): its OpenAI-compatible API ignores the context asked
+ * (num_ctx) and cuts what passes the server's, 4 096 tokens unless OLLAMA_CONTEXT_LENGTH says more.
+ * It is asked by its own API (/api/chat), with the context its fiche gives. Its address without « /v1 ».
+ */
+export function ollamaRoot(engine: Pick<Engine, "kind" | "url" | "usesKey">): string | undefined {
+  const parsed = engine.kind === "openai" && !engine.usesKey ? URL.parse(engine.url ?? "") : null;
+  if (!parsed || parsed.port !== "11434") return undefined;
+  return parsed.href.replace(/\/$/, "").replace(/\/v1$/, "");
+}
+
 export function capabilities(engine: Engine): Capabilities {
   if (engine.kind === "relay") return { leavesDevice: true, keepsDialogue: true, structured: false, background: false, cost: false };
   const local = engine.kind === "openai" && isLocalUrl(engine.url);

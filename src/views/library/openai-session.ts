@@ -1,5 +1,6 @@
 import type { RelayChoices } from "../../capture/relay";
-import { apiPower, isDirectApi, type Engine, type TokenUsage } from "../../engines/engine";
+import { apiPower, isDirectApi, ollamaRoot, type Engine, type TokenUsage } from "../../engines/engine";
+import { contextSize } from "../../data/memory";
 import { engineLedger, type UsageLedger } from "../../data/engine-usage";
 import { engineKey, missingKey } from "../../engines/keys";
 import { connectHost, type HostConnection } from "../../sync/central";
@@ -49,7 +50,20 @@ export const HOST_CHAT = 4;
 export const HOST_KEY = 5;
 /** The local program that passes a model's power on (« reasoning_effort »). */
 export const HOST_POWER = 6;
+/** The local program that asks Ollama by its own API, with the context (« numCtx »). */
+export const HOST_OLLAMA = 7;
 const POLL = 300;
+
+/** What an Ollama stream adds, one JSON object a line; what is left of an unfinished line. */
+export function ollamaLines(buffer: string, onEvent: (event: { model?: unknown; message?: { content?: unknown }; error?: unknown }) => void): string {
+  const lines = buffer.split("\n");
+  const rest = lines.pop() ?? "";
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    try { onEvent(JSON.parse(line)); } catch { /* a line cut by the network is joined to the next read */ }
+  }
+  return rest;
+}
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -207,8 +221,13 @@ export class OpenAiSession {
       if (host && this.effort && host.version < HOST_POWER) {
         throw new Error("La puissance d’un modèle passe par la base centrale, version " + HOST_POWER + " au moins : mettez-la à jour (Paramètres → Base centrale), ou laissez la puissance par défaut");
       }
+      // An Ollama with a model named is asked by its own API, given the context Brinfolio counts on;
+      // an older local program only knows the OpenAI-compatible one, where Ollama cuts at its own.
+      const ollama = this.model ? ollamaRoot(this.engine) : undefined;
+      const numCtx = contextSize(this.engine, true);
       if (host) {
-        const { chat } = await host.request<{ chat: string }>("chatStart", { url: this.engine.url, ...body, ...(this.effort ? { reasoningEffort: this.effort } : {}), ...await this.hostKey(), ...(this.countAsked ? { includeUsage: true } : {}) });
+        const native = ollama && host.version >= HOST_OLLAMA ? { numCtx } : {};
+        const { chat } = await host.request<{ chat: string }>("chatStart", { url: this.engine.url, ...body, ...native, ...(this.effort ? { reasoningEffort: this.effort } : {}), ...await this.hostKey(), ...(this.countAsked ? { includeUsage: true } : {}) });
         this.abort = () => void host.request("chatStop", { chat }).catch(() => {});
         progress({ phase: "waiting" });
         for (;;) {
@@ -227,10 +246,15 @@ export class OpenAiSession {
         this.abort = () => controller.abort();
         let response: Response;
         try {
-          response = await this.fetchImpl(this.engine.url + "/chat/completions", {
-            method: "POST", signal: controller.signal, headers: { "content-type": "application/json", ...headers },
-            body: JSON.stringify({ ...body, ...(this.effort ? { reasoning_effort: this.effort } : {}), stream: true, ...(this.countAsked ? { stream_options: { include_usage: true } } : {}) })
-          });
+          response = ollama
+            ? await this.fetchImpl(ollama + "/api/chat", {
+              method: "POST", signal: controller.signal, headers: { "content-type": "application/json" },
+              body: JSON.stringify({ ...body, stream: true, options: { num_ctx: numCtx }, ...(this.effort ? { think: this.effort } : {}) })
+            })
+            : await this.fetchImpl(this.engine.url + "/chat/completions", {
+              method: "POST", signal: controller.signal, headers: { "content-type": "application/json", ...headers },
+              body: JSON.stringify({ ...body, ...(this.effort ? { reasoning_effort: this.effort } : {}), stream: true, ...(this.countAsked ? { stream_options: { include_usage: true } } : {}) })
+            });
         } catch (error) {
           if (this.stopped) return { status: "stopped" };
           return { status: "failed", reason: refusal(this.engine, error) };
@@ -244,7 +268,17 @@ export class OpenAiSession {
           for (;;) {
             const { value, done } = await reader.read();
             if (done) break;
-            buffer = streamDeltas(buffer + decoder.decode(value, { stream: true }), event => {
+            const more = buffer + decoder.decode(value, { stream: true });
+            if (ollama) {
+              let said = "";
+              buffer = ollamaLines(more, event => {
+                if (typeof event.model === "string") model = event.model;
+                if (typeof event.error === "string") said = event.error;
+                const delta = event.message?.content;
+                if (typeof delta === "string") write(delta);
+              });
+              if (said) return { status: "failed", reason: "« " + this.engine.name + " » : " + said, ...(markdown ? { markdown } : {}) };
+            } else buffer = streamDeltas(more, event => {
               if (typeof event.model === "string") model = event.model;
               const usage = openAiUsage(event.usage);
               if (usage) count(usage);

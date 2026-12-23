@@ -502,6 +502,18 @@ function setUp(t, { turns, reply, address = "", title = "", site = "claude" }) {
   return { tabs, windows, openTab, toTab, toWorker, open };
 }
 
+/**
+ * A local server on Ollama's port is asked by Ollama's own API (/api/chat, one JSON object a line):
+ * the same fake answers it, its OpenAI-compatible stream turned into Ollama's.
+ */
+const speaksOllama = fetch => async (url, init) => {
+  const response = await fetch(url, init);
+  if (!String(url).endsWith("/api/chat")) return response;
+  const parts = (await response.text()).split("\n").filter(line => line.startsWith("data:") && !line.includes("[DONE]"))
+    .map(line => JSON.parse(line.slice(5))).map(event => ({ model: event.model ?? "m", message: { role: "assistant", content: event.choices?.[0]?.delta?.content ?? "" }, done: false }));
+  return new Response([...parts, { done: true }].map(event => JSON.stringify(event)).join("\n") + "\n", { status: response.status });
+};
+
 const until = async (check, label) => {
   const deadline = Date.now() + 10000;
   while (!(await check())) {
@@ -865,12 +877,12 @@ test("a new conversation with a local moteur: held here, the whole conversation 
   // Two OpenAI-compatible servers, as Ollama and LM Studio answer: what each was sent is noted.
   const sent = [];
   const stream = (...parts) => new Response(parts.map(part => "data: " + JSON.stringify({ model: "m", choices: [{ delta: { content: part } }] }) + "\n\n").join("") + "data: [DONE]\n\n");
-  Object.assign(page, { TextDecoder, fetch: async (url, init) => {
+  Object.assign(page, { TextDecoder, fetch: speaksOllama(async (url, init) => {
     if (url.endsWith("/models")) return Response.json({ data: [{ id: "llama" }, { id: "qwen" }] });
     const body = JSON.parse(init.body);
     sent.push({ url, body });
     return url.startsWith("http://localhost") ? stream("Deux", ", **bien sûr**.") : stream("Quatre.");
-  } });
+  }) });
   const doc = page.document;
   await until(() => !doc.getElementById("list-view").hidden, "list shown");
   doc.getElementById("new-conversation").click();
@@ -938,12 +950,12 @@ test("the first question's page makes a consultation of several voices: one mote
   const home = await store.saveEngine({ name: "Maison", kind: "openai", url: "http://localhost:11434/v1", model: "llama" });
   const sent = [];
   const stream = text => new Response("data: " + JSON.stringify({ model: "m", choices: [{ delta: { content: text } }] }) + "\n\ndata: [DONE]\n\n");
-  Object.assign(page, { TextDecoder, fetch: async (url, init) => {
+  Object.assign(page, { TextDecoder, fetch: speaksOllama(async (url, init) => {
     if (url.endsWith("/models")) return Response.json({ data: [{ id: "llama" }, { id: "qwen" }] });
     const body = JSON.parse(init.body);
     sent.push(body.model);
     return stream("Réponse de " + body.model);
-  } });
+  }) });
   const doc = page.document;
   await until(() => !doc.getElementById("list-view").hidden, "list shown");
   doc.getElementById("new-conversation").click();
@@ -989,10 +1001,10 @@ test("an archived conversation goes on with a local moteur in a suite held here:
   const store = other.eval(bundles["data/store"] + ";store");
   const original = await store.readArchive(key);
   const sent = [];
-  Object.assign(page, { TextDecoder, fetch: async (url, init) => {
+  Object.assign(page, { TextDecoder, fetch: speaksOllama(async (url, init) => {
     sent.push(JSON.parse(init.body));
     return new Response("data: " + JSON.stringify({ choices: [{ delta: { content: "Une suite." } }] }) + "\n\ndata: [DONE]\n\n");
-  } });
+  }) });
   const doc = page.document;
   await until(() => !doc.getElementById("list-view").hidden, "list shown");
   page.history.pushState(null, "", "?key=" + encodeURIComponent(key));
@@ -1362,7 +1374,7 @@ test("a held conversation too long for its local moteur: the cut asked with its 
   });
   const sent = [];
   const stream = text => new Response("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\ndata: [DONE]\n\n");
-  Object.assign(page, { TextDecoder, fetch: async (url, init) => {
+  Object.assign(page, { TextDecoder, fetch: speaksOllama(async (url, init) => {
     if (url.endsWith("/models")) return Response.json({ data: [{ id: "llama" }] });
     const body = JSON.parse(init.body);
     sent.push(body);
@@ -1371,7 +1383,7 @@ test("a held conversation too long for its local moteur: the cut asked with its 
       "<citation message=\"1\">Nous choisissons Postgres pour la base.</citation></proposition>" +
       "<proposition op=\"ouvrir\"><texte>Inventée</texte><raison>Sans appui.</raison><citation message=\"2\">Rien de tel</citation></proposition>");
     return stream("D’accord.");
-  } });
+  }) });
   const doc = page.document;
   await until(() => !doc.getElementById("list-view").hidden, "list shown");
   page.history.pushState(null, "", "?key=" + encodeURIComponent(key));
@@ -1442,7 +1454,7 @@ async function analystSetUp(t, replies = ["Analyse : solide."], memoryReply = ()
   const sent = [];
   const stream = text => new Response("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\ndata: [DONE]\n\n");
   let next = 0;
-  Object.assign(page, { TextDecoder, fetch: async (url, init) => {
+  Object.assign(page, { TextDecoder, fetch: speaksOllama(async (url, init) => {
     if (url.endsWith("/models")) return Response.json({ data: [{ id: "llama" }, { id: "mistral" }] });
     const body = JSON.parse(init.body);
     Object.defineProperty(body, "to", { value: url.includes(":1234") ? "Atelier" : "Maison" });
@@ -1453,7 +1465,7 @@ async function analystSetUp(t, replies = ["Analyse : solide."], memoryReply = ()
       return said instanceof Response ? said : stream(said);
     }
     return stream(replies[Math.min(next++, replies.length - 1)]);
-  } });
+  }) });
   page.localStorage.setItem("archivist.analyst.choice", JSON.stringify({ engineId: home.id }));
   const doc = page.document;
   await until(() => !doc.getElementById("list-view").hidden, "list shown");

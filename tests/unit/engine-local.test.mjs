@@ -118,3 +118,69 @@ test("a local engine through the local program when it is there", async () => {
     async () => new Response(JSON.stringify({ data: [{ id: "direct" }] })));
   assert.deepEqual((await old.models()).models.map(m => m.label), ["direct"], "an older program: from the page");
 });
+
+/** An Ollama's own stream: one JSON object a line. */
+const ndjson = events => new Response(events.map(event => JSON.stringify(event)).join("\n") + "\n");
+
+test("an Ollama is asked by its own API, with the context its fiche gives: its OpenAI-compatible one cuts at the server's", async () => {
+  const seen = [];
+  const fetch = async (url, init) => {
+    seen.push({ url, body: JSON.parse(init.body) });
+    return ndjson([{ model: "qwen3:8b", message: { role: "assistant", content: "Bon" }, done: false }, { model: "qwen3:8b", message: { role: "assistant", content: "jour" }, done: true }]);
+  };
+  const engine = { id: "own:q", name: "Qwen local", kind: "openai", url: "http://localhost:11434/v1", model: "qwen3:8b", contextTokens: 16384 };
+  const local = new session.OpenAiSession(engine, async () => undefined, fetch);
+  await local.choosePower("Haute");
+  assert.deepEqual(await local.reply("Q", () => {}, [{ role: "user", content: "Avant" }]), { status: "done", markdown: "Bonjour", model: "qwen3:8b" });
+  assert.equal(seen[0].url, "http://localhost:11434/api/chat");
+  assert.deepEqual(seen[0].body, { model: "qwen3:8b", messages: [{ role: "user", content: "Avant" }, { role: "user", content: "Q" }], stream: true, options: { num_ctx: 16384 }, think: "high" });
+
+  const unsized = new session.OpenAiSession({ ...engine, contextTokens: undefined }, async () => undefined, fetch);
+  await unsized.reply("Q", () => {});
+  assert.deepEqual(seen[1].body.options, { num_ctx: 8192 }, "the context Brinfolio counts on for a local model");
+
+  const other = [];
+  const lmStudio = new session.OpenAiSession({ ...engine, url: "http://localhost:1234/v1" }, async () => undefined, async (url, init) => {
+    other.push(url);
+    return new Response("data: " + JSON.stringify({ choices: [{ delta: { content: "Oui" } }] }) + "\n\n");
+  });
+  await lmStudio.reply("Q", () => {});
+  const unnamed = new session.OpenAiSession({ ...engine, model: undefined }, async () => undefined, async (url) => {
+    other.push(url);
+    return new Response("data: " + JSON.stringify({ choices: [{ delta: { content: "Oui" } }] }) + "\n\n");
+  });
+  await unnamed.reply("Q", () => {});
+  assert.deepEqual(other, ["http://localhost:1234/v1/chat/completions", "http://localhost:11434/v1/chat/completions"], "another server, or no model named: the OpenAI-compatible API");
+});
+
+test("an Ollama that fails while writing says why", async () => {
+  const engine = { id: "own:q", name: "Qwen local", kind: "openai", url: "http://localhost:11434/v1", model: "qwen3:8b" };
+  const local = new session.OpenAiSession(engine, async () => undefined, async () => ndjson([{ message: { content: "Dé" }, done: false }, { error: "model runner has unexpectedly stopped" }]));
+  assert.deepEqual(await local.reply("Q", () => {}), { status: "failed", reason: "« Qwen local » : model runner has unexpectedly stopped", markdown: "Dé" });
+});
+
+test("through the local program, the context goes to an Ollama from version 7 only", async () => {
+  const started = [];
+  const host = version => ({ version, request: async (op, fields) => {
+    if (op === "chatStart") { started.push(fields.numCtx); return { chat: "1" }; }
+    if (op === "chatRead") return { text: "Oui", done: true };
+  } });
+  const engine = { id: "own:q", name: "Q", kind: "openai", url: "http://localhost:11434/v1", model: "qwen3:8b", contextTokens: 12000 };
+  await new session.OpenAiSession(engine, async () => host(7)).reply("Q", () => {});
+  await new session.OpenAiSession(engine, async () => host(6)).reply("Q", () => {});
+  assert.deepEqual(started, [12000, undefined]);
+});
+
+test("the local program asks an Ollama by its own API when given the context, and says why it failed", async () => {
+  const until = async chat => { let read; for (let i = 0; i < 200 && !(read = chatRead({ chat })).done; i++) await new Promise(r => setTimeout(r, 5)); return read; };
+  let asked;
+  const { chat } = chatStart({ url: "http://localhost:11434/v1", model: "qwen3:8b", numCtx: 16384, reasoningEffort: "low", messages: [{ role: "user", content: "?" }] }, async (url, init) => {
+    asked = { url, body: JSON.parse(init.body) };
+    return ndjson([{ model: "qwen3:8b", message: { content: "Ou" }, done: false }, { model: "qwen3:8b", message: { content: "i" }, done: true }]);
+  });
+  assert.deepEqual(await until(chat), { text: "Oui", done: true, model: "qwen3:8b" });
+  assert.deepEqual(asked, { url: "http://localhost:11434/api/chat", body: { model: "qwen3:8b", messages: [{ role: "user", content: "?" }], stream: true, options: { num_ctx: 16384 }, think: "low" } });
+  const failed = chatStart({ url: "http://localhost:11434/v1", model: "qwen3:8b", numCtx: 8192, messages: [{ role: "user", content: "?" }] },
+    async () => ndjson([{ error: "model runner has unexpectedly stopped" }]));
+  assert.equal((await until(failed.chat)).failed, "model runner has unexpectedly stopped");
+});
