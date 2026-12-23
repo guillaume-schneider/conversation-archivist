@@ -15,8 +15,8 @@ export function voiceQuestion(question: string, answer: Pick<Answer, "initialMem
   return blocks.length ? [...blocks.map(each => each.trim()), "Question\n" + question].join("\n\n") : question;
 }
 
-export const sites = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
-export type Site = keyof typeof sites;
+import { sites, type Site } from "../shared/web-providers";
+export { sites, type Site };
 export interface Answer {
   /** The site a relay wrote on; none for an engine that answers in place, such as a local model. */
   site?: Site;

@@ -1,4 +1,5 @@
 import "./list-filters.css";
+import { webSites } from "../../shared/web-providers";
 import type { Analysis } from "../../data/analyses";
 import type { ArchiveSummary, Provider } from "../../data/schema";
 import { providerIcon } from "../../shared/provider-icons";
@@ -28,7 +29,7 @@ export const EMPTY_FILTERS: ListFilters = {
   period: ""
 };
 
-export const SOURCE_ORDER: SourceFilter[] = ["chatgpt", "claude", "gemini", "claude-code", "brinfolio", "consultation"];
+export const SOURCE_ORDER: SourceFilter[] = [...webSites, "claude-code", "brinfolio", "consultation"];
 
 export const SOURCE_LABELS: Record<SourceFilter, string> = {
   ...providerNames,

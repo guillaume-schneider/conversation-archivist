@@ -2,6 +2,8 @@ import type { RelayChoices, RelaySent, RelayState } from "../../capture/relay";
 import type { ArchiveSummary } from "../../data/schema";
 import { pageReloaded, pause, RefreshSession, type RefreshOutcome } from "./refresh";
 import { rememberChoices } from "./site-models";
+import { siteHomes } from "../../shared/web-providers";
+import { connectionRedirect, type ConnectionResult } from "../../shared/provider-connection";
 
 /**
  * « Répondre » in the reader: the real conversation opens in a window behind (as for
@@ -20,11 +22,7 @@ export type RelayOutcome =
   | { status: "stopped"; markdown?: string };
 
 /** Providers « Répondre » works with, and where each starts a new conversation. */
-export const newConversationUrls: Partial<Record<ArchiveSummary["provider"], string>> = {
-  chatgpt: "https://chatgpt.com/",
-  claude: "https://claude.ai/new",
-  gemini: "https://gemini.google.com/app"
-};
+export const newConversationUrls: Partial<Record<ArchiveSummary["provider"], string>> = siteHomes;
 export const relayProviders = new Set(Object.keys(newConversationUrls) as ArchiveSummary["provider"][]);
 
 /** The conversation a session talks to: no key yet for a new one, until its first message. */
@@ -63,6 +61,42 @@ export class RelaySession extends RefreshSession {
 
   get sending(): boolean {
     return this.busy;
+  }
+
+  /** Reads an already loaded page if possible, otherwise opens the same background relay as a reply. */
+  async checkConnection(): Promise<ConnectionResult> {
+    return this.exclusive(async () => {
+      const read = (tabId: number) => this.send<ConnectionResult>(tabId, { type: "ARCHIVIST_RELAY_CONNECTION" }).catch(() => undefined);
+      // Existing user tabs are only read; their URL, focus and lifetime stay under the user's control.
+      const origin = new URL(this.archive.url).origin;
+      const existing = await chrome.tabs.query?.({ url: origin + "/*", status: "complete" }).catch(() => []) ?? [];
+      for (const tab of existing) {
+        if (tab.id === undefined || tab.discarded) continue;
+        const result = await read(tab.id);
+        if (result?.status === "connected") return result;
+      }
+      const tabId = await this.open(this.archive.url);
+      const deadline = Date.now() + 20_000;
+      let last: ConnectionResult | undefined;
+      let composerSince: number | undefined;
+      while (Date.now() < deadline && !this.stopped) {
+        const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+        if (!tab) return { status: "unavailable", detail: "La fenêtre de vérification a été fermée." };
+        const redirect = tab.url && connectionRedirect(tab.url);
+        if (redirect) return redirect;
+        const result = await read(tabId);
+        if (result?.status === "connected" || result?.status === "login" || result?.status === "verification") return result;
+        // A usable composer without an account marker is already an answer. Give late account
+        // controls a short chance to appear, instead of waiting for the full page-load timeout.
+        if (result?.status === "unknown") {
+          composerSince ??= Date.now();
+          if (Date.now() - composerSince >= 2_000) return result;
+        } else composerSince = undefined;
+        if (result) last = result;
+        await pause(700);
+      }
+      return last ?? { status: "unavailable", detail: "Le relais n’a pas pu lire la page du site." };
+    });
   }
 
   async reply(text: string, progress: (step: RelayProgress) => void): Promise<RelayOutcome> {

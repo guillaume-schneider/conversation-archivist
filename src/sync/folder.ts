@@ -1,3 +1,4 @@
+import { isSite, siteForOrigin } from "../shared/web-providers";
 import { validEngineRef, validUsage } from "../engines/engine";
 import { archiveBaseName } from "../views/export/filename";
 import { sha256Hex } from "../shared/utils";
@@ -382,7 +383,7 @@ export function checkArchive(archive: StoredArchive): void {
   if (archive.key === undefined && Array.isArray(archive.messages)) {
     throw new Error("export simple, sans suivi : ouvrez la conversation et cliquez « Enregistrer dans les archives »");
   }
-  if (!/^(chatgpt|claude|gemini|claude-code|brinfolio):[\w-]+$/.test(archive.key) || !Array.isArray(archive.messages) || !Array.isArray(archive.attachments)) {
+  if (!/^[\w-]+:[\w-]+$/.test(archive.key) || (!isSite(archive.key.split(":")[0]!) && !/^(claude-code|brinfolio):/.test(archive.key)) || !Array.isArray(archive.messages) || !Array.isArray(archive.attachments)) {
     throw new Error("conversation.json illisible");
   }
   // A moteur's name is shown: one that does not read as one is dropped, the reply kept.
@@ -407,8 +408,8 @@ export function checkArchive(archive: StoredArchive): void {
 function validThread(thread: unknown): boolean {
   const each = thread as { key?: unknown; url?: unknown; seen?: unknown };
   return !!each && typeof each === "object" && typeof each.seen === "string" && !!each.seen &&
-    typeof each.url === "string" && /^https:\/\/(claude\.ai|chatgpt\.com|gemini\.google\.com)\//.test(each.url) &&
-    (each.key === undefined || typeof each.key === "string" && /^(chatgpt|claude|gemini):[\w-]+$/.test(each.key));
+    typeof each.url === "string" && !!siteForOrigin(URL.parse(each.url)?.origin ?? "") &&
+    (each.key === undefined || typeof each.key === "string" && /^[\w-]+:[\w-]+$/.test(each.key) && each.key.startsWith(siteForOrigin(URL.parse(each.url)?.origin ?? "") + ":"));
 }
 
 /** Puts a folder's archive and its files into the library, in place of the local version. */

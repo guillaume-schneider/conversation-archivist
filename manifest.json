@@ -10,7 +10,7 @@
   "version": "0.1.0",
   "description": "Export the currently loaded ChatGPT, Claude or Gemini conversation locally as JSON, Markdown, HTML, or ZIP.",
   "permissions": ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging", "offscreen", "alarms", "identity", "storage"],
-  "host_permissions": ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*", "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*", "https://images.openai.com/*", "https://www.googleapis.com/*", "https://www.google.com/s2/favicons*", "https://*.gstatic.com/faviconV2*"],
+  "host_permissions": ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*", "https://chat.deepseek.com/*", "https://www.perplexity.ai/*", "https://chat.mistral.ai/*", "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*", "https://images.openai.com/*", "https://www.googleapis.com/*", "https://www.google.com/s2/favicons*", "https://*.gstatic.com/faviconV2*"],
   "optional_host_permissions": ["https://api.anthropic.com/*", "https://api.openai.com/*", "https://api.mistral.ai/*", "https://openrouter.ai/*", "https://api.groq.com/*", "https://api.deepseek.com/*", "https://api.x.ai/*", "https://generativelanguage.googleapis.com/*"],
   "action": {
     "default_icon": {
@@ -28,12 +28,12 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*"],
+      "matches": ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*", "https://chat.deepseek.com/*", "https://www.perplexity.ai/*", "https://chat.mistral.ai/*"],
       "js": ["assets/content-script.js"],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*"],
+      "matches": ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*", "https://chat.deepseek.com/*", "https://www.perplexity.ai/*", "https://chat.mistral.ai/*"],
       "js": ["assets/page-visible.js"],
       "run_at": "document_start",
       "world": "MAIN"

@@ -44,7 +44,7 @@ export async function extractSourcesFromMessages(
 }
 
 function collectSourceCandidates(wrapper: Element, selectors: AdapterSelectors): Element[] {
-  const fromSelectors = selectors.sourceCandidates.flatMap((selector) => Array.from(wrapper.querySelectorAll(selector)));
+  const fromSelectors = [...new Set(selectors.sourceCandidates.flatMap(selector => Array.from(wrapper.querySelectorAll(selector))))];
   if (fromSelectors.length > 0) return fromSelectors;
   return Array.from(wrapper.querySelectorAll("a[href]")).filter((anchor) => /\[\d+\]|\d+|source|cite/i.test(textOf(anchor)));
 }

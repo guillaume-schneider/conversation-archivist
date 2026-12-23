@@ -13,7 +13,7 @@ const api = await import("data:text/javascript;base64," + Buffer.from(bundle.out
 
 test("each site gives a relay engine named as the site", () => {
   assert.deepEqual(api.implicitEngines().map(e => [e.id, e.name, e.kind, e.site]), [
-    ["relay:chatgpt", "ChatGPT", "relay", "chatgpt"], ["relay:claude", "Claude", "relay", "claude"], ["relay:gemini", "Gemini", "relay", "gemini"]
+    ["relay:chatgpt", "ChatGPT", "relay", "chatgpt"], ["relay:claude", "Claude", "relay", "claude"], ["relay:gemini", "Gemini", "relay", "gemini"], ["relay:deepseek", "DeepSeek", "relay", "deepseek"], ["relay:perplexity", "Perplexity", "relay", "perplexity"], ["relay:mistral", "Mistral", "relay", "mistral"]
   ]);
 });
 

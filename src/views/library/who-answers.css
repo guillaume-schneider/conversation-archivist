@@ -144,3 +144,15 @@
 .who-context-total.warn { color: var(--warning-line, orange); }
 .who-context-empty { font-style: italic; }
 .who-sends-more { display: inline; padding: 0; font-size: inherit; white-space: nowrap; }
+.provider-status-icon { display: inline-flex; position: relative; flex: none; align-items: center; justify-content: center; }
+.provider-status-icon::after { content: ""; position: absolute; width: 6px; height: 6px; right: -3px; bottom: -2px; border-radius: 50%; background: var(--connection-color); box-shadow: 0 0 0 1.5px var(--surface); pointer-events: none; }
+[data-connection] { --connection-color: var(--text-muted); }
+[data-connection="connected"] { --connection-color: var(--accent); }
+[data-connection="login"] { --connection-color: #d4a72c; }
+[data-connection="verification"] { --connection-color: #e78b46; }
+[data-connection="unavailable"] { --connection-color: var(--danger); }
+[data-connection="checking"] { --connection-color: var(--info); }
+.provider-status-label { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); border-radius: 999px; background: var(--sunken); color: var(--connection-color); padding: 2px 8px; font-size: 11.5px; cursor: pointer; }
+.provider-status-label::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--connection-color); }
+.who-panel button.provider-status-label { color: var(--connection-color); font-size: 12px; margin-top: 5px; }
+.provider-status-label:hover { border-color: var(--connection-color); }

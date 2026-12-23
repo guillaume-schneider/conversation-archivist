@@ -1,6 +1,8 @@
 import { apiPowers, isLocalUrl, type Engine } from "../../engines/engine";
 import { providerIcon } from "../../shared/provider-icons";
+import { webSites, siteHomes, type Site } from "../../shared/web-providers";
 import { drawContextTab, type ContextView, type WhoContext } from "./engine-context";
+import { providerIndicator, providerStatusLabel } from "./provider-status";
 import "./who-answers.css";
 
 /**
@@ -22,7 +24,7 @@ export interface WhoChoice {
 export type EngineGroup = "local" | "api" | "site";
 
 export const groupTitles: Record<EngineGroup, string> = { local: "Sur cette machine", api: "Avec une clé d’API", site: "Sur vos comptes" };
-const siteHosts: Record<string, string> = { claude: "claude.ai", chatgpt: "chatgpt.com", gemini: "gemini.google.com" };
+const siteHosts: Record<string, string> = Object.fromEntries(webSites.map(site => [site, new URL(siteHomes[site]).host]));
 
 export function engineGroup(engine: Engine): EngineGroup {
   if (engine.kind === "relay") return "site";
@@ -68,13 +70,13 @@ export function strokeIcon(name: StrokeName, size = 16): Element {
 
 /** A moteur at a glance: its site's or its service's logo, else a screen (this machine) or a key (an API). */
 export function engineIcon(engine: Engine, size = 16): Element {
-  const logo = (provider: "claude" | "chatgpt" | "gemini") => {
+  const logo = (provider: Site) => {
     const icon = svg(providerIcon(provider));
     icon.setAttribute("width", String(size));
     icon.setAttribute("height", String(size));
     return icon;
   };
-  if (engine.kind === "relay" && (engine.site === "claude" || engine.site === "chatgpt" || engine.site === "gemini")) return logo(engine.site);
+  if (engine.kind === "relay" && engine.site) return providerIndicator(engine.site, logo(engine.site));
   if (engine.kind === "anthropic") return logo("claude");
   if (engine.kind === "openai" && /(^|\.)openai\.com$/.test(hostOf(engine.url))) return logo("chatgpt");
   if (engine.kind === "openai" && /(^|\.)googleapis\.com$/.test(hostOf(engine.url))) return logo("gemini");
@@ -370,6 +372,7 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     badge.append(engineIcon(engine, 22));
     const names = make("div");
     names.append(make("h3", "", engine.name), make("p", "who-where", engineWhere(engine)));
+    if (engine.kind === "relay" && engine.site) names.append(providerStatusLabel(engine.site));
     head.append(badge, names);
     side.append(head);
     if (panel.context) {

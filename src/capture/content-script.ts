@@ -13,7 +13,7 @@ import { inlineFavicons } from "./favicons";
 import { mergeArchive, sweepEnd } from "../data/merge";
 import type { PreparationResult } from "./types";
 import { relayDiagnose } from "./diagnose";
-import { relayChooseModel, relayChoosePower, relayModels, relaySend, relayState } from "./relay";
+import { relayChooseModel, relayChoosePower, relayConnection, relayModels, relaySend, relayState } from "./relay";
 import {
   SCHEMA_VERSION,
   type AnalyzeResult,
@@ -43,6 +43,7 @@ type RequestMessage =
   | { type: "ARCHIVIST_STOP"; id: string }
   | { type: "ARCHIVIST_RELAY_SEND"; text: string }
   | { type: "ARCHIVIST_RELAY_STATE" }
+  | { type: "ARCHIVIST_RELAY_CONNECTION" }
   | { type: "ARCHIVIST_RELAY_MODELS" }
   | { type: "ARCHIVIST_RELAY_MODEL"; label: string }
   | { type: "ARCHIVIST_RELAY_POWER"; label: string; index: number }
@@ -67,6 +68,11 @@ if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
 
 async function handleMessage(message: RequestMessage) {
   if (message.type === "ARCHIVIST_ANALYZE") return analyze();
+  if (message.type === "ARCHIVIST_RELAY_CONNECTION") {
+    const adapter = getAdapter();
+    if (!adapter) throw new Error("Page non prise en charge.");
+    return relayConnection(adapter.provider);
+  }
   if (message.type === "ARCHIVIST_RELAY_DIAGNOSE") {
     const adapter = getAdapter();
     if (!adapter) throw new Error("Page non prise en charge.");

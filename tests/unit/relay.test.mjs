@@ -724,7 +724,7 @@ for (const site of Object.keys(sites)) test("a new " + sites[site].name + " conv
   assert.equal(doc.getElementById("consultations"), null, "one button in the list");
   root.querySelector(".compose-add").click();
   await until(() => root.querySelector("#engine-search:not([hidden]) .engine-row"), "the moteurs offered");
-  assert.deepEqual([...root.querySelectorAll("#engine-search .engine-row-name")].map(row => row.textContent), ["ChatGPT", "Claude", "Gemini"]);
+  assert.deepEqual([...root.querySelectorAll("#engine-search .engine-row-name")].map(row => row.textContent), ["ChatGPT", "Claude", "Gemini", "DeepSeek", "Perplexity", "Mistral"]);
   root.querySelector("#engine-search input").dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   assert.equal(root.querySelector("#engine-search").hidden, true);
   assert.equal(root.querySelector(".compose-place select").value, "", "no folder shown: none");

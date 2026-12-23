@@ -1,3 +1,4 @@
+import { sites } from "../shared/web-providers";
 import { SCHEMA_VERSION, type ArchivedMessage, type SiteThread, type StoredArchive } from "./schema";
 import type { EngineRef, TokenUsage } from "../engines/engine";
 import { renderMarkdown, WHOLE } from "../shared/markdown-render";
@@ -161,7 +162,7 @@ export function conversationLine(archive: StoredArchive, origin?: StoredArchive)
     }]);
 }
 
-const siteNames: Record<string, string> = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
+const siteNames: Record<string, string> = sites;
 
 /**
  * The site's conversation behind a moteur, in this conversation: the one kept for it, or, in a

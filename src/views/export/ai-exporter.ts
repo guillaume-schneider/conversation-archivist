@@ -1,5 +1,6 @@
 import type { ArchivedArtifact, ArchivedMessage, ArchivedSource, ConversationArchive, Provider } from "../../data/schema";
 import { renderMessage as rendered } from "../../render/render";
+import { sites } from "../../shared/web-providers";
 
 /**
  * « Format IA »: the conversation as an AI model reads it best, to paste in a chat or give as a
@@ -9,7 +10,7 @@ import { renderMessage as rendered } from "../../render/render";
  * only by name (their addresses expire and their bytes would cost thousands of tokens).
  */
 
-export const providerNames: Record<Provider, string> = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini", "claude-code": "Claude Code", brinfolio: "Brinfolio" };
+export const providerNames: Record<Provider, string> = { ...sites, "claude-code": "Claude Code", brinfolio: "Brinfolio" };
 const roleNames: Record<ArchivedMessage["role"], string> = {
   user: "utilisateur", assistant: "assistant", system: "système", tool: "outil", unknown: "inconnu"
 };

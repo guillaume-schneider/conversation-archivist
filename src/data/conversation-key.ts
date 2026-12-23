@@ -1,20 +1,9 @@
 import type { Provider } from "./schema";
+import { isSite, webProviders } from "../shared/web-providers";
 
-const patterns: Record<Provider, RegExp> = {
-  gemini: /^\/(?:u\/\d+\/)?(?:app|gem\/[^/]+)\/([\w-]+)/,
-  chatgpt: /^\/(?:g\/[^/]+\/)?c\/([\w-]+)/,
-  claude: /^\/chat\/([\w-]+)/,
-  // No address: a session is imported from its file, its key made from its id (capture/agents).
-  "claude-code": /(?!)/,
-  // No address either: held here, its key made when it starts (data/held-conversations.ts).
-  brinfolio: /(?!)/
-};
-
-/**
- * Identifies a conversation across visits from its address: the id each site puts in the
- * path. Pages without one (a new, still empty chat) cannot be archived.
- */
+/** Identifies a conversation across visits from its address. A new chat has no id yet. */
 export function conversationKey(provider: Provider, url: string): string | undefined {
-  const id = new URL(url).pathname.match(patterns[provider])?.[1];
+  if (!isSite(provider)) return undefined;
+  const id = URL.parse(url)?.pathname.match(webProviders[provider].path)?.[1];
   return id ? provider + ":" + id : undefined;
 }

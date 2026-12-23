@@ -8,11 +8,9 @@ import { remoteBase } from "../sync/base";
 import { DRIVE_TOKEN_REQUEST, driveToken } from "../sync/gdrive";
 import type { StoredArchive } from "../data/schema";
 
-const siteProviders: Record<string, string> = {
-  "https://chatgpt.com": "chatgpt",
-  "https://claude.ai": "claude",
-  "https://gemini.google.com": "gemini"
-};
+import { siteForOrigin } from "../shared/web-providers";
+
+const siteProviders = (origin: string) => siteForOrigin(origin);
 
 type LibraryRequest =
   | { type: "ARCHIVIST_LIBRARY_VERIFY"; key: string; ids: string[] }
@@ -24,7 +22,7 @@ type LibraryRequest =
 // Content scripts reach the library through here; each site may only touch its own archives.
 chrome.runtime.onMessage.addListener((request: LibraryRequest, sender, respond) => {
   if (!request?.type?.startsWith("ARCHIVIST_LIBRARY_") || sender.id !== chrome.runtime.id) return;
-  const provider = siteProviders[sender.origin ?? ""];
+  const provider = siteProviders(sender.origin ?? "");
   const key = request.type === "ARCHIVIST_LIBRARY_SAVE" ? request.archive?.key : request.key;
   if (!provider || typeof key !== "string" || !key.startsWith(provider + ":")) {
     respond({ error: "Archive refusée pour ce site." });
@@ -237,7 +235,7 @@ function showUnarchived(tabId: number, count: number): void {
 }
 
 chrome.runtime.onMessage.addListener((request, sender, respond) => {
-  if (request?.type === "ARCHIVIST_BADGE_CLEAR" && siteProviders[sender.origin ?? ""] && sender.tab?.id !== undefined) {
+  if (request?.type === "ARCHIVIST_BADGE_CLEAR" && siteProviders(sender.origin ?? "") && sender.tab?.id !== undefined) {
     showUnarchived(sender.tab.id, 0);
     return;
   }
@@ -245,7 +243,7 @@ chrome.runtime.onMessage.addListener((request, sender, respond) => {
     void cropPreview(sender.tab, request).then(respond, error => respond({ failure: String(error) }));
     return true;
   }
-  if (request?.type === "ARCHIVIST_FAVICON" && siteProviders[sender.origin ?? ""]) {
+  if (request?.type === "ARCHIVIST_FAVICON" && siteProviders(sender.origin ?? "")) {
     if (typeof request.url !== "string" || !/^https:\/\/www\.google\.com\/s2\/favicons\?/.test(request.url)) return;
     void readFavicon(request.url).then(respond, () => respond({}));
     return true;

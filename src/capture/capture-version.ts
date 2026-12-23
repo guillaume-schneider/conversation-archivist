@@ -37,6 +37,9 @@ const CHANGES: Record<Provider, Array<{ version: number; concerns: (message: Arc
     // Version 2 was a translation (citation pills). The page's markup kept as XHTML.
     { version: 3, concerns: kept }
   ],
+  deepseek: [],
+  perplexity: [],
+  mistral: [],
   // Read from its session files (capture/agents), never from a page: nothing to capture again.
   "claude-code": [],
   // Written here from what the moteurs answered: nothing to capture.

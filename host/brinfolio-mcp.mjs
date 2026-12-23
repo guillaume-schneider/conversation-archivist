@@ -21,7 +21,7 @@ const relationWords = {
   replaces: ["remplace", "remplacé par"], contradicts: ["contredit", "contredit par"], refines: ["précise", "précisé par"],
   "depends-on": ["dépend de", "requis par"], answers: ["répond à", "répondu par"]
 };
-const providerNames = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini", "claude-code": "Claude Code", brinfolio: "Brinfolio" };
+const providerNames = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini", deepseek: "DeepSeek", perplexity: "Perplexity", mistral: "Mistral", "claude-code": "Claude Code", brinfolio: "Brinfolio" };
 const QUOTE = 240;
 
 /* Reading the base. */

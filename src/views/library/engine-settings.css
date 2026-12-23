@@ -1,5 +1,6 @@
 /* « Paramètres → Moteurs »: grouped by where they answer, each a row with its logo. */
 .engine-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.engine-bar-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .engine-count { margin: 0; color: var(--text-muted); font-size: 13.5px; }
 .engine-new, .engine-save {
   display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px;

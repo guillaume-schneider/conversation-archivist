@@ -6,7 +6,7 @@ export const SCHEMA_VERSION = "2.0.0";
 import type { EngineRef, TokenUsage } from "../engines/engine";
 
 /** brinfolio: a conversation held here, with moteurs that have no site of their own (docs/moteurs.md, step 4). */
-export type Provider = "chatgpt" | "claude" | "gemini" | "claude-code" | "brinfolio";
+export type Provider = import("../shared/web-providers").Site | "claude-code" | "brinfolio";
 export type MessageRole = "user" | "assistant" | "system" | "tool" | "unknown";
 export type ExportFormat = "json" | "markdown" | "html" | "zip";
 export type ExtractionMode = "fast" | "complete";

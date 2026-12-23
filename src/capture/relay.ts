@@ -1,5 +1,7 @@
 import { sleep } from "../shared/clock";
+import { extraRelayControls } from "./web-relay-controls";
 import type { ArchivedMessage, Provider } from "../data/schema";
+import { connectionRedirect, type ConnectionResult } from "../shared/provider-connection";
 
 /**
  * The site's half of « Répondre » in the archives page: types a message into the real
@@ -30,7 +32,7 @@ export interface RelaySent {
   before: number;
 }
 
-interface SiteControls {
+export interface SiteControls {
   composer: string[];
   send: string[];
   streaming: string[];
@@ -47,6 +49,7 @@ export interface RelayModel {
 }
 
 const controls: Partial<Record<Provider, SiteControls>> = {
+  ...extraRelayControls,
   claude: {
     composer: [
       "[data-testid='chat-input'][contenteditable='true']",
@@ -163,6 +166,46 @@ export function isStreaming(site: SiteControls): boolean {
   return first(site.streaming) !== null;
 }
 
+/** Read only the controls of the page, without opening a menu or sending anything. */
+export function relayConnection(provider: Provider): ConnectionResult {
+  const visible = (element: Element) => {
+    for (let node: Element | null = element; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (node.hasAttribute("hidden") || style.display === "none" || style.visibility === "hidden") return false;
+    }
+    return true;
+  };
+  const shown = (selector: string) => Array.from(document.querySelectorAll(selector)).some(visible);
+  if (shown('#challenge-form, #cf-challenge, iframe[src*="challenges.cloudflare.com"], iframe[src*="hcaptcha.com/captcha"], iframe[src*="recaptcha"][title*="challenge" i]') ||
+      /^(?:just a moment|un instant|checking your browser|verify you are human)/i.test(document.title)) {
+    return { status: "verification", detail: "Le site affiche un contrôle de sécurité." };
+  }
+  const redirected = connectionRedirect(location.href);
+  if (redirected) return redirected;
+  if (shown('[data-testid="login-button"], [data-testid="signup-button"], form input[type="password"], a[href^="https://accounts.google.com/ServiceLogin"], a[href^="/login"], a[href^="/auth/login"]')) {
+    return { status: "login", detail: "Le site affiche une invitation à se connecter." };
+  }
+  const signIn = /^(?:log in|login|sign in|se connecter|connexion|s’identifier|s'identifier)$/i;
+  if (Array.from(document.querySelectorAll("header button, header a, nav button, nav a, [role=navigation] button, [role=navigation] a, form button"))
+      .some(node => visible(node) && signIn.test((node.getAttribute("aria-label") || node.textContent || "").trim()))) {
+    return { status: "login", detail: "Le site affiche une invitation à se connecter." };
+  }
+  const account = shown({
+    claude: '[data-testid="user-menu"], [data-testid="user-menu-trigger"], [data-testid="user-menu-button"], [data-testid="profile-button"], button[data-testid="account-menu"], button[aria-label*="account menu" i], button[aria-label*="menu du compte" i], button[aria-label*="profile menu" i], nav a[href="/recents"], nav a[href="/settings/profile"]',
+    chatgpt: '[data-testid="profile-button"], [data-testid="user-menu-button"], [data-testid="user-menu"], button[aria-label*="account menu" i], button[aria-label*="menu du compte" i], button[aria-label*="profile menu" i]',
+    gemini: 'a[aria-label^="Google Account" i], a[aria-label^="Compte Google" i], button[aria-label^="Google Account" i], button[aria-label^="Compte Google" i], a[href^="https://accounts.google.com/SignOutOptions"]'
+  }[provider as "claude" | "chatgpt" | "gemini"] ?? extraRelayControls[provider as keyof typeof extraRelayControls]?.account ?? "never-match");
+  const site = relayControls(provider);
+  const composer = site.composer.some(shown);
+  if (composer && account) return { status: "connected", detail: "Compte reconnu et zone de saisie disponible." };
+  // Claude's signed-in conversation interface exposes both the prompt and the model picker.
+  if (provider === "claude" && composer && site.model.some(shown)) {
+    return { status: "connected", detail: "Interface de conversation Claude et sélecteur de modèle disponibles." };
+  }
+  if (composer) return { status: "unknown", detail: "Zone de saisie disponible ; session du compte non confirmée." };
+  return { status: "unavailable", detail: "Zone de saisie introuvable sur la page." };
+}
+
 export async function relayState(provider: Provider, messages: () => Promise<ArchivedMessage[]>, key: string | undefined): Promise<RelayState> {
   const site = relayControls(provider);
   const list = await messages();
@@ -190,27 +233,38 @@ export async function relaySend(provider: Provider, text: string, count: () => P
   const composer = first<HTMLElement>(site.composer);
   if (!composer) throw new RelayError("Zone de saisie introuvable sur la page (connexion requise, ou le site a changé).");
   const before = await count();
+  const value = () => composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement ? composer.value.trim() : composer.textContent?.trim();
   composer.focus();
-  if (composer.textContent?.trim()) selectAll(composer); // A draft left there: replaced.
+  if (value()) {
+    if (composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement) composer.select();
+    else selectAll(composer);
+  } // A draft left there: replaced.
   const data = new DataTransfer();
   data.setData("text/plain", text);
   composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
   await settle();
   // A long text takes the editor a while to lay out: typing it again then would send it twice.
   const slow = Math.min(25_000, Math.round(text.length / 3));
-  if (!composer.textContent?.trim() && slow > 1000) await waitFor(() => composer.textContent?.trim() || sendButton(site), slow);
-  if (!composer.textContent?.trim() && (provider === "gemini" || !sendButton(site))) {
-    document.execCommand("insertText", false, text);
+  if (!value() && slow > 1000) await waitFor(() => value() || sendButton(site), slow);
+  const extra = Object.hasOwn(extraRelayControls, provider);
+  const field = composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement;
+  if ((!value() && (provider === "gemini" || field || extra || !sendButton(site))) || (extra && field && value() !== text.trim())) {
+    if (composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement) {
+      const prototype = composer instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(composer, text);
+      composer.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+    } else document.execCommand("insertText", false, text);
     await settle();
   }
-  if (provider === "gemini" && !composer.textContent?.trim()) {
-    throw new RelayError("Gemini n’a pas inséré la question dans la zone de saisie.");
+  if ((provider === "gemini" || extra) && !value()) {
+    throw new RelayError("Le site n’a pas inséré la question dans la zone de saisie.");
   }
-  const button = await waitFor(() => sendButton(site), 5000 + slow);
+  if (extra && field && value() !== text.trim()) throw new RelayError("Le contenu saisi ne correspond pas à la question.");
+  const button = await waitFor(() => sendButton(site, extra ? composer : undefined), 5000 + slow);
   if (button) button.click();
   else composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
   // Sent once the site has taken it: a reply under way, a new message, or the composer emptied.
-  const taken = await waitFor(async () => isStreaming(site) || await count() > before || !composer.textContent?.trim(), 8000 + slow);
+  const taken = await waitFor(async () => isStreaming(site) || await count() > before || !value(), 8000 + slow);
   if (!taken) throw new RelayError("Le message n’est pas parti : le bouton d’envoi est introuvable ou inactif" +
     (text.length > 20_000 ? " (" + Math.round(text.length / 1000) + " 000 caractères : le site les refuse peut-être)." : "."));
   return { before };
@@ -247,7 +301,18 @@ export interface RelayChoices {
 }
 
 /** The models and power levels the site offers: its menu opened, read, and closed again. */
+function deepSeekThinking(): { button: HTMLElement; label: string; on: boolean } | undefined {
+  const button = Array.from(document.querySelectorAll<HTMLElement>('button[aria-pressed], [role="button"][aria-pressed]'))
+    .find(each => /^deepthink\b/i.test(visibleText(each).trim()));
+  return button ? { button, label: clean(visibleText(button)), on: button.getAttribute("aria-pressed") === "true" } : undefined;
+}
+
 export async function relayModels(provider: Provider): Promise<RelayChoices> {
+  const thinking = provider === "deepseek" ? deepSeekThinking() : undefined;
+  if (thinking && !pickers(provider)) {
+    return { models: [], power: { current: thinking.on ? thinking.label : "Standard",
+      levels: [{ label: "Standard", selected: !thinking.on }, { label: thinking.label, selected: thinking.on }] } };
+  }
   // The menu with the models first; a picker with only the power (ChatGPT's compact one) otherwise.
   const read = (needModels: boolean) => inModelMenus(provider, async (menu, found) => {
     const models = found.models.map(model).filter(each => each.label);
@@ -290,6 +355,17 @@ export async function relayChooseModel(provider: Provider, label: string): Promi
 /** Sets how hard the model thinks: Claude's « Effort », ChatGPT's « Power » slider, Gemini's « Niveau de réflexion ». */
 export async function relayChoosePower(provider: Provider, label: string, index: number): Promise<string | undefined> {
   if (isStreaming(relayControls(provider))) throw new RelayError("Le site écrit encore sa réponse : la puissance se change après.");
+  const thinking = provider === "deepseek" ? deepSeekThinking() : undefined;
+  if (thinking && (label === "Standard" || label === thinking.label)) {
+    const desired = label !== "Standard";
+    if (thinking.on !== desired) {
+      thinking.button.click();
+      await settle();
+    }
+    const actual = deepSeekThinking();
+    if (actual && actual.on === desired) return label;
+    throw new RelayError("Le réglage DeepThink n’a pas été confirmé par le site.");
+  }
   const chosen = await inModelMenus(provider, async (menu, { power }) => {
     if (!power) return undefined;
     return setPower(menu, power, label, index);
@@ -603,9 +679,11 @@ function clean(text: string): string {
 }
 
 /** The send button, ready: not disabled, and not the stop button it turns into on some sites. */
-function sendButton(site: SiteControls): HTMLButtonElement | null {
+function sendButton(site: SiteControls, composer?: HTMLElement): HTMLButtonElement | null {
+  const fieldForm = composer?.closest("form, [data-ask-input-container]");
+  const root = composer?.closest("main") ?? document;
   for (const selector of site.send) {
-    for (const button of document.querySelectorAll<HTMLButtonElement>(selector)) {
+    for (const button of (fieldForm ?? root).querySelectorAll<HTMLButtonElement>(selector)) {
       if (button.disabled || button.getAttribute("aria-disabled") === "true" ||
           button.closest("[hidden], [inert], [aria-hidden=true]")) continue;
       const style = getComputedStyle(button);

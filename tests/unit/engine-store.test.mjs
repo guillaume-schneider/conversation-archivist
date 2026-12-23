@@ -22,7 +22,7 @@ const bundle = await build({
 const api = await import("data:text/javascript;base64," + Buffer.from(bundle.output[0].code).toString("base64"));
 
 test("each site's relay is there, renamed and set by the person, then restored", async () => {
-  assert.deepEqual((await api.listEngines()).map(e => e.id), ["relay:chatgpt", "relay:claude", "relay:gemini"]);
+  assert.deepEqual((await api.listEngines()).map(e => e.id), ["relay:chatgpt", "relay:claude", "relay:gemini", "relay:deepseek", "relay:perplexity", "relay:mistral"]);
   await api.saveEngine({ id: "relay:claude", name: "Claude perso", kind: "relay", site: "claude", model: "Opus 5.5" });
   assert.equal((await api.siteEngine("claude")).name, "Claude perso");
   assert.equal((await api.siteEngine("claude")).model, "Opus 5.5");
@@ -36,7 +36,7 @@ test("the person's engines: created, listed by name, changed, deleted as tombsto
   assert.match(high.id, /^own:/);
   assert.equal(high.name, "Opus · High sur Claude");
   await api.saveEngine({ name: "Gemini rapide", kind: "relay", site: "gemini", model: "Fast" });
-  assert.deepEqual((await api.listEngines()).slice(3).map(e => e.name), ["Gemini rapide", "Opus · High sur Claude"]);
+  assert.deepEqual((await api.listEngines()).filter(e => e.id.startsWith("own:")).map(e => e.name), ["Gemini rapide", "Opus · High sur Claude"]);
   await assert.rejects(api.saveEngine({ name: "", kind: "relay", site: "claude" }));
   await assert.rejects(api.saveEngine({ name: "Sans site", kind: "relay" }));
   await api.saveEngine({ ...high, power: "" });
@@ -98,7 +98,7 @@ test("Paramètres → Moteurs: a new engine is created from the form", async () 
       output: { format: "iife", name: "api", inlineDynamicImports: true }
     } }
   });
-  const w = new JSDOM("<body><div id=card></div></body>", { runScripts: "outside-only" }).window;
+  const w = new JSDOM("<body><div id=card></div></body>", { url: "https://archivist.test/", runScripts: "outside-only" }).window;
   w.indexedDB = indexedDB;
   w.IDBKeyRange = IDBKeyRange;
   w.structuredClone = structuredClone;
@@ -112,6 +112,35 @@ test("Paramètres → Moteurs: a new engine is created from the form", async () 
   await ui.renderEngineSettings(card);
   const names = () => [...card.querySelectorAll(".engine-name")].map(n => n.textContent);
   assert.ok(names().includes("ChatGPT") && names().includes("Gemini rapide"));
+  assert.ok(["DeepSeek", "Perplexity", "Mistral"].every(name => names().includes(name)));
+  const connections = new Map();
+  let opened = 0;
+  w.chrome.windows = {
+    create: async ({ url, focused }) => {
+      assert.equal(focused, false);
+      const id = ++opened;
+      connections.set(id, url);
+      return { id, tabs: [{ id }] };
+    },
+    remove: async id => { connections.delete(id); }
+  };
+  w.chrome.tabs = {
+    query: async () => [],
+    get: async id => ({ id, url: connections.get(id) }),
+    sendMessage: async (id, message) => {
+      assert.equal(message.type, "ARCHIVIST_RELAY_CONNECTION");
+      return { status: connections.get(id).includes("perplexity.ai") ? "login" : "connected", detail: "Test" };
+    }
+  };
+  const statusFor = site => card.querySelector('.provider-status-label[data-connection-site="' + site + '"]');
+  assert.equal(statusFor("deepseek").textContent, "Non vérifié");
+  [...card.querySelectorAll("button")].find(b => b.textContent === "Vérifier toutes les connexions").click();
+  for (let i = 0; i < 100 && !card.querySelector(".engine-status").textContent.includes("terminée"); i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(opened, 6, "only one check per provider despite several configured motors");
+  assert.equal(connections.size, 0);
+  assert.equal(statusFor("deepseek").textContent, "Connecté");
+  assert.equal(statusFor("perplexity").textContent, "Connexion requise");
+  assert.equal(statusFor("mistral").textContent, "Connecté");
   const open = () => [...card.querySelectorAll("button")].find(b => b.textContent === "Nouveau moteur").click();
   const control = label => [...card.querySelectorAll("label")].find(l => l.firstChild.textContent === label).querySelector("input, select");
   const shown = label => !control(label).closest("label").hidden;

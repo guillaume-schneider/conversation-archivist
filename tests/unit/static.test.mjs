@@ -14,7 +14,7 @@ test("manifest keeps permissions minimal and CSP local", () => {
   // images.openai.com holds the pictures of ChatGPT's search results, read by the service worker too;
   // storage keeps the moteurs' API keys on this device (chrome.storage.local, read by no sync).
   assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "unlimitedStorage", "downloads", "nativeMessaging", "offscreen", "alarms", "identity", "storage"]);
-  const sites = ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*"];
+  const sites = ["https://chatgpt.com/*", "https://claude.ai/*", "https://gemini.google.com/*", "https://chat.deepseek.com/*", "https://www.perplexity.ai/*", "https://chat.mistral.ai/*"];
   assert.deepEqual(manifest.host_permissions, [...sites, "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*", "https://images.openai.com/*", "https://www.googleapis.com/*", "https://www.google.com/s2/favicons*", "https://*.gstatic.com/faviconV2*"]);
   assert.deepEqual(manifest.content_scripts[0].matches, sites);
   assert.match(manifest.content_security_policy.extension_pages, /script-src 'self'/);

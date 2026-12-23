@@ -9,7 +9,7 @@ export function serializeConsultations(rows: ConsultationRecord[]) {
   return JSON.stringify({ version: 1, consultations: rows });
 }
 
-const origins = { chatgpt: "https://chatgpt.com", claude: "https://claude.ai", gemini: "https://gemini.google.com" };
+import { siteOrigins as origins } from "../shared/web-providers";
 /** `analysis`: a turn of a dialogue with the Analyste, which holds no dialogue of its own. */
 export function validTurn(turn: Turn, analysis = false): boolean {
   return !!turn && typeof turn.question === "string" && validDate(turn.createdAt) &&

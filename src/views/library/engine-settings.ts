@@ -6,6 +6,7 @@ import { engineKey, forgetEngineKey, keyedEngines, setEngineKey } from "../../en
 import { costOf, monthOf, usageOf, type MonthUsage } from "../../data/engine-usage";
 import { openDraft } from "./engines";
 import { engineGroup, engineIcon, groupTitles, strokeIcon, type EngineGroup } from "./who-answers";
+import { providerStatusLabel, verifyProvider } from "./provider-status";
 
 /**
  * « Moteurs » in the settings (docs/moteurs.md): what answers when Brinfolio asks an AI. Each
@@ -124,6 +125,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const text = make("div", "engine-text");
     const head = make("div", "engine-head");
     head.append(make("span", "engine-name", engine.name));
+    if (engine.kind === "relay" && engine.site) head.append(providerStatusLabel(engine.site));
     for (const [label, tone] of engineTags(engine, keyed, implicit.has(engine.id) && !renamed.has(engine.id))) {
       const tag = make("span", "engine-tag", label);
       tag.dataset.tone = tone;
@@ -167,7 +169,17 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
   }
 
   const bar = make("div", "engine-bar");
-  bar.append(make("p", "engine-count", engines.length + (engines.length > 1 ? " moteurs" : " moteur")), button("Nouveau moteur", () => edit(undefined), "engine-new"));
+  const checkConnections = button("Vérifier toutes les connexions", () => void (async () => {
+    checkConnections.disabled = true;
+    status.textContent = "Vérification des sites via le relais…";
+    try {
+      await Promise.all((Object.keys(sites) as Site[]).map(verifyProvider));
+      status.textContent = "Vérification terminée. Les statuts des sites ont été actualisés.";
+    } finally { checkConnections.disabled = false; }
+  })(), "engine-edit");
+  const barActions = make("div", "engine-bar-actions");
+  barActions.append(checkConnections, button("Nouveau moteur", () => edit(undefined), "engine-new"));
+  bar.append(make("p", "engine-count", engines.length + (engines.length > 1 ? " moteurs" : " moteur")), barActions);
   const keyNote = make("p", "engine-keynote");
   keyNote.append(strokeIcon("api", 15), "Une clé d’API reste sur l’appareil où vous la saisissez : elle n’est ni sauvegardée, ni synchronisée, ni exportée.");
   card.replaceChildren(bar, status, ...groups, keyNote);

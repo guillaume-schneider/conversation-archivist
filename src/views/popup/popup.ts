@@ -1,3 +1,4 @@
+import { providerNames } from "../export/ai-exporter";
 import "./popup.css";
 import { syncBackup } from "../../sync/backup";
 import { folderOf, listFolders, moveArchive, type ArchiveFolder } from "../../data/folders";
@@ -97,7 +98,7 @@ async function runAnalyze(): Promise<void> {
     if (!tab || tab.id === undefined) throw new Error("Aucun onglet actif.");
     const url = tab.url && new URL(tab.url);
     if (!url || !chrome.runtime.getManifest().content_scripts?.[0]?.matches?.includes(url.origin + "/*")) {
-      throw new Error("Ouvrez une conversation sur chatgpt.com, claude.ai ou gemini.google.com.");
+      throw new Error("Ouvrez une conversation sur un site pris en charge par Brinfolio.");
     }
     const request = { type: "ARCHIVIST_ANALYZE" };
     let result: AnalyzeResult;
@@ -115,7 +116,7 @@ async function runAnalyze(): Promise<void> {
     }
     if (token !== view) return;
     available = Boolean(result.provider);
-    const names = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini", "claude-code": "Claude Code", brinfolio: "Brinfolio" };
+    const names = providerNames;
     providerEl.textContent = result.provider ? names[result.provider] : "Onglet actif";
     if (result.provider) providerEl.insertAdjacentHTML("afterbegin", providerIcon(result.provider));
     titleEl.textContent = result.title || "Aucune conversation détectée";
