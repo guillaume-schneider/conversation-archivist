@@ -5,15 +5,12 @@ import { before, test } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
 import { build } from "vite";
+import { bundleCode } from "./bundle.mjs";
 
 const bundles = {};
 before(async () => {
   for (const name of ["capture/content-script", "capture/page-visible", "background/service-worker", "views/library/library"]) {
-    const result = await build({
-      configFile: false, logLevel: "silent",
-      build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }
-    });
-    bundles[name] = result.output.find(entry => entry.type === "chunk").code;
+    bundles[name] = await bundleCode(name, "iife");
   }
   const clock = await build({
     configFile: false, logLevel: "silent",
@@ -1016,8 +1013,16 @@ test("an archived conversation goes on with a local moteur in a suite held here:
   const panel = byId(doc, "relay-who");
   await until(() => [...panel.querySelectorAll('[data-kind="model"]')].some(item => /Opus/.test(item.textContent)), "the site's models read");
   assert.match(panel.querySelector(".who-engines").textContent, /Sur cette machine.*Maison/, "and the other moteurs, for a suite");
+  const engineRows = () => [...panel.querySelectorAll('[data-kind="engine"]')];
+  for (const name of ["Claude", "Gemini", "ChatGPT"]) assert.equal(engineRows().filter(item => item.querySelector(".who-option-name").textContent === name).length, 1);
+  engineRows().find(item => /Gemini/.test(item.textContent)).click();
+  panel.querySelector('[data-kind="use"]').click();
+  assert.equal(byId(doc, "relay-text").value, "Et ensuite ?");
+  assert.equal(byId(doc, "relay-text").placeholder, "Continuer avec Gemini…");
+  byId(doc, "relay-model").click();
+  assert.ok(engineRows().some(item => /ChatGPT/.test(item.textContent)), "another site is available before the first send too");
   [...panel.querySelectorAll('[data-kind="engine"]')].find(item => /Maison/.test(item.textContent)).click();
-  await until(() => /Une suite tenue ici/.test(panel.querySelector(".who-sends")?.textContent ?? ""), "a suite, said");
+  await until(() => /Maison/.test(panel.querySelector('[data-kind="use"]').textContent), "local engine selected");
   panel.querySelector('[data-kind="use"]').click();
   assert.equal(byId(doc, "relay-text").placeholder, "Continuer avec Maison…");
   assert.equal(byId(doc, "relay-text").value, "Et ensuite ?", "the draft kept");

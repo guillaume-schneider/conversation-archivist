@@ -73,6 +73,16 @@ body:has(> .consultation) > .masthead { width: 100%; max-width: none; flex: none
 .compare-actions button, .compare-grid article button[aria-pressed] { display: inline-flex; gap: 5px; align-items: center; }
 .compare-actions button svg { flex: none; }
 .compare-grid article > small:empty { display: none; }
+.compare-grid article.awaiting > small[role="status"] { display: flex; align-items: center; gap: 9px; padding-left: 4px; }
+.compare-grid article.awaiting > small[role="status"]::before {
+  content: ""; flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--accent) 22%, transparent);
+  animation: live-needle 1.4s ease-in-out infinite;
+}
+.compare-grid article.awaiting > section::after { content: none; }
+@media (prefers-reduced-motion: reduce) {
+  .compare-grid article.awaiting > small[role="status"]::before { animation: none; }
+}
 .compare-tools .compare-error { color: var(--danger); background: var(--danger-wash); }
 .compare-grid article .compare-actions { margin-top: auto; padding-top: 8px; font-size: 13px; gap: 5px; }
 .compare-progress { display: flex; gap: 10px; align-items: center; color: var(--text-muted); font-size: 12px; }

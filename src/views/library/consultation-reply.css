@@ -53,18 +53,11 @@
 .choose-model[aria-expanded=true]::after { content: "▴"; }
 .recipient:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .compare-recipients .all-sites { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
-.compare-model-menu {
-  z-index: 20; position: fixed; width: min(340px,calc(100vw - 20px)); overflow: auto;
-  padding: 6px; border: 1px solid var(--border-strong); background: var(--surface);
-  border-radius: 12px; box-shadow: 0 12px 32px color-mix(in oklch, var(--text) 18%, transparent);
-}
-.compare-model-menu > div { display: flex; align-items: center; gap: 7px; padding: 5px 8px; font-weight: 650; }
-.compare-model-menu > div button { margin-left: auto; color: var(--accent); border: 0; }
-.compare-model-menu .model-option { display: block; position: relative; width: 100%; padding: 8px 8px 8px 30px; text-align: left; border: 0; font-size: 14px; }
-.compare-model-menu .model-option[aria-pressed=true] { color: var(--accent); background: var(--accent-wash); }
-.compare-model-menu .model-option[aria-pressed=true]::before { content: "✓"; position: absolute; left: 10px; }
-.compare-model-menu small { display: block; font-size: 12px; font-weight: 400; }
-.compare-model-menu p { font-size: 13px; color: var(--text-muted); margin: 8px; }
+.compare-voice-menu { position: fixed; z-index: 20; width: min(560px, calc(100vw - 20px)); }
+.compare-voice-menu .who-panel { position: relative; inset: auto; width: 100%; }
+.consultation .compare-engine-search { position: fixed; bottom: auto; z-index: 20; width: min(420px, calc(100vw - 20px)); }
+.compare-recipients .recipient[hidden] { display: none; }
+.recipient-memory { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--text-muted); }
 @container (max-width: 680px) {
   .compare-compose .relay-foot small { flex-basis: 100%; }
   .compare-thread .reading-width { display: none; }

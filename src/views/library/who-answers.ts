@@ -1,5 +1,6 @@
 import { apiPowers, isLocalUrl, type Engine } from "../../engines/engine";
 import { providerIcon } from "../../shared/provider-icons";
+import { drawContextTab, type ContextView, type WhoContext } from "./engine-context";
 import "./who-answers.css";
 
 /**
@@ -14,6 +15,8 @@ export interface WhoChoice {
   model?: string;
   /** A site's power level, or an API's (« Haute »). */
   power?: string;
+  /** The blocks joined to the next message, by id (the « Contexte » tab). */
+  context?: string[];
 }
 
 export type EngineGroup = "local" | "api" | "site";
@@ -176,6 +179,15 @@ export interface WhoPanel {
   noOnce?: boolean;
   /** At the foot, on the left: « Changer de moteur… », « Retirer »… */
   footLinks?: HTMLElement[];
+  /** A second tab, « Contexte »: what the moteur has, and what to join to the next message. */
+  context?: WhoContext;
+  /** The tab shown first: « Contexte » for a moteur that comes into a dialogue begun. */
+  startTab?: "model" | "context";
+  /**
+   * In two steps: « Modèle » first, its button leading on to « Contexte », where « Utiliser » is.
+   * For a second voice of a moteur, which its model tells apart from the first.
+   */
+  guided?: boolean;
 }
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -194,6 +206,10 @@ function ago(at: string | undefined): string {
 /** Fills the panel, and keeps it up to date as the person picks; returns a way to redraw it. */
 export function drawWho(box: HTMLElement, panel: WhoPanel): void {
   const draft: WhoChoice = { ...panel.choice };
+  const joined = new Set(panel.context?.chosen ?? []);
+  /** « Modèle » or « Contexte »: kept as the panel is drawn again. */
+  let tab: "model" | "context" = panel.context && panel.startTab === "context" ? "context" : "model";
+  const views = new Map<string, Promise<ContextView | Error>>();
   let once = panel.once;
   const loaded = new Map<string, { label: string; detail?: string }[] | Error>();
   let reading = false;
@@ -280,6 +296,13 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     });
   };
 
+  /** « Utiliser Ollama », and the blocks joined when there are any. */
+  const useLabel = () => {
+    const engine = engineOf();
+    const name = engine ? choiceLabel(engine, draft) : "";
+    return "Utiliser " + name + (joined.size ? " + " + joined.size + (joined.size > 1 ? " contextes" : " contexte") : "");
+  };
+
   const draw = (): void => {
     const turn = ++drawn;
     const engine = engineOf();
@@ -349,13 +372,82 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     names.append(make("h3", "", engine.name), make("p", "who-where", engineWhere(engine)));
     head.append(badge, names);
     side.append(head);
+    if (panel.context) {
+      const tabs = make("div", "who-tabs");
+      tabs.setAttribute("role", "tablist");
+      const tabButton = (id: typeof tab, text: string) => {
+        const button = make("button", "who-tab", text);
+        button.type = "button";
+        button.dataset.kind = "tab";
+        button.dataset.tab = id;
+        button.setAttribute("role", "tab");
+        button.setAttribute("aria-selected", String(tab === id));
+        button.tabIndex = tab === id ? 0 : -1;
+        button.addEventListener("click", () => {
+          if (tab === id) return;
+          tab = id;
+          draw();
+          box.querySelector<HTMLElement>('.who-tab[aria-selected="true"]')?.focus();
+        });
+        return button;
+      };
+      const contextTab = tabButton("context", "Contexte");
+      const count = make("span", "who-tab-count", joined.size ? "+" + joined.size : "");
+      contextTab.append(count);
+      tabs.append(tabButton("model", "Modèle"), contextTab);
+      tabs.addEventListener("keydown", event => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        tabs.querySelector<HTMLElement>('.who-tab[aria-selected="false"]')?.click();
+      });
+      side.append(tabs);
+      if (tab === "context") {
+        const pane = make("div", "who-context");
+        pane.setAttribute("role", "tabpanel");
+        pane.append(make("p", "who-note", "Lecture du contexte…"));
+        side.append(pane);
+        let view = views.get(engine.id);
+        if (!view) {
+          view = panel.context.load(engine).catch(error => error instanceof Error ? error : new Error(String(error)));
+          views.set(engine.id, view);
+        }
+        void view.then(read => {
+          if (turn !== drawn) return;
+          if (read instanceof Error) {
+            pane.replaceChildren(make("p", "who-note failed", "Contexte illisible : " + read.message.replace(/\.$/, "") + "."));
+            return;
+          }
+          // What was chosen but is no longer offered (the moteur changed): dropped.
+          for (const id of [...joined]) if (!read.offers.some(offer => offer.id === id)) joined.delete(id);
+          count.textContent = joined.size ? "+" + joined.size : "";
+          drawContextTab(pane, engine, read, joined, () => {
+            count.textContent = joined.size ? "+" + joined.size : "";
+            use.textContent = useLabel();
+          });
+          use.textContent = useLabel();
+          // Guided, its second step: « ← Modèle » to go back.
+          if (panel.guided && !use.parentElement?.querySelector(".who-back")) {
+            const back = make("button", "who-cancel who-back", "← Modèle");
+            back.type = "button";
+            back.dataset.kind = "back";
+            back.addEventListener("click", () => {
+              tab = "model";
+              draw();
+            });
+            use.before(back);
+          }
+        });
+      }
+    }
 
+    // On « Contexte », the model's part is drawn aside, never shown.
+    const modelSide = tab === "context" ? make("div") : side;
     const models = make("div", "who-models");
     models.setAttribute("role", "radiogroup");
     models.setAttribute("aria-label", "Modèle");
     const modelHead = make("div", "who-row");
     modelHead.append(make("span", "who-label", "Modèle"));
-    side.append(modelHead, models);
+    modelSide.append(modelHead, models);
     const model = draft.model ?? engine.model;
     const chooseModel = (label: string | undefined) => {
       if (!label || label === engine.model) delete draft.model;
@@ -378,7 +470,7 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
       if (failed instanceof Error) {
         const line = make("p", "who-note failed who-failed", "Modèles illisibles : " + failed.message.replace(/\.$/, "") + ". ");
         if (panel.diagnose) line.append(diagnoseButton(engine, "Diagnostiquer le site", "who-link"));
-        side.insertBefore(line, models);
+        modelSide.insertBefore(line, models);
       }
       if (!menu) models.append(make("p", "who-note", reading ? "Lecture des modèles sur le site…" : "Les modèles de " + engine.name + " n’ont pas encore été lus sur cet appareil."));
       else {
@@ -389,7 +481,7 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
           ...menu.models.map(each => radio(each.label, each.detail, each.label === shown, "model", () => chooseModel(each.label))));
         if (menu.power?.levels.length) {
           const current = menu.power.current;
-          side.append(...powerSection(menu.power.levels, live ? undefined : "Du site", current ? "Celle réglée sur le site : " + current + "." : "Celle réglée sur le site.", current));
+          modelSide.append(...powerSection(menu.power.levels, live ? undefined : "Du site", current ? "Celle réglée sur le site : " + current + "." : "Celle réglée sur le site.", current));
         }
       }
     } else {
@@ -410,12 +502,12 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
       }
       // How hard it thinks, sent with the question; a model that does not think refuses it.
       const powers = apiPowers(engine);
-      if (powers.length) side.append(...powerSection(powers, "Par défaut", "Celle du modèle, sans rien demander."));
+      if (powers.length) modelSide.append(...powerSection(powers, "Par défaut", "Celle du modèle, sans rien demander."));
     }
 
     const sends = make("div", "who-sends");
     sends.append(make("span", "who-note", "…"));
-    side.append(sends);
+    modelSide.append(sends);
     void panel.preview(engine, draft).then(preview => {
       if (turn !== drawn || !preview) {
         if (turn === drawn) sends.remove();
@@ -425,6 +517,18 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
       text.append(make("strong", "", preview.title), " " + preview.text);
       sends.classList.toggle("warn", !!preview.warn);
       sends.replaceChildren(strokeIcon(preview.warn ? "warn" : "sends"), text);
+      // What leaves, in detail and with what may be joined: on « Contexte ».
+      if (panel.context) {
+        const more = make("button", "who-link who-sends-more", joined.size ? "Contexte : " + joined.size + (joined.size > 1 ? " blocs joints" : " bloc joint") + " →" : "Voir et choisir le contexte →");
+        more.type = "button";
+        more.dataset.kind = "to-context";
+        more.addEventListener("click", () => {
+          tab = "context";
+          draw();
+          box.querySelector<HTMLElement>('.who-tab[aria-selected="true"]')?.focus();
+        });
+        text.append(" ", more);
+      }
     }, () => sends.remove());
 
     body.append(...(single ? [] : [list]), side);
@@ -445,7 +549,7 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
         narrow();
       });
       narrow();
-      side.insertBefore(search, models);
+      modelSide.insertBefore(search, models);
     }
     box.append(body);
     if (scrolled !== undefined) models.scrollTop = scrolled;
@@ -466,10 +570,21 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     const cancel = make("button", "who-cancel", "Annuler");
     cancel.type = "button";
     cancel.addEventListener("click", () => panel.cancel());
-    const use = make("button", "who-use", "Utiliser " + choiceLabel(engine, draft));
+    const use = make("button", "who-use", useLabel());
     use.type = "button";
     use.dataset.kind = "use";
-    use.addEventListener("click", () => panel.use({ ...draft, engineId: engine.id }, once));
+    // Guided, the model's tab leads on: nothing is used before the context has been seen.
+    const step = !!panel.guided && !!panel.context && tab === "model";
+    if (step) use.textContent = "Suivant : Contexte →";
+    use.addEventListener("click", () => {
+      if (step) {
+        tab = "context";
+        draw();
+        box.querySelector<HTMLElement>('.who-tab[aria-selected="true"]')?.focus();
+        return;
+      }
+      panel.use({ ...draft, engineId: engine.id, ...(panel.context ? { context: [...joined] } : {}) }, once);
+    });
     actions.append(cancel, use);
     const links = make("div", "who-foot-links");
     if (!panel.live && !panel.noOnce) links.append(label);

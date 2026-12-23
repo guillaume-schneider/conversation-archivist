@@ -26,6 +26,8 @@ export interface Exchange {
     power?: string;
     /** Its tokens, when the API counted them. */
     usage?: TokenUsage;
+    /** The blocks joined to the question, by name and length. */
+    context?: { label: string; chars: number }[];
     answeredAt: string;
   };
 }
@@ -56,7 +58,7 @@ export function newHeldConversation(title: string, now: string, continues?: { ke
 }
 
 function message(index: number, role: "user" | "assistant", markdown: string, createdAt: string, doc: Document,
-  author?: { engine: EngineRef; model?: string; power?: string; usage?: TokenUsage }): ArchivedMessage {
+  author?: { engine: EngineRef; model?: string; power?: string; usage?: TokenUsage; context?: { label: string; chars: number }[] }): ArchivedMessage {
   const box = doc.createElement("div");
   box.append(renderMarkdown(markdown, doc, WHOLE));
   return {
@@ -64,7 +66,8 @@ function message(index: number, role: "user" | "assistant", markdown: string, cr
     index,
     role,
     createdAt,
-    ...(author ? { engine: author.engine, authorName: author.engine.name, ...(author.model ? { model: author.model } : {}), ...(author.power ? { power: author.power } : {}), ...(author.usage ? { usage: author.usage } : {}) } : {}),
+    ...(author ? { engine: author.engine, authorName: author.engine.name, ...(author.model ? { model: author.model } : {}), ...(author.power ? { power: author.power } : {}), ...(author.usage ? { usage: author.usage } : {}),
+      ...(author.context?.length ? { context: author.context } : {}) } : {}),
     text: box.textContent?.trim() ?? markdown,
     markdown,
     html: box.innerHTML,
@@ -88,7 +91,8 @@ export function withExchange(archive: StoredArchive, exchange: Exchange, doc: Do
     message(index, "user", exchange.question, exchange.askedAt, doc),
     message(index + 1, "assistant", exchange.answer.markdown, exchange.answer.answeredAt, doc,
       { engine: exchange.answer.engine, ...(exchange.answer.model ? { model: exchange.answer.model } : {}),
-        ...(exchange.answer.power ? { power: exchange.answer.power } : {}), ...(exchange.answer.usage ? { usage: exchange.answer.usage } : {}) })
+        ...(exchange.answer.power ? { power: exchange.answer.power } : {}), ...(exchange.answer.usage ? { usage: exchange.answer.usage } : {}),
+        ...(exchange.answer.context?.length ? { context: exchange.answer.context } : {}) })
   );
   if (thread) {
     const { engineId, ...where } = thread;

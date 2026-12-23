@@ -4,6 +4,17 @@ import { getSetting, transact } from "./store";
 import { analysisThreads, listAnalyses } from "./analyses";
 import { later } from "./records";
 
+export interface JoinedBlock {
+  label: string;
+  text: string;
+}
+
+/** The question as a voice reads it: its memory and blocks first, each under its name. */
+export function voiceQuestion(question: string, answer: Pick<Answer, "initialMemory" | "joined">): string {
+  const blocks = [answer.initialMemory, ...(answer.joined ?? []).map(block => block.text)].filter((each): each is string => !!each?.trim());
+  return blocks.length ? [...blocks.map(each => each.trim()), "Question\n" + question].join("\n\n") : question;
+}
+
 export const sites = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
 export type Site = keyof typeof sites;
 export interface Answer {
@@ -22,6 +33,13 @@ export interface Answer {
    * Opus on one account): each keeps its own conversation. Absent: the moteur itself, once.
    */
   voice?: string;
+  /** Snapshot explicitly available to this voice at its first question (before `joined`). */
+  initialMemory?: string;
+  /**
+   * The blocks the person joined to this question for this voice (the « Contexte » tab), each its
+   * name and exactly what was sent, before the question: what the voice has, shown afterwards.
+   */
+  joined?: JoinedBlock[];
   requestedModel?: string;
   /** The power asked for this answer, when it was not the moteur's own. */
   requestedPower?: string;

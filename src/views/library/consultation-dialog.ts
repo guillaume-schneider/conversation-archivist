@@ -174,7 +174,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
     };
     const selected = () => models.selected();
     function updateSend() {
-      submit.disabled = !!run || loading || analysing || models.pending ||
+      submit.disabled = !!run || loading || analysing || models.pendingMemory ||
         selected().length < (row.turns.length ? 1 : 2) || !input.value.trim();
     }
 
@@ -197,14 +197,15 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       remove.disabled = rename.disabled = busy;
       for (const button of history.querySelectorAll<HTMLButtonElement>(".compare-target, .compare-analyst, .compare-ask")) button.disabled = busy;
       stop.hidden = !run;
-      models.update(busy);
+      models.update(loading || analysing);
       insert.hidden = !row.turns.length;
       insert.disabled = busy;
       const newSites = targets.filter(each => !continues(previous(row, each.voice))).map(each => models.name(each.voice));
-      note.textContent = run ? "Gardez cet onglet ouvert." : models.pending ? "Lecture des modèles en cours…" :
+      note.textContent = run ? "Gardez cet onglet ouvert." :
         !enough ? (row.turns.length ? "Choisissez un destinataire." : "Choisissez au moins deux moteurs.") :
         !row.turns.length ? "Seuls les moteurs sélectionnés recevront votre question." :
-        newSites.length ? "Nouvelle conversation pour " + newSites.join(", ") :
+        targets.some(each => each.joined?.length) ? "Les contextes joints partent avant la question, pour la voix correspondante." :
+        newSites.length ? "Nouvelle conversation pour " + newSites.join(", ") + ". Seul le texte du message sera transmis, brins insérés compris." :
         targets.length === 1 ? "Répondre uniquement à " + models.name(targets[0]!.voice) :
         "Chaque moteur garde sa propre conversation.";
     }
@@ -506,11 +507,13 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       try {
         activeSend = run.send(row, input.value, selected(), turn => {
           sent = turn;
+          models.sent();
           if (row.turns.length === 1) history.replaceChildren();
           heading();
           const question = appendTurn(turn);
           outline.filter();
           input.value = "";
+          update();
           rows = [row, ...rows.filter(item => item.id !== row.id)];
           options();
           if (row.turns.length > 1) history.scrollTop += question.getBoundingClientRect().top - history.getBoundingClientRect().top;
@@ -533,7 +536,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
     const closed = new Promise<void>(resolve => { finish = resolve; });
     close.onclick = finish;
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || document.querySelector("dialog[open], .brin-panel")) return;
+      if (event.defaultPrevented || event.key !== "Escape" || document.querySelector("dialog[open], .brin-panel")) return;
       if (models.open) { models.dismiss(true); return; }
       if (drawer.hidden && !form.hidden) {
         if (row.turns.length && !run && !input.value.trim()) collapse(true);

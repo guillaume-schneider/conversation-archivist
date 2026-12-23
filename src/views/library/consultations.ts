@@ -1,6 +1,6 @@
 import { readArchive, saveArchive } from "../../data/store";
 import { HELD, newHeldConversation, withExchange } from "../../data/held-conversations";
-import { messageRevision, save, type Answer, type Consultation, type Turn } from "../../data/consultations";
+import { messageRevision, save, voiceQuestion as asked, type Answer, type Consultation, type JoinedBlock, type Turn } from "../../data/consultations";
 export * from "../../data/consultations";
 import { answerEngine, engineRef, type Engine } from "../../engines/engine";
 import { canAnswer, openEngine, prepareEngine, type ChatMessage, type EngineSession } from "./engines";
@@ -15,6 +15,13 @@ export interface Recipient {
   engine: Engine;
   model?: string;
   power?: string;
+  initialMemory?: string;
+  /** Blocks joined to this question for this voice, sent before it. */
+  joined?: JoinedBlock[];
+}
+
+function voiceQuestion(turn: Turn, answer: Answer): string {
+  return asked(turn.question, answer);
 }
 
 /** The voice an answer came from: its own, or its moteur for one asked once. */
@@ -32,7 +39,7 @@ export function nextVoice(engine: Engine, taken: Iterable<string>): string {
 }
 
 /** The last answer this voice gave in the consultation: its conversation is where the next question goes. */
-export function previous(row: Consultation, voice: string) {
+export function previous(row: Pick<Consultation, "turns">, voice: string) {
   for (const turn of [...row.turns].reverse()) {
     const answer = turn.answers.find(item => voiceOf(item) === voice);
     if (answer) return answer;
@@ -115,6 +122,8 @@ export class ConsultationRun {
         const requestedPower = target.power && target.power !== engine.power ? target.power : undefined;
         const answer: Answer = { ...(engine.kind === "relay" ? { site: engine.site! } : {}), engine: engineRef(engine), state: "pending", markdown: "",
           ...(voice !== engine.id ? { voice } : {}),
+          ...(target.initialMemory && !continues(previous(log, voice)) ? { initialMemory: target.initialMemory } : {}),
+          ...(target.joined?.length ? { joined: target.joined.map(({ label, text }) => ({ label, text })) } : {}),
           ...(source ? { source: { key: source.key, url: source.url } } : {}), ...(requestedModel ? { requestedModel } : {}),
           ...(requestedPower ? { requestedPower } : {}) };
         engines.set(answer, target);
@@ -144,7 +153,7 @@ export class ConsultationRun {
           answer.state = "stopped";
           return;
         }
-        const result = await session.reply(turn.question, step => {
+        const result = await session.reply(voiceQuestion(turn, answer), step => {
           if (step.phase === "writing") answer.markdown = step.markdown;
           progress(answer, step);
         }, history(turns.slice(0, -1), voice));
@@ -203,7 +212,7 @@ export function history(turns: Turn[], voice: string): ChatMessage[] {
     const answer = turn.answers.find(each => voiceOf(each) === voice);
     const kept = answer?.state === "answered" || (answer?.state === "saved" && answer.engine?.kind !== undefined && answer.engine.kind !== "relay");
     return kept && answer.markdown.trim()
-      ? [{ role: "user" as const, content: turn.question }, { role: "assistant" as const, content: answer.markdown }]
+      ? [{ role: "user" as const, content: voiceQuestion(turn, answer) }, { role: "assistant" as const, content: answer.markdown }]
       : [];
   });
 }
@@ -218,7 +227,7 @@ async function keepHeld(answer: Answer, turn: Turn, engine: Engine): Promise<voi
     const known = answer.source ? await readArchive(answer.source.key) : undefined;
     const base = known?.provider === HELD ? known : newHeldConversation(turn.question, turn.createdAt);
     const model = answer.answeredModel ?? answer.requestedModel;
-    const archive = withExchange(base, { question: turn.question, askedAt: turn.createdAt,
+    const archive = withExchange(base, { question: voiceQuestion(turn, answer), askedAt: turn.createdAt,
       answer: { markdown: answer.markdown, engine: engineRef(engine), ...(model ? { model } : {}), ...(answer.usage ? { usage: answer.usage } : {}), answeredAt: new Date().toISOString() } });
     await saveArchive(archive);
     const last = archive.messages[archive.messages.length - 1]!;

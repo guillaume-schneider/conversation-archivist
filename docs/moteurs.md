@@ -230,6 +230,24 @@ Les parcours que ce changement modifie sont décrits dans [parcours.md](parcours
 
 Quatre volets choisis à gauche (en haut sur un écran étroit), chacun avec son adresse : `?settings#moteurs`, `#sauvegarde`, `#analyste`, `#affichage`. Chaque réglage est une ligne ([settings-rows.ts](../src/views/library/settings-rows.ts)). Les moteurs sont des cartes groupées par l'endroit où ils répondent, avec des pastilles (intégré, clé sur cet appareil ou à saisir, sur ou hors de cette machine) ; un groupe vide dit quoi ajouter. Le formulaire commence par le genre, en tuiles. Les sessions Claude Code sont rangées sous Sauvegarde.
 
+## Étape 11 — Le contexte de chaque moteur
+
+La fenêtre d'un moteur (« Qui répond », [who-answers.ts](../src/views/library/who-answers.ts)) a deux onglets : « Modèle » (modèle et puissance) et « Contexte » ([engine-context.ts](../src/views/library/engine-context.ts)). « Contexte » a trois parties :
+- **Déjà reçu.** Ce que le moteur a reçu ici.
+  - Dans une consultation : les échanges de la voix depuis le début de sa conversation, avec la mémoire et les blocs qui les ont accompagnés (`voiceReceived`, [consultation-context.ts](../src/views/library/consultation-context.ts)).
+  - Dans une conversation tenue ici, pour un site : les messages qu'il a lus. Les blocs joints à ses réponses sont enregistrés sur le message, par nom et par longueur (`ArchivedMessage.context`).
+  - Un moteur sans dialogue ne garde rien, et la fenêtre le dit.
+- **Part avec le prochain message.** Ce qui part d'office, sans demande : pour un site, ce qu'il n'a pas vu ; pour un moteur sans dialogue, la mémoire et les derniers messages selon le plan ([talk-context.ts](../src/views/library/talk-context.ts)).
+- **À joindre au prochain message.** Des cases, comme le « Contexte » de l'Analyste. Chaque bloc part avant la question, sous son nom, et son poids est comparé à ce que lit le moteur.
+  - Consultation : les autres réponses à la dernière question, la mémoire de chaque conversation source, les décisions confirmées. Une nouvelle voix reçoit d'emblée la mémoire de l'unique conversation source.
+  - Conversation : les brins retenus pour tous les moteurs. Pour un site, aussi la mémoire et les fils liés, qui partent déjà d'office vers les autres moteurs.
+  - Conversation propre à un site (capturée ou commencée dessus) : il l'a toute ; on peut lui joindre sa mémoire, ses fils liés et ses brins, que le site ne connaît pas (`siteOwnContext`). Un autre moteur choisi là commence une suite, avec ce qu'on lui a joint.
+  - Page d'une nouvelle question : l'onglet dit qu'il n'y a encore rien.
+
+Un moteur ajouté à une consultation commencée ouvre sa fenêtre sur « Contexte » quand il y a quelque chose à lui joindre : il arrive sans rien, et son modèle reprend déjà les réglages de la dernière fois. Une seconde voix d'un même moteur se distingue de la première par son modèle : sa fenêtre passe en deux étapes, « Modèle » puis « Suivant : Contexte → », où sont « ← Modèle » et « Utiliser ». Chaque voix a son propre contexte joint. Partout ailleurs, la fenêtre s'ouvre sur « Modèle », dont le résumé du bas (« Nouvelle conversation… ») mène à « Contexte ».
+
+Les blocs joints s'affichent sur la puce du moteur (« +2 contextes »). Ils ne valent que pour le message suivant. Dans une consultation, ils restent sur la réponse (`Answer.joined`) et la voix les relit avec ses échanges.
+
 ## Pistes
 
 - **La mémoire d'une conversation.** Un moteur sans mémoire reçoit l'historique tant qu'il tient, sa mémoire avant les derniers échanges au-delà : [memoire.md](memoire.md).

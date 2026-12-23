@@ -242,6 +242,22 @@ test("a local engine answers in place: kept in a conversation held here, given i
   const next = row.turns[1].answers[0];
   assert.equal(next.source.key, local.source.key, "the same conversation goes on");
   assert.deepEqual((await readArchive(local.source.key)).messages.map(each => each.markdown), ["Un", "Local Un", "Deux", "Local Deux"]);
+  const added = { voice: "own:q~2", engine: qwen, initialMemory: "Mémoire de Claude\n- Contrainte : 500 €" };
+  await new ConsultationRun(open).send(row, "Budget ?", [qwen, added], noop, noop);
+  const [original, joined] = row.turns.at(-1).answers;
+  assert.equal(original.markdown, "Local Budget ?");
+  const joinedQuestion = added.initialMemory + "\n\nQuestion\nBudget ?";
+  assert.equal(joined.markdown, "Local " + joinedQuestion);
+  assert.equal((await readArchive(joined.source.key)).messages[0].markdown, joinedQuestion);
+  await new ConsultationRun(open).send(row, "Suite", [added], noop, noop);
+  assert.equal(row.turns.at(-1).answers[0].markdown, "Local Suite");
+  assert.equal(given.at(-1)[2][0], "user:" + joinedQuestion);
+  // Blocks joined in « Contexte »: sent before the question, kept on the answer for what the voice has.
+  await new ConsultationRun(open).send(row, "Et Lyon ?", [{ ...added, joined: [{ label: "Décisions", text: "Décisions\n- Lyon" }] }], noop, noop);
+  const withBlock = row.turns.at(-1).answers[0];
+  assert.equal(withBlock.markdown, "Local Décisions\n- Lyon\n\nQuestion\nEt Lyon ?");
+  assert.deepEqual(withBlock.joined, [{ label: "Décisions", text: "Décisions\n- Lyon" }]);
+  assert.equal(withBlock.initialMemory, undefined, "the memory went with its first question only");
 });
 
 test("the Analyste's model is chosen on its own thread, and confirmed before sending", async () => {
@@ -309,8 +325,14 @@ test("comparison dialog sends only to checked sites and restores Markdown safely
     plugins: [{
       name: "test-sites",
       enforce: "pre",
-      resolveId(id) { if (id === "./relay") return "mock-relay"; },
+      resolveId(id, importer) {
+        if (id === "./relay") return "mock-relay";
+        if (id === "../../data/store" && importer?.endsWith("consultation-context.ts")) return "mock-memory-store";
+      },
       load(id) {
+        if (id === "mock-memory-store") return `export async function readArchive(key) {
+          return key === "claude" ? {memory:{items:[{kind:"constraint",state:"active",text:"Budget de 500 €"}]}} : undefined;
+        }`;
         if (id === "mock-relay") return `
           export const newConversationUrls = {gemini:"https://gemini.google.com/app"};
           export class RelaySession {
@@ -363,35 +385,57 @@ test("comparison dialog sends only to checked sites and restores Markdown safely
   trigger.click();
   assert.equal(field.disabled, false);
   assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  const voicePanel = find(".compare-voice-menu");
+  const voiceAction = kind => voicePanel.querySelector('[data-kind="' + kind + '"]');
+  voiceAction("reread").click();
   await new Promise(resolve => setImmediate(resolve));
-  assert.match(find(".compare-model-menu").textContent, /Plus de réflexion/);
-  find(".model-option:last-child").click();
-  assert.equal(trigger.textContent, "Pro");
-  assert.equal(find(".compare-model-menu").hidden, true);
-  trigger.click();
-  find(".model-option").click();
+  assert.match(voicePanel.textContent, /Plus de réflexion/);
+  voicePanel.querySelector('[data-kind="model"]:last-child').click();
   assert.equal(trigger.textContent, "Par défaut");
+  voiceAction("use").click();
+  assert.equal(trigger.textContent, "Pro");
+  assert.equal(voicePanel.hidden, true);
   trigger.click();
-  find(".model-option:last-child").click();
+  voiceAction("reread").click();
+  await new Promise(resolve => setImmediate(resolve));
+  voiceAction("model").click();
+  voicePanel.querySelector(".who-cancel").click();
+  assert.equal(trigger.textContent, "Pro");
   find('[data-site="claude"] input').click();
   find('[data-site="gemini"] input').click();
   find('[data-site="gemini"] .choose-model').click();
+  voiceAction("reread").click();
   await new Promise(resolve => setImmediate(resolve));
-  assert.match(find(".compare-model-menu").textContent, /Hors ligne/);
+  assert.match(voicePanel.textContent, /Hors ligne/);
   w.dispatchEvent(new w.KeyboardEvent("keydown", {key:"Escape"}));
-  assert.equal(find(".compare-model-menu").hidden, true);
+  assert.equal(voicePanel.hidden, true);
   assert.equal(field.value, "Q");
   assert.equal(find("[type=submit]").disabled, false);
   const frames = [];
   let streamed = false;
+  let addedDuringSend = false;
+  const addRecipient = find(".compare-recipients .compose-add");
+  assert.equal(addRecipient.hidden, false);
   w.requestAnimationFrame = callback => frames.push(callback);
   let time = 0;
   w.tick = () => {
+    if (!addedDuringSend && find(".compare-grid article")) {
+      addedDuringSend = true;
+      assert.equal(addRecipient.disabled, false);
+      for (let n = 2; n <= 4; n++) {
+        addRecipient.click();
+        find('.compare-engine-search [data-engine="relay:chatgpt"]').click();
+        assert.equal(find('[data-voice="relay:chatgpt~' + n + '"] input').checked, true);
+      }
+      assert.equal(find("[type=submit]").disabled, true);
+      assert.equal(w.document.querySelectorAll(".compare-grid article").length, 3);
+    }
     time += 16;
     frames.splice(0).forEach(frame => frame(time));
     streamed ||= !!find(".live-weaving > section .live-ink");
   };
   await find("form").onsubmit(new w.Event("submit"));
+  assert.ok(addedDuringSend);
   assert.ok(streamed);
   assert.ok(find(".live-weaving"), "saving lets the writer catch up");
   for (let i = 0; frames.length && i < 100; i++) w.tick();
@@ -465,6 +509,50 @@ test("comparison dialog sends only to checked sites and restores Markdown safely
   assert.equal(find("article:last-child a").href, "https://gemini.google.com/app");
   assert.equal(find("input[type=checkbox]").checked, false);
   assert.equal(find('[data-site="gemini"] input').checked, true);
+  find(".compare-recipients .compose-add").click();
+  const recipientSearch = find(".compare-engine-search input");
+  recipientSearch.value = "chatgpt";
+  recipientSearch.dispatchEvent(new w.Event("input"));
+  recipientSearch.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  assert.equal(find(".compare-engine-search").hidden, true);
+  assert.equal(find('[data-voice="relay:chatgpt~2"] input').checked, true);
+  assert.equal(find('[data-site="gemini"] input').checked, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(voicePanel.hidden, false);
+  const chip = find('[data-voice="relay:chatgpt~2"] .choose-model');
+  // A new voice: the memory of the consultation's one source conversation is joined at once, on « Contexte ».
+  assert.match(chip.textContent, /Mémoire de Claude/i);
+  assert.match(voicePanel.querySelector('[data-tab="context"]').textContent, /\+1/);
+  // A second voice of ChatGPT: its model first, then its context, in two steps.
+  assert.equal(voicePanel.querySelector('[data-tab="model"]').getAttribute("aria-selected"), "true", "another voice of a moteur opens on « Modèle »");
+  assert.equal(voiceAction("use").textContent, "Suivant : Contexte →");
+  voiceAction("use").click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(voicePanel.querySelector('[data-tab="context"]').getAttribute("aria-selected"), "true");
+  assert.ok(voiceAction("back"), "« ← Modèle » to go back");
+  let context = voicePanel.querySelector(".who-context");
+  assert.match(context.textContent, /Déjà reçu/);
+  const memoryBox = [...context.querySelectorAll(".who-context-offer")].find(each => /Mémoire de Claude/.test(each.textContent)).querySelector("input");
+  assert.equal(memoryBox.checked, true);
+  assert.match(context.textContent, /Budget de 500 €/);
+  memoryBox.click();
+  assert.doesNotMatch(voiceAction("use").textContent, /contexte/);
+  voicePanel.querySelector(".who-cancel").click();
+  assert.match(chip.textContent, /Mémoire de Claude/i, "« Annuler » keeps what was joined");
+  chip.click();
+  assert.equal(voicePanel.querySelector('[data-tab="model"]').getAttribute("aria-selected"), "true");
+  await new Promise(resolve => setImmediate(resolve));
+  voiceAction("to-context").click();
+  await new Promise(resolve => setImmediate(resolve));
+  context = voicePanel.querySelector(".who-context");
+  const again = [...context.querySelectorAll(".who-context-offer input")].find(each => each.checked);
+  assert.ok(again);
+  assert.match(voiceAction("use").textContent, /\+ 1 contexte/);
+  again.click();
+  voiceAction("use").click();
+  assert.equal(chip.querySelector(".recipient-memory"), null);
+  assert.match(find(".relay-foot small").textContent, /Seul le texte du message/);
+  assert.equal(field.value, "Q");
   assert.equal(find("img"), null);
   find(".compare-analyst").click();
   const analyst = find(".analyst");

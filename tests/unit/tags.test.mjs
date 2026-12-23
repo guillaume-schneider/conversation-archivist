@@ -4,24 +4,17 @@ import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
-import { build } from "vite";
+import { bundleCode, loadModule } from "./bundle.mjs";
 
 const bundles = {};
 const modules = {};
-const bundle = async (name, format) => {
-  const result = await build({
-    configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", preserveEntrySignatures: "strict", output: { format, inlineDynamicImports: true } } }
-  });
-  return result.output.find(entry => entry.type === "chunk").code;
-};
 before(async () => {
-  for (const name of ["background/service-worker", "views/library/library"]) bundles[name] = await bundle(name, "iife");
+  for (const name of ["background/service-worker", "views/library/library"]) bundles[name] = await bundleCode(name, "iife");
   // The merge, the search and the export run against their own IndexedDB, like another page would.
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
   for (const name of ["data/merge", "data/search", "views/export/markdown-exporter"]) {
-    modules[name] = await import("data:text/javascript;base64," + Buffer.from(await bundle(name, "es")).toString("base64"));
+    modules[name] = await loadModule(name);
   }
 });
 
@@ -75,9 +68,15 @@ const pills = item => [...item.querySelectorAll(".tag-name")].map(tag => tag.tex
 
 function typeTag(page, item, text, key = "Enter") {
   const add = item.querySelector(".tag-add");
+  const holder = add?.parentElement;
   if (add) add.click();
   const field = item.querySelector(".tag-input");
   assert.ok(field, "a field to type the tag");
+  if (holder) {
+    assert.equal(field.parentElement, holder, "typing replaces the button where it was clicked");
+    assert.equal(item.querySelector(".tag-add"), null);
+    assert.equal(field.ownerDocument.activeElement, field);
+  }
   field.value = text;
   field.dispatchEvent(new page.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 }
