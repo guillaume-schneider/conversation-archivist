@@ -1,0 +1,4 @@
+# Banc d’essai de la mémoire : ses conversations, sa configuration et ses résultats restent sur la machine.
+/corpus/
+/resultats/
+/config.json

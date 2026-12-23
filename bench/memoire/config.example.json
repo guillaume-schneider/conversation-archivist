@@ -1,0 +1,10 @@
+{
+  "corpus": "corpus",
+  "smallContext": 8192,
+  "answer": { "name": "Sonnet (API)", "kind": "anthropic", "model": "claude-sonnet-5-5", "keyEnv": "ANTHROPIC_API_KEY" },
+  "judge": { "name": "Sonnet (API)", "kind": "anthropic", "model": "claude-sonnet-5-5", "keyEnv": "ANTHROPIC_API_KEY" },
+  "memory": [
+    { "name": "Qwen 14B local", "kind": "openai", "url": "http://localhost:11434/v1", "model": "qwen3:14b", "contextTokens": 8192 },
+    { "name": "Sonnet (API)", "kind": "anthropic", "model": "claude-sonnet-5-5", "keyEnv": "ANTHROPIC_API_KEY", "contextTokens": 200000 }
+  ]
+}

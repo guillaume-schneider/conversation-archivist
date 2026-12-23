@@ -68,6 +68,10 @@ Une passe lit une tranche et rend des **opérations** sur la mémoire, jamais un
 
 **Ce qui est appliqué.** Une opération est appliquée seule quand ses citations se retrouvent mot pour mot dans leurs messages et que l'élément qu'elle vise existe. Sinon elle est écartée, et comptée. Une passe ne change jamais un élément épinglé.
 
+**La vérification.** Personne ne trie les passes : la machine le fait à sa place. Après chaque passe, une demande courte reçoit chaque élément ajouté, précisé ou révisé, avec les passages qu'il cite, et répond : fidèle, déformé ou non soutenu. Seul ce qui est fidèle entre dans la mémoire ; le reste est écarté, et compté. Cette demande ne lit que des extraits : un petit modèle local suffit.
+
+**Les doublons.** Avant d'ajouter un élément, la passe le compare aux éléments actifs, par les mots, puis par le sens quand les embeddings existent (M7). Un élément qui dit la même chose qu'un autre n'est pas ajouté : il précise celui qui existe, ou le révise.
+
 **Ce qui est demandé à la personne**, dans « À examiner », et rien d'autre :
 - un message qui contredit un élément épinglé (« Le message 52 semble contredire votre note ») ;
 - « Séparer », quand la conversation a changé de sujet : une nouvelle conversation ne s'ouvre pas seule.
@@ -113,7 +117,8 @@ La question : avec la mémoire, un moteur répond-il aussi bien qu'avec toute la
 - **Le corpus** : trois à cinq longues conversations archivées, choisies par la personne.
 - **Les questions** : pour chacune, une dizaine de questions sur ses premiers messages, avec la réponse attendue. Écrites à la main, ou proposées par un modèle frontière et relues.
 - **Les conditions** : chaque question, posée au même moteur, avec la conversation entière (la référence, sur un moteur qui la tient), avec la mémoire et les derniers messages, puis avec les derniers messages seuls.
-- **Les mesures** : bonnes réponses, tokens envoyés, bonnes réponses par millier de tokens ; pour la mémoire, opérations écartées et éléments faux. Les réponses sont jugées contre la réponse attendue, à la main ou par un modèle qui la reçoit.
+- **Les mesures** : bonnes réponses, tokens envoyés, bonnes réponses par millier de tokens ; pour la mémoire, opérations écartées, éléments non soutenus et doublons. Les réponses sont jugées contre la réponse attendue par un modèle qui la reçoit. Les éléments non soutenus et les doublons sont comptés par le même vérificateur que les passes ; la personne en contrôle un échantillon à chaque relevé, pour s'assurer qu'il compte juste.
+- **Le plafond** : la conversation entière n'obtient pas tout. Une question qu'elle rate est relue avec la personne : une réponse attendue fausse ou ambiguë est corrigée, sinon le moteur qui répond est trop faible et on le relève. Une mémoire peut faire mieux que la conversation entière, qu'un moteur lit mal en son milieu ; le seuil à battre est « derniers messages seuls ».
 - **Les moteurs de la mémoire** sont comparés sur le même banc : un modèle local de 8B à 14B, un modèle frontière.
 
 Le banc est un script de développement, hors de l'extension. Ses conversations restent sur la machine, sauf pour un moteur API choisi. Il tourne d'abord sur la version 1, pour avoir un point de départ, puis après chaque étape.
@@ -122,9 +127,9 @@ Le banc est un script de développement, hors de l'extension. Ses conversations 
 
 | Étape | Contenu | État |
 |---|---|---|
-| M1 | Le banc d'essai, et un premier relevé sur la version 1 | À faire |
+| M1 | Le banc d'essai, et un premier relevé sur la version 1 | En partie : le banc est prêt ([bench/memoire](../bench/memoire/README.md)) ; le relevé attend le corpus et les questions |
 | M2 | La connaissance hors de la mémoire : les fils reliés passent de la mémoire (`links`) à la conversation ; `filId`, « Consolider », « Relier » et « En faire un fil » depuis un élément disparaissent ; à l'envoi, deux blocs, la mémoire et la connaissance, chacun sous son nom ; une mémoire déjà enregistrée est convertie à la lecture. Avant M3 : une mémoire qu'on peut refaire ne doit rien garder de ce que la personne a choisi | À faire |
-| M3 | Les passes par deltas, appliquées seules : couverture à la fin de la tranche lue, éléments épinglés, passes annulables. La file des propositions de la mémoire disparaît ; « À examiner » ne garde que la contradiction avec un élément épinglé et « Séparer » | À faire |
+| M3 | Les passes par deltas, appliquées seules : couverture à la fin de la tranche lue, éléments épinglés, passes annulables ; la vérification de chaque élément contre ses citations, et l'écart des doublons. La file des propositions de la mémoire disparaît ; « À examiner » ne garde que la contradiction avec un élément épinglé et « Séparer » | À faire |
 | M4 | « Où on en est », « porté par », la nature « piste écartée » | À faire |
 | M5 | Ce que reçoit une passe, borné ; les tranches coupées entre deux échanges ; la consolidation | À faire |
 | M6 | Le rattrapage d'un site par la mémoire | À faire |
