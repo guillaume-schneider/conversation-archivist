@@ -8,12 +8,20 @@
  * juge compare chaque réponse à la réponse attendue. Voir bench/memoire/README.md.
  *
  *   node bench/memoire/run.mjs [--config chemin] [--essai] [--refaire]
+ *     [--synthese] [--construire] [--seulement mot] [--moteurs mot,mot]
+ *
+ * --synthese : l'essai de la synthèse (bench/memoire/synthese.mjs) ; chaque moteur de la mémoire
+ * construit aussi une synthèse par deltas et une compaction à la façon des fournisseurs.
+ * --construire : les mémoires seulement, sans poser les questions.
+ * --seulement : les conversations dont le fichier contient ce mot. --moteurs : les moteurs de la
+ * mémoire dont le nom contient l'un de ces mots.
  */
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
+import * as s from "./synthese.mjs";
 import { answerPrompt, isFatal, isLocal, judgeRequest, parseArchive, parseConversation, parseQuestions, parseVerdict, slug, summarize } from "./lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -166,6 +174,93 @@ async function buildMemory(m, engine, line, crowded, log) {
   return { memory, stats };
 }
 
+// ——— Essai de la synthèse ———
+
+/** La place d'une tranche pour une passe de synthèse : ce qui reste après la consigne et la synthèse à sa taille visée. */
+function synthesisRooms(m, engine, line) {
+  const budget = m.sendBudget(engine.contextTokens ?? 8192);
+  const bare = m.tokensOf(s.synthesisRequest(s.emptySynthesis(), line, 0, 0));
+  const synthRoom = Math.min(2_200, Math.round(s.targetWords(s.wordsUpTo(line, line.length)) * 2));
+  return { budget, room: budget - bare - synthRoom - 300 };
+}
+
+/** La synthèse par deltas : par tranche, une passe, sa vérification, puis un resserrage si elle dépasse sa cible. */
+async function buildSynthesis(m, engine, line, log) {
+  const synth = s.emptySynthesis();
+  const { budget, room } = synthesisRooms(m, engine, line);
+  const cut = m.tranches(line, room);
+  const stats = { engine: engine.name, method: "synthèse", tranches: cut.length, operations: 0, applied: 0, deforme: 0, nonSoutenu: 0, perte: 0, unjudged: 0,
+    unsourced: 0, badTarget: 0, lostAnchor: 0, empty: 0, duplicates: 0, requalified: 0, codeRefused: 0,
+    marks: 0, designated: 0, loose: 0, dropped: 0, doubtful: 0, computed: 0, unlinked: 0, condensed: 0, overBudget: 0, sentTokens: 0, failed: 0, sizes: [] };
+  const send = async content => {
+    const tokens = m.tokensOf(content);
+    stats.sentTokens += tokens;
+    if (tokens > budget) stats.overBudget++;
+    return (await ask(engine, [{ role: "user", content }], 4096)).text;
+  };
+  const judged = (ops, verdicts) => ops.filter((op, at) => {
+    const verdict = verdicts[at];
+    if (verdict === "DEFORME") stats.deforme++;
+    else if (verdict === "NON SOUTENU") stats.nonSoutenu++;
+    else if (verdict === "PERTE") stats.perte++;
+    else if (!verdict) stats.unjudged++;
+    return verdict === "FIDELE";
+  });
+  for (const [index, tranche] of cut.entries()) {
+    const request = s.synthesisRequest(synth, line, tranche.from, tranche.to);
+    log("    synthèse, tranche " + (index + 1) + " sur " + cut.length + " (messages " + (tranche.from + 1) + " à " + tranche.to + ", ~" + m.tokensOf(request) + " tokens)");
+    const seen = new Set();
+    for (let n = Math.max(0, tranche.from - 2) + 1; n <= tranche.to; n++) seen.add(n);
+    const scope = { seen, from: tranche.from, to: tranche.to };
+    try {
+      const parsed = s.parseSynthesis(await send(request), synth, line, scope, stats);
+      const verdicts = parsed.ops.length ? s.parseSynthesisVerdicts(await send(s.verifySynthesis(parsed.ops, synth, line)), parsed.ops.length) : [];
+      const kept = judged(parsed.ops, verdicts);
+      stats.operations += parsed.ops.length;
+      const changes = s.applySynthesis(synth, kept, parsed.now, { pass: index + 1, upTo: tranche.to }, stats);
+      stats.applied += Object.values(changes).reduce((sum, n) => sum + n, 0);
+      const target = s.targetWords(s.wordsUpTo(line, tranche.to));
+      const condensing = s.synthesisWords(synth) > target * 1.25 ? s.condenseRequest(synth, target) : "";
+      if (condensing) {
+        const condense = s.parseSynthesis(await send(condensing), synth, line, { seen: new Set(), from: 0, to: 0 }, stats, true);
+        const verdicts = condense.ops.length ? s.parseSynthesisVerdicts(await send(s.verifySynthesis(condense.ops, synth, line)), condense.ops.length) : [];
+        const kept = judged(condense.ops, verdicts);
+        if (kept.length) { s.applySynthesis(synth, kept, undefined, { pass: index + 1, condense: true }, stats); stats.condensed++; }
+      }
+      stats.sizes.push(s.synthesisWords(synth) + "/" + target);
+    } catch (error) {
+      if (isFatal(error.message)) throw error;
+      stats.failed++;
+      log("      échec : " + error.message);
+    }
+  }
+  return { synth, stats };
+}
+
+/** La compaction : à chaque tranche, le résumé réécrit en entier, sans source ni vérification. */
+async function buildCompaction(m, engine, line, log) {
+  let summary = "", coveredTo = 0;
+  const { budget, room } = synthesisRooms(m, engine, line);
+  const cut = m.tranches(line, room);
+  const stats = { engine: engine.name, method: "compaction", tranches: cut.length, overBudget: 0, sentTokens: 0, failed: 0, sizes: [] };
+  for (const [index, tranche] of cut.entries()) {
+    const request = s.compactionRequest(summary, line, tranche.from, tranche.to);
+    log("    compaction, tranche " + (index + 1) + " sur " + cut.length + " (~" + m.tokensOf(request) + " tokens)");
+    stats.sentTokens += m.tokensOf(request);
+    if (m.tokensOf(request) > budget) stats.overBudget++;
+    try {
+      const text = (await ask(engine, [{ role: "user", content: request }], 4096)).text.trim();
+      if (text) { summary = text; coveredTo = tranche.to; }
+      stats.sizes.push(s.wordCount(summary) + "/" + s.targetWords(s.wordsUpTo(line, tranche.to)));
+    } catch (error) {
+      if (isFatal(error.message)) throw error;
+      stats.failed++;
+      log("      échec : " + error.message);
+    }
+  }
+  return { summary, coveredTo, stats };
+}
+
 /** Les éléments d'une mémoire, lisibles, pour relever à la main ceux qui sont faux. */
 function memoryReport(m, title, engine, memory, line) {
   const number = new Map(line.map((message, index) => [message.id, index + 1]));
@@ -195,14 +290,17 @@ async function main() {
   const m = await memoryModule();
   const answerEngine = config.answer;
   const judge = config.judge ?? config.answer;
-  const memoryEngines = config.memory ?? [];
+  const only = option("--moteurs")?.toLowerCase().split(",").filter(Boolean);
+  const memoryEngines = (config.memory ?? []).filter(engine => !only || only.some(word => engine.name.toLowerCase().includes(word)));
+  const trial = flag("--synthese");
   const budget = m.sendBudget(config.smallContext ?? 8192);
   const log = text => console.log(text);
 
   const away = [answerEngine, judge, ...memoryEngines].filter(engine => engine && !isLocal(engine));
   if (away.length && !dry) log("Hors de cette machine : " + [...new Set(away.map(engine => engine.name))].join(", ") + ". Les conversations du corpus leur seront envoyées.\n");
 
-  const files = (await readdir(corpus)).filter(name => name.endsWith(".md") || (name.endsWith(".json") && !name.endsWith(".questions.json"))).sort();
+  const files = (await readdir(corpus)).filter(name => name.endsWith(".md") || (name.endsWith(".json") && !name.endsWith(".questions.json")))
+    .filter(name => !option("--seulement") || name.includes(option("--seulement"))).sort();
   if (!files.length) throw new Error("Aucune conversation dans " + corpus + " : un .md « Format IA » ou le conversation.json d'un export.");
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const out = join(here, "resultats", stamp);
@@ -212,6 +310,7 @@ async function main() {
 
   const answers = [];
   const memoryStats = [];
+  const trialStats = [];
   let stopped;
   try {
   for (const file of files) {
@@ -249,13 +348,41 @@ async function main() {
       await writeFile(join(out, "memoires", slug(file) + "." + slug(engine.name) + ".md"), memoryReport(m, title || file, engine.name, built.memory, line));
       memories.push({ engine, memory: built.memory });
     }
-    if (dry) continue;
+    const syntheses = [];
+    if (trial) for (const engine of memoryEngines) {
+      if (dry) {
+        const { room } = synthesisRooms(m, engine, line);
+        const cut = m.tranches(line, room);
+        log("  Synthèse et compaction par « " + engine.name + " » : " + cut.length + " tranches chacune, place d'une tranche ~" + room + " tokens.");
+        continue;
+      }
+      for (const method of ["synthese", "compaction"]) {
+        const cached = join(cache, slug(file) + "." + slug(engine.name) + "." + method + ".json");
+        const reusable = existsSync(cached) && !flag("--refaire") ? JSON.parse(await readFile(cached, "utf8")) : undefined;
+        const name = method === "synthese" ? "Synthèse" : "Compaction";
+        let built;
+        if (reusable && !reusable.stats.failed) { built = reusable; log("  " + name + " par « " + engine.name + " » : reprise de " + cached); }
+        else {
+          log("  " + name + " par « " + engine.name + " »…");
+          built = method === "synthese" ? await buildSynthesis(m, engine, line, log) : await buildCompaction(m, engine, line, log);
+          if (!built.stats.failed) await writeFile(cached, JSON.stringify(built, null, 2));
+        }
+        const measures = method === "synthese" ? s.synthesisMeasures(built.synth, line) : { words: s.wordCount(built.summary), target: s.targetWords(s.wordsUpTo(line, line.length)) };
+        trialStats.push({ conversation: title || file, ...built.stats, ...measures });
+        if (method === "synthese") await writeFile(join(out, "memoires", slug(file) + "." + slug(engine.name) + ".synthese.md"), s.synthesisReport(title || file, engine.name, built.synth, line));
+        else await writeFile(join(out, "memoires", slug(file) + "." + slug(engine.name) + ".compaction.md"), "# Compaction de « " + (title || file) + " » par « " + engine.name + " »\n\n" + built.summary + "\n");
+        syntheses.push({ engine, method, text: method === "synthese" ? s.synthesisText(built.synth, line) : s.compactionText(built.summary, built.coveredTo, line) });
+      }
+    }
+    // Build only: the memories, without asking anything of the moteur that answers.
+    if (dry || flag("--construire")) continue;
 
     for (const [index, { question, attendu }] of questions.entries()) {
       const conditions = [
         { condition: "entière", history: line.map(({ role, content }) => ({ role, content })), tokens: whole + m.tokensOf(question) + 4 },
         { condition: "sans mémoire", plan: m.planSend({ line, question, budget }) },
-        ...memories.map(({ engine, memory }) => ({ condition: "mémoire · " + engine.name, plan: m.planSend({ line, question, memory, budget }) }))
+        ...memories.map(({ engine, memory }) => ({ condition: "mémoire · " + engine.name, plan: m.planSend({ line, question, memory, budget }) })),
+        ...syntheses.map(({ engine, method, text }) => ({ condition: (method === "synthese" ? "synthèse · " : "compaction · ") + engine.name, plan: s.planWith(m, { line, question, budget, memoryText: text }) }))
       ];
       for (const each of conditions) {
         const record = { conversation: title || file, question: index + 1, condition: each.condition };
@@ -302,10 +429,17 @@ async function main() {
     "| Conversation | Moteur | Tranches | Opérations | Changements appliqués | Citation introuvable | Jugées infidèles | Doublons | Demandes trop longues | Échecs | Tokens envoyés | Éléments actifs |",
     "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...memoryStats.map(s => `| ${s.conversation} | ${s.engine} | ${s.tranches} | ${s.operations} | ${s.applied} | ${s.unfound} | ${s.refused} | ${s.duplicates} | ${s.overBudget} | ${s.failed} | ${s.sentTokens} | ${s.items} |`), "",
-    "Éléments faux : à relever à la main dans `memoires/`.", ""
+    "Éléments faux : à relever à la main dans `memoires/`.", "",
+    ...(trialStats.length ? [
+      "## Essai de la synthèse", "",
+      "| Conversation | Moteur | Méthode | Tranches | Opérations | Appliquées | Déformées / non soutenues / pertes / non jugées | Refusées par le code (sans source, partie absente, perte au resserrage, doublon) | Requalifiées en révision | Repères désignés / message seul / écartés / douteux | Liens calculés / phrases sans lien | Phrases sourcées | Mots / cible | Parties + détails | Sources par quart | Resserrages | Tailles par passe | Trop longues | Échecs | Tokens envoyés |",
+      "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+      ...trialStats.map(t => t.method === "synthèse"
+        ? `| ${t.conversation} | ${t.engine} | synthèse | ${t.tranches} | ${t.operations} | ${t.applied} | ${t.deforme} / ${t.nonSoutenu} / ${t.perte} / ${t.unjudged} | ${t.unsourced} / ${t.badTarget} / ${t.codeRefused} / ${t.duplicates} | ${t.requalified} | ${t.designated} / ${t.loose} / ${t.dropped} / ${t.doubtful} | ${t.computed} / ${t.unlinked} | ${t.sourced} sur ${t.sentences} | ${t.words} / ${t.target} | ${t.parts} + ${t.details} | ${t.quarters.join(" · ")} % | ${t.condensed} | ${t.sizes.join(", ")} | ${t.overBudget} | ${t.failed} | ${t.sentTokens} |`
+        : `| ${t.conversation} | ${t.engine} | compaction | ${t.tranches} | | | | | | | | | ${t.words} / ${t.target} | | | | ${t.sizes.join(", ")} | ${t.overBudget} | ${t.failed} | ${t.sentTokens} |`), ""] : [])
   ].join("\n");
   await writeFile(join(out, "rapport.md"), report);
-  await writeFile(join(out, "details.json"), JSON.stringify({ config: { ...config, answer: answerEngine.name, judge: judge.name, memory: memoryEngines.map(e => e.name) }, answers, memoryStats }, null, 2));
+  await writeFile(join(out, "details.json"), JSON.stringify({ config: { ...config, answer: answerEngine.name, judge: judge.name, memory: memoryEngines.map(e => e.name) }, answers, memoryStats, trialStats }, null, 2));
   log("\n" + report + "\nRésultats : " + out);
 }
 
