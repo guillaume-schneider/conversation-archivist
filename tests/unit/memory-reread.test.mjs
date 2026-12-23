@@ -82,3 +82,24 @@ test("off this machine, nothing is sent before « Lancer »: the tranches and th
     page.close();
   }
 });
+
+test("after the passes, too many items are read again alone: merged when the check finds it faithful, and said", async () => {
+  const read = target("t3");
+  const at = "2026-12-23T10:00:00.000Z";
+  read.state.memory = { updatedAt: at, proposals: [], distilledUpTo: "m24",
+    items: Array.from({ length: 41 }, (_, index) => ({ id: "i" + index, kind: "fait", text: "Fait " + index, state: "active", sources: [], by: "engine", createdAt: at, updatedAt: at })) };
+  const engine = { id: "e", name: "Maison", kind: "openai", url: "http://localhost:11434/v1", model: "qwen", contextTokens: 32_000 };
+  const asked = [];
+  const said = await api.runReread(read, engine, answering(request => {
+    asked.push(request.slice(0, 40));
+    if (/trop d’éléments/.test(request)) return '<fusion elements="E1,E2"><texte>Faits 0 et 1</texte></fusion>';
+    if (/^Tu vérifies des énoncés tirés d’autres énoncés/.test(request)) return "V1 : FIDELE";
+    return "";
+  }));
+  assert.equal(asked.length, 3, "the pass, the consolidation, its check");
+  assert.equal(said, "Lue jusqu’au message 30 : rien de changé. Consolidée : 2 éléments fusionnés en 1.");
+  const passes = read.state.memory.passes;
+  assert.deepEqual(passes.map(pass => pass.kind ?? "pass"), ["pass", "consolidation"]);
+  assert.equal(read.state.memory.items.filter(item => item.state === "active").length, 40);
+  assert.equal(read.state.memory.distilledUpTo, "m30");
+});

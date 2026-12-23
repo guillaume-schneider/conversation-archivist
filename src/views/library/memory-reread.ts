@@ -1,6 +1,7 @@
 import { capabilities, type Engine } from "../../engines/engine";
 import {
-  applyPass, covers, livePasses, memoryRequest, parsePass, parseVerdicts, reviewTranches, tokensOf, undoPass, verifyRequest,
+  applyConsolidation, applyPass, consolidationItems, consolidationRequest, covers, liveItems, livePasses, memoryRequest, needsConsolidation, parseConsolidation,
+  parsePass, parseVerdicts, passRooms, reviewTranches, tokensOf, undoPass, verifyConsolidation, verifyRequest,
   type ConversationMemory, type LineEntry, type MemoryPass, type PassOp, type ReviewScope
 } from "../../data/memory";
 import { openEngine, type EngineSession } from "./engines";
@@ -34,6 +35,8 @@ export interface RereadPlan {
   tranches: { from: number; to: number; tokens: number }[];
   /** All that is sent, the instructions and the checks included, roughly. */
   tokens: number;
+  /** Tokens for the items shown to each pass. */
+  itemRoom: number;
 }
 
 const running = new Map<string, { at: number; of: number; stop: () => void }>();
@@ -54,19 +57,30 @@ export function passNote(id: string): string | undefined {
 export async function rereadPlan(target: RereadTarget, engine: Engine): Promise<RereadPlan> {
   const line = await target.line();
   const memory = await target.memory();
-  // The room left beside the instructions and the memory, sent with each tranche.
-  const bare = tokensOf(memoryRequest(await target.scope([], 0, 0, memory)));
-  const room = Math.max(1_000, engineBudget(engine) - bare - 600);
+  // The room left beside the instructions, the items shown and « Où on en est », sent with each tranche.
+  const bare = tokensOf(memoryRequest(await target.scope([], 0, 0, undefined)));
+  const { itemRoom, room } = passRooms(engineBudget(engine), bare);
   const cut = reviewTranches(line, covers(memory, line), room);
+  const items = Math.min(itemRoom, liveItems(memory).filter(item => item.state === "active").reduce((sum, item) => sum + tokensOf(item.text) + 16, 0));
   // A check reads the passages again: about a fifth of the tranche, said roughly.
-  return { tranches: cut, tokens: cut.reduce((sum, tranche) => sum + tranche.tokens + bare + Math.round(tranche.tokens / 5) + 200, 0) };
+  return { tranches: cut, itemRoom, tokens: cut.reduce((sum, tranche) => sum + tranche.tokens + bare + items + Math.round(tranche.tokens / 5) + 200, 0) };
 }
 
 const plural = (count: number, one: string, many: string) => count + " " + (count > 1 ? many : one);
 
 /** What a pass did, in words. */
-export function passSummary(pass: Pick<MemoryPass, "changes" | "unfound" | "refused" | "duplicates" | "wroteNow">): string {
+export function passSummary(pass: Pick<MemoryPass, "changes" | "unfound" | "refused" | "duplicates" | "wroteNow" | "kind">): string {
   const count = (op: string) => pass.changes.filter(change => change.op === op).length;
+  if (pass.kind === "consolidation") {
+    const merges = pass.changes.filter(change => change.op === "revise");
+    const into = new Set(merges.map(change => change.by)).size;
+    const done = [
+      merges.length ? merges.length + " éléments fusionnés en " + into : "",
+      count("aside") ? plural(count("aside"), "dépassé mis de côté", "dépassés mis de côté") : "",
+      count("close") ? plural(count("close"), "question close", "questions closes") : ""
+    ].filter(Boolean);
+    return (done.length ? done.join(", ") : "rien de changé") + (pass.refused ? " ; écartés : " + plural(pass.refused, "jugé infidèle", "jugés infidèles") : "");
+  }
   const done = [
     count("add") ? plural(count("add"), "ajouté", "ajoutés") : "",
     count("refine") ? plural(count("refine"), "précisé", "précisés") : "",
@@ -119,7 +133,7 @@ async function reread(target: RereadTarget, engine: Engine, open: (engine: Engin
       if (stopped) break;
       state.at = index + 1;
       target.changed();
-      const scope = await target.scope(line, from, to, await target.memory());
+      const scope = { ...await target.scope(line, from, to, await target.memory()), itemRoom: plan.itemRoom };
       const outcome = await ask(memoryRequest(scope));
       if (outcome.status === "failed") return summary(passes, contradictions, split) + "« " + engine.name + " » n’a pas pu lire" + where(index) + " : " + outcome.reason + ". La prochaine mise à jour reprendra là.";
       if (outcome.status !== "done") break;
@@ -150,7 +164,24 @@ async function reread(target: RereadTarget, engine: Engine, open: (engine: Engin
     }
     const done = summary(passes, contradictions, split);
     if (passes.length < plan.tranches.length) return done + "Arrêtée après " + plural(passes.length, "tranche", "tranches") + " sur " + plan.tranches.length + " : la prochaine mise à jour reprendra là.";
-    return done.trim() || "Mémoire à jour.";
+    // Too many items: read again alone, merged or set aside, checked the same way.
+    let consolidated = "";
+    if (!stopped && needsConsolidation(await target.memory())) {
+      const items = consolidationItems(await target.memory(), Math.min(plan.itemRoom * 2, Math.floor(engineBudget(engine) / 2)));
+      const outcome = await ask(consolidationRequest(items));
+      const ops = outcome.status === "done" ? parseConsolidation(outcome.markdown ?? "", items) : [];
+      const checked = ops.length ? await ask(verifyConsolidation(ops, items)) : undefined;
+      if (checked?.status === "done") {
+        const verdicts = parseVerdicts(checked.markdown ?? "", ops.length);
+        const kept = ops.filter((_, at) => verdicts[at]);
+        await target.save(memory => {
+          const pass = applyConsolidation(memory, kept, { engine: engine.name, order: line.map(entry => entry.id), refused: ops.length - kept.length });
+          if (pass?.changes.length) consolidated = " Consolidée : " + passSummary(pass) + ".";
+        });
+        target.changed();
+      }
+    }
+    return (done.trim() + consolidated).trim() || "Mémoire à jour.";
   } catch (error) {
     return "Mise à jour impossible : " + (error instanceof Error ? error.message : String(error));
   } finally {
@@ -262,7 +293,7 @@ export function passesSection(memory: ConversationMemory | undefined, save: (cha
     if (pass.undone) row.dataset.state = "undone";
     const top = element("div", "memory-item-top");
     const when = new Date(pass.createdAt);
-    top.append(element("span", "memory-kind", (pass.span[0] === pass.span[1] ? unit.replace(/s$/, "") + " " + pass.span[0] : unit[0]!.toUpperCase() + unit.slice(1) + " " + pass.span[0] + " à " + pass.span[1])),
+    top.append(element("span", "memory-kind", pass.kind === "consolidation" ? "Consolidation" : (pass.span[0] === pass.span[1] ? unit.replace(/s$/, "") + " " + pass.span[0] : unit[0]!.toUpperCase() + unit.slice(1) + " " + pass.span[0] + " à " + pass.span[1])),
       element("span", "memory-by", "« " + pass.engine + " », " + when.toLocaleDateString("fr-FR") + " " + when.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })));
     if (pass.undone) top.append(element("span", "memory-state", "Annulée"));
     row.append(top, element("p", "memory-text", passSummary(pass)));

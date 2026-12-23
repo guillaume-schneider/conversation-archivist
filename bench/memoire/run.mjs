@@ -114,8 +114,9 @@ async function buildMemory(m, engine, line, crowded, log) {
   const order = line.map(message => message.id);
   const budget = m.sendBudget(engine.contextTokens ?? 8192);
   const bare = m.tokensOf(m.memoryRequest({ line: [], from: 0, to: 0, crowded }));
-  const cut = m.tranches(line, Math.max(1_000, budget - bare - 600));
-  const stats = { engine: engine.name, tranches: cut.length, operations: 0, applied: 0, unfound: 0, refused: 0, duplicates: 0, overBudget: 0, sentTokens: 0, failed: 0 };
+  const { itemRoom, room } = m.passRooms(budget, bare);
+  const cut = m.tranches(line, room);
+  const stats = { engine: engine.name, tranches: cut.length, operations: 0, applied: 0, unfound: 0, refused: 0, duplicates: 0, consolidations: 0, overBudget: 0, sentTokens: 0, failed: 0 };
   const send = async content => {
     const tokens = m.tokensOf(content);
     stats.sentTokens += tokens;
@@ -123,7 +124,7 @@ async function buildMemory(m, engine, line, crowded, log) {
     return (await ask(engine, [{ role: "user", content }], 4096)).text;
   };
   for (const [index, tranche] of cut.entries()) {
-    const scope = { line, from: tranche.from, to: tranche.to, crowded, memory };
+    const scope = { line, from: tranche.from, to: tranche.to, crowded, memory, itemRoom };
     const request = m.memoryRequest(scope);
     log("    tranche " + (index + 1) + " sur " + cut.length + " (messages " + (tranche.from + 1) + " à " + tranche.to + ", ~" + m.tokensOf(request) + " tokens)");
     let parsed, verdicts = [];
@@ -148,6 +149,19 @@ async function buildMemory(m, engine, line, crowded, log) {
       stats.refused += pass.refused;
       stats.duplicates += pass.duplicates;
     });
+  }
+  // Too many items: read again alone, as the extension does.
+  if (m.needsConsolidation(memory)) {
+    const items = m.consolidationItems(memory, Math.min(itemRoom * 2, Math.floor(budget / 2)));
+    try {
+      const ops = m.parseConsolidation(await send(m.consolidationRequest(items)), items);
+      const verdicts = ops.length ? m.parseVerdicts(await send(m.verifyConsolidation(ops, items)), ops.length) : [];
+      const kept = ops.filter((_, at) => verdicts[at]);
+      memory = m.changedMemory(memory, next => { if (m.applyConsolidation(next, kept, { engine: engine.name, order, refused: ops.length - kept.length })) stats.consolidations++; });
+    } catch (error) {
+      if (isFatal(error.message)) throw error;
+      log("      consolidation échouée : " + error.message);
+    }
   }
   return { memory, stats };
 }
@@ -216,7 +230,7 @@ async function main() {
       const cached = join(cache, slug(file) + "." + slug(engine.name) + ".passes.json");
       if (dry) {
         const bare = m.tokensOf(m.memoryRequest({ line: [], from: 0, to: 0, crowded }));
-        const cut = m.tranches(line, Math.max(1_000, m.sendBudget(engine.contextTokens ?? 8192) - bare - 600));
+        const cut = m.tranches(line, m.passRooms(m.sendBudget(engine.contextTokens ?? 8192), bare).room);
         log("  Mémoire par « " + engine.name + " » : " + cut.length + " tranches, ~" + cut.reduce((sum, t) => sum + t.tokens + bare + Math.round(t.tokens / 5) + 200, 0) + " tokens à envoyer, vérification comprise.");
         continue;
       }

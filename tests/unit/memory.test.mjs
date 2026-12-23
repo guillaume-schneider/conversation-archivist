@@ -268,6 +268,80 @@ test("« Où on en est », « porté par » and « piste écartée »: read from
   assert.equal(memory.now, undefined);
 });
 
+test("a pass fits what its moteur reads, however large the memory: items chosen, tranches cut between exchanges, the thread counted", () => {
+  const { memoryRequest, passRooms, reviewTranches, tokensOf, passItems, parsePass, newItem } = modules["data/memory"];
+  // Exchanges of a question and four answers; long messages; a memory of 120 items.
+  const line = Array.from({ length: 60 }, (_, index) => ({ id: "m" + (index + 1), role: index % 5 ? "assistant" : "user",
+    content: (index % 5 ? "Réponse " : "Question ") + (index + 1) + " " + "mot ".repeat(index === 4 ? 2_000 : 150) }));
+  const items = Array.from({ length: 120 }, (_, index) => ({ ...newItem({ kind: index === 7 ? "decision" : "fait", text: "Élément " + index + " " + "détail ".repeat(12), by: "engine" }), createdAt: at }));
+  items[50].text = "Le serveur Hetzner coûte 40 euros";
+  line[21].content = "Question 22 : le serveur Hetzner tient-il la charge ?";
+  const memory = { items, proposals: [], updatedAt: at };
+  const budget = 6_144;
+  const bare = tokensOf(memoryRequest({ line: [], from: 0, to: 0, crowded: false }));
+  const { itemRoom, room } = passRooms(budget, bare);
+  const cut = reviewTranches(line, 0, room);
+  assert.ok(cut.length > 3);
+  assert.ok(cut.every(each => line[each.from].role === "user"), "cut between exchanges: " + JSON.stringify(cut));
+  for (const { from, to } of cut) {
+    const sent = tokensOf(memoryRequest({ line, from, to, crowded: false, memory, itemRoom }));
+    assert.ok(sent <= budget - 300, "tranche " + (from + 1) + "–" + to + " : " + sent + " tokens");
+  }
+  // Shown: the items that frame the rest and those of the tranche, numbered among themselves.
+  const scope = { line, from: 20, to: 25, crowded: false, memory, itemRoom };
+  const shown = passItems(scope);
+  assert.ok(shown.length < 120 && shown.length > 10);
+  assert.ok(shown.includes(items[7]) && shown.includes(items[50]));
+  const request = memoryRequest(scope);
+  assert.match(request, new RegExp("Éléments actifs de la mémoire \\(les " + shown.length + " plus utiles ici, sur 120\\)"));
+  const e = shown.indexOf(items[50]) + 1;
+  const { ops } = parsePass(`<operation op="invalider" element="E${e}"><raison>x</raison><citation message="22">le serveur Hetzner tient-il la charge</citation></operation>`, scope);
+  assert.equal(ops[0].target, items[50].id, "E${n} names an item as shown");
+  // A long message before the tranche is cut as it is shown, and what is not shown cannot be quoted.
+  const after = memoryRequest({ line, from: 6, to: 10, crowded: false });
+  assert.match(after, /<message n="5"[^>]*>\nRéponse 5 (mot ){100,}[^<]*\[…\]\n<\/message>/);
+  assert.equal(parsePass(`<operation op="ajouter" nature="fait"><texte>T</texte><citation message="5">${"mot ".repeat(1_900).trim()}</citation></operation>`, { line, from: 6, to: 10, crowded: false }).ops.length, 0);
+});
+
+test("too many items: read again alone, merged or set aside when the check finds it faithful, undone as a pass", () => {
+  const { needsConsolidation, consolidationItems, consolidationRequest, parseConsolidation, verifyConsolidation, applyConsolidation, undoPass, newItem, liveItems, CONSOLIDATE_AT } = modules["data/memory"];
+  const items = Array.from({ length: CONSOLIDATE_AT + 1 }, (_, index) => newItem({ kind: "fait", text: "Fait numéro " + index, by: "engine", holder: "ai" }));
+  const note = newItem({ kind: "decision", text: "Ma note" });
+  const memory = { items: [...items, note], proposals: [], distilledUpTo: "m9", updatedAt: at };
+  assert.equal(needsConsolidation(memory), true);
+  assert.equal(needsConsolidation({ ...memory, items: items.slice(1) }), false, "pinned items do not count");
+  const shown = consolidationItems(memory);
+  assert.equal(shown.includes(note), false, "a pinned item is never merged");
+  assert.match(consolidationRequest(shown), /E1 \(Fait établi, proposé par l’IA, non décidé\) : Fait numéro 0/);
+  const ops = parseConsolidation(`<fusion elements="E1,E2" nature="fait"><texte>Faits numéro 0 et 1</texte></fusion>
+<fusion elements="E2,E3"><texte>Déjà fusionné</texte></fusion>
+<fusion elements="E4"><texte>Seul</texte></fusion>
+<depasse element="E5" par="E6"><raison>Le 6 le remplace.</raison></depasse>`, shown);
+  assert.deepEqual(ops.map(op => [op.op, op.items.length]), [["merge", 2], ["outdated", 1]]);
+  assert.match(verifyConsolidation(ops, shown), /V1 : Faits numéro 0 et 1\n  Énoncé d’origine : « Fait numéro 0 »\n  Énoncé d’origine : « Fait numéro 1 »/);
+  const pass = applyConsolidation(memory, ops, { engine: "Qwen", order: ["m1", "m9"], refused: 0 });
+  const merged = memory.items.find(item => item.text === "Faits numéro 0 et 1");
+  assert.equal(merged.holder, "ai");
+  assert.deepEqual([items[0].state, items[0].replacedBy, items[1].state, items[4].state], ["replaced", merged.id, "replaced", "aside"]);
+  assert.equal(pass.kind, "consolidation");
+  assert.equal(memory.distilledUpTo, "m9");
+  undoPass(memory, pass.id);
+  assert.deepEqual([items[0].state, items[1].state, items[4].state], ["active", "active", "active"], "both merged items given back");
+  assert.equal(liveItems(memory).some(item => item.id === merged.id), false);
+  assert.equal(memory.distilledUpTo, "m9", "the coverage stays");
+});
+
+test("at sending, a large memory keeps to its share: the passages recalled for the question keep their room", () => {
+  const { planSend, newItem, tokensOf } = modules["data/memory"];
+  const line = lineOf(30, 700);
+  line[2].content = "Le budget mensuel est fixé à 4 200 euros pour l’hébergement.";
+  const items = Array.from({ length: 200 }, (_, index) => newItem({ kind: "fait", text: "Fait " + index + " " + "long ".repeat(30), by: "engine" }));
+  const plan = planSend({ line, question: "Quel budget mensuel pour l’hébergement ?", memory: { items, proposals: [], updatedAt: at }, budget: 6_144 });
+  assert.ok(tokensOf(plan.memoryText) <= 6_144 * 0.35 + 200, "the memory within its share: " + tokensOf(plan.memoryText));
+  assert.deepEqual(plan.recalled.map(each => each.number), [3]);
+  assert.ok(plan.fits);
+});
+
 test("the coverage never goes back: a later pass on an earlier tranche leaves it where it is", () => {
   const { applyPass, covers } = modules["data/memory"];
   const line = lineOf(4, 20);
