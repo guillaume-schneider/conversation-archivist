@@ -149,7 +149,7 @@ export class DeepSeekAdapter extends WebDomAdapter {
   provider = "deepseek" as const;
   protected turns: TurnSelectors = {
     user: markedUser + ', .fbb737a4 > .ds-collapsible-text, .user-message',
-    assistant: markedAssistant + ', .ds-assistant-message-main-content',
+    assistant: markedAssistant + ', .ds-assistant-message-main-content, [item-key] .ds-markdown:not(.ds-think-content *, .ds-collapsible-text *, .user-message *, [data-message-author-role="user"] *)',
     userContent: '.ds-collapsible-text, [data-testid="message-content"]',
     assistantContent: '.ds-assistant-message-main-content, [data-testid="message-content"]',
     sources

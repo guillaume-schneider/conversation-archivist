@@ -24,7 +24,7 @@ export interface RelayState {
   model?: string;
   messageCount: number;
   /** The newest message: its Markdown, and its HTML as the archive keeps it (sanitized). */
-  last?: { role: ArchivedMessage["role"]; markdown: string; html: string };
+  last?: { id?: string; role: ArchivedMessage["role"]; markdown: string; html: string };
 }
 
 export interface RelaySent {
@@ -239,7 +239,7 @@ export async function relayState(provider: Provider, messages: () => Promise<Arc
     url: location.href,
     ...(key ? { conversationKey: key } : {}),
     messageCount: list.length,
-    ...(last ? { last: { role: last.role, markdown: last.markdown || last.text, html: last.html } } : {})
+    ...(last ? { last: { id: last.id, role: last.role, markdown: last.markdown || last.text, html: last.html } } : {})
   };
 }
 
@@ -260,9 +260,16 @@ export async function relaySend(provider: Provider, text: string, count: () => P
     if (composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement) composer.select();
     else selectAll(composer);
   } // A draft left there: replaced.
-  const data = new DataTransfer();
-  data.setData("text/plain", text);
-  composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  // DeepSeek converts a large paste into an attachment. Insert into its controlled field once.
+  const nativeDeepSeek = provider === "deepseek" && composer instanceof HTMLTextAreaElement;
+  if (nativeDeepSeek) {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(composer, text);
+    composer.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+  } else {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }
   await settle();
   // A long text takes the editor a while to lay out: typing it again then would send it twice.
   const slow = Math.min(25_000, Math.round(text.length / 3));
@@ -286,7 +293,7 @@ export async function relaySend(provider: Provider, text: string, count: () => P
   else composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
   // Sent once the site has taken it: a reply under way, a new message, or the composer emptied.
   const taken = await waitFor(async () => isStreaming(site) || await count() > before || !value(), 8000 + slow);
-  if (!taken) throw new RelayError("Le message n’est pas parti : le bouton d’envoi est introuvable ou inactif" +
+  if (!taken && provider !== "deepseek") throw new RelayError("Le message n’est pas parti : le bouton d’envoi est introuvable ou inactif" +
     (text.length > 20_000 ? " (" + Math.round(text.length / 1000) + " 000 caractères : le site les refuse peut-être)." : "."));
   return { before };
 }

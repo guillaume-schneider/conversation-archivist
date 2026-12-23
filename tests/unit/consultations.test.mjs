@@ -3,6 +3,15 @@ import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
 import { build } from "vite";
 import { JSDOM } from "jsdom";
+import { loadModule } from "./bundle.mjs";
+
+test("large joined contexts keep the question in the readable prefix", async () => {
+  const { voiceQuestion } = await loadModule("data/consultations");
+  const context = "x".repeat(98_000);
+  const prompt = voiceQuestion("Quel prototype ?", { joined: [{ label: "Conversation", text: context }] });
+  assert.ok(prompt.startsWith("Question\nQuel prototype ?"));
+  assert.ok(prompt.endsWith(context));
+});
 
 const bundle = await build({
   configFile: false, logLevel: "silent",
@@ -18,7 +27,7 @@ const noop = () => {};
 const relay = site => ({ id: "relay:" + site, name: site, kind: "relay", site });
 const to = (...names) => names.map(relay);
 const done = site => ({
-  status: "done", markdown: site,
+  status: "done", markdown: site, messageId: site + "-reply",
   update: { status: "updated", update: { summary: { key: site, url: "https://example.org/" + site } } }
 });
 
@@ -47,6 +56,7 @@ test("parallel send, partial failure, independent follow-up after reload", async
   const [restored] = await listConsultations();
   assert.deepEqual(restored.turns[0].answers.map(a => a.state), ["saved", "failed", "saved"]);
   assert.equal(restored.turns[0].answers[1].markdown, "draft");
+  assert.equal(restored.turns[0].answers[0].source.messageId, "gemini-reply");
   assert.deepEqual(restored.turns[0].answers.map(a => a.engine?.id), ["relay:gemini", "relay:claude", "relay:chatgpt"]);
   await new ConsultationRun(open).send(restored, "private", to("gemini"), noop, noop);
   await new ConsultationRun(open).send(restored, "group", to("gemini", "chatgpt"), noop, noop);

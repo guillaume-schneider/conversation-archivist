@@ -40,6 +40,10 @@ async function archivedHtml(answer: Answer) {
   const archive = await read;
   if (!archive) return;
   const message = sourceMessage(archive, answer);
+  if (!message && answer.source?.messageId && archive.provider === (answer.site ?? "brinfolio")) {
+    const original = archive.messages.find(each => each.id === answer.source?.messageId && each.role === "assistant");
+    if (original) return { archive, id: original.id, html: "" };
+  }
   if (message) return { archive, id: message.id, html: sanitizeHtml(messageHtml(message, archive.icons)) };
 }
 
@@ -58,13 +62,14 @@ export function streamAnswer(body: HTMLElement, answer: Answer, measure?: () => 
     if (html) body.innerHTML = html;
     else if (writer || !body.hasChildNodes()) body.replaceChildren(renderMarkdown(answer.markdown, document, WHOLE));
     if (match) {
-      bindAnswerBrins(article, match.archive, match.id);
+      if (match.html) bindAnswerBrins(article, match.archive, match.id);
       const link = article.querySelector<HTMLAnchorElement>(".compare-actions > a");
       if (link) {
         link.href = "?" + new URLSearchParams({ key: match.archive.key, m: match.id });
-        link.textContent = "Voir le message";
+        link.textContent = match.html ? "Voir le message" : "Voir le message actuel";
       }
-    } else if (answer.state === "saved") {
+    }
+    if (!match?.html && answer.state === "saved") {
       const status = article.querySelector("small[role=status]");
       if (status) status.textContent = "Copie conservée · source modifiée ou indisponible";
     }

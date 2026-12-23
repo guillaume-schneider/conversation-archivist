@@ -17,7 +17,7 @@ export type RelayProgress =
   | { phase: "writing"; markdown: string; html: string };
 
 export type RelayOutcome =
-  | { status: "done"; markdown: string; update: RefreshOutcome }
+  | { status: "done"; markdown: string; messageId?: string; update: RefreshOutcome }
   | { status: "failed"; reason: string; markdown?: string }
   | { status: "stopped"; markdown?: string };
 
@@ -133,11 +133,12 @@ export class RelaySession extends RefreshSession {
     this.busy = true;
     this.stopped = false;
     let markdown: string | undefined;
+    let messageId: string | undefined;
     try {
       const tabId = await this.connect(progress);
       if (tabId === undefined) return this.stopped ? { status: "stopped" } : { status: "failed", reason: "conversation introuvable ou connexion requise" };
       progress({ phase: "sending" });
-      const newGemini = this.archive.provider === "gemini" && !this.archive.key;
+      const freshPartialThread = ["gemini", "deepseek"].includes(this.archive.provider) && !this.archive.key;
       const { before } = await this.send<RelaySent>(tabId, { type: "ARCHIVIST_RELAY_SEND", text });
       progress({ phase: "waiting" });
       const started = Date.now();
@@ -153,7 +154,7 @@ export class RelaySession extends RefreshSession {
           this.archive.url = state.url;
         }
         // On a fresh Gemini page the response may be readable before the query is.
-        const replyOnly = newGemini && before === 0 && !!state.conversationKey && state.messageCount === 1;
+        const replyOnly = freshPartialThread && before === 0 && !!state.conversationKey && state.messageCount === 1;
         const answered = (state.messageCount >= before + 2 || replyOnly) && state.last?.role === "assistant";
         if (!answered) {
           // A site still thinking (its stop button showing) is waited for, as long as a reply may take.
@@ -164,6 +165,7 @@ export class RelaySession extends RefreshSession {
           continue;
         }
         markdown = state.last!.markdown;
+        messageId = state.last!.id;
         progress({ phase: "writing", markdown, html: state.last!.html });
         // Done once the site stops writing and the text has held still for a while.
         if (state.streaming || markdown !== previous || !markdown.trim()) quiet = undefined;
@@ -177,7 +179,7 @@ export class RelaySession extends RefreshSession {
         this.archive.key = update.update.summary.key;
         this.archive.url = update.update.summary.url;
       }
-      return { status: "done", markdown, update };
+      return { status: "done", markdown, update, ...(messageId ? { messageId } : {}) };
     } catch (error) {
       this.ready = false;
       return { status: "failed", reason: error instanceof Error ? error.message : String(error), ...(markdown ? { markdown } : {}) };

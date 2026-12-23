@@ -167,7 +167,7 @@ export class ConsultationRun {
         } else if (result.status === "done") {
           if (result.update.status === "updated") {
             const { key, url } = result.update.update.summary;
-            answer.source = { key, url };
+            answer.source = { key, url, ...(result.messageId ? { messageId: result.messageId } : {}) };
             answer.state = "saved";
             const archive = await readArchive(key).catch(() => undefined);
             const last = archive?.messages.at(-1);

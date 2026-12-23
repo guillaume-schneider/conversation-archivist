@@ -12,6 +12,10 @@ export interface JoinedBlock {
 /** The question as a voice reads it: its memory and blocks first, each under its name. */
 export function voiceQuestion(question: string, answer: Pick<Answer, "initialMemory" | "joined">): string {
   const blocks = [answer.initialMemory, ...(answer.joined ?? []).map(block => block.text)].filter((each): each is string => !!each?.trim());
+  // Keep the request visible even when a site reads only the beginning of a large context.
+  if (blocks.reduce((total, block) => total + block.length, 0) > 20_000) {
+    return ["Question\n" + question, "Contexte joint", ...blocks.map(each => each.trim())].join("\n\n");
+  }
   return blocks.length ? [...blocks.map(each => each.trim()), "Question\n" + question].join("\n\n") : question;
 }
 

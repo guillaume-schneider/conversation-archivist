@@ -9,7 +9,7 @@ const { readMenu, pickers, relayConnection, relaySend, relayModels, relayChooseP
 const { validTurn } = await loadModule("sync/consultations");
 
 const cases = [
-  ["deepseek", "https://chat.deepseek.com/a/chat/s/abc", '<div item-key="1" class="fbb737a4"><div class="ds-collapsible-text">Question</div></div><div item-key="2"><div class="ds-think-content"><div class="ds-markdown">Raisonnement</div></div><div class="ds-markdown ds-assistant-message-main-content"><p>Réponse <a class="citation" href="https://example.org/article">[1]</a></p></div></div>', '<textarea id="chat-input"></textarea>'],
+  ["deepseek", "https://chat.deepseek.com/a/chat/s/abc", '<div item-key="1" class="fbb737a4"><div class="ds-collapsible-text">Question</div></div><div item-key="2"><div class="ds-think-content"><div class="ds-markdown">Raisonnement</div></div><div class="ds-markdown"><p>Réponse <a class="citation" href="https://example.org/article">[1]</a></p></div></div>', '<textarea id="chat-input"></textarea>'],
   ["perplexity", "https://www.perplexity.ai/search/abc", '<div data-testid="query"><div class="whitespace-pre-line text-pretty break-words">Question</div></div><div data-testid="answer"><div class="prose text-pretty dark:prose-invert"><p>Réponse <a class="citation" href="https://example.org/article">[1]</a></p></div></div>', '<div id="ask-input" contenteditable="true"></div>'],
   ["mistral", "https://chat.mistral.ai/chat/abc", '<div data-message-author-role="user"><div class="markdown">Question</div></div><div data-message-author-role="assistant"><div class="markdown"><p>Réponse <a class="citation" href="https://example.org/article">[1]</a></p></div></div>', '<div class="ProseMirror" contenteditable="true"></div>']
 ];
@@ -91,6 +91,8 @@ test("DeepSeek textarea input and its DeepThink control are verified without pri
   globalThis.ClipboardEvent = class extends w.Event { constructor(type, init) { super(type, init); } };
   t.after(() => { globalThis.DataTransfer = oldTransfer; globalThis.ClipboardEvent = oldClipboard; });
   const composer = w.document.querySelector("textarea");
+  let pasteCount = 0;
+  composer.onpaste = () => { pasteCount++; };
   let sent = "";
   w.document.querySelector('[aria-label="Send message"]').onclick = () => { sent = composer.value; composer.value = ""; };
   const thinking = w.document.querySelector("[aria-pressed]");
@@ -100,4 +102,5 @@ test("DeepSeek textarea input and its DeepThink control are verified without pri
   assert.equal((await relayModels("deepseek")).power.current, "DeepThink (R1)");
   assert.equal((await relaySend("deepseek", "Une question", async () => 0)).before, 0);
   assert.equal(sent, "Une question");
+  assert.equal(pasteCount, 0);
 });
