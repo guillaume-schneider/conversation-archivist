@@ -34,6 +34,8 @@ import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
 import { estimateTokens, exportForAi, exportManyForAi, providerNames } from "../export/ai-exporter";
+import { excerptFilenameSuffix, excerptLabel, sliceArchive } from "../export/partial-export";
+import { attachExportPicker } from "./export-picker";
 import { folioForAi, folioMarkdown, folioSections } from "../export/folio-exporter";
 import { offlineHtml, type Asset } from "../export/offline-assets";
 import { exportZip, textEntry, writeStoredZip, zipEntries, type ZipEntry } from "../export/zip-exporter";
@@ -2934,15 +2936,17 @@ function analystAppendix(dialogue: Analysis): string {
 
 const tokenCount = (text: string) => "≈ " + estimateTokens(text).toLocaleString("fr-FR") + " tokens";
 
-async function runExport(key: string, format: Format, button: HTMLButtonElement, withAnalyst = false): Promise<void> {
+async function runExport(key: string, format: Format, button: HTMLButtonElement, withAnalyst = false, numbers?: number[]): Promise<void> {
   button.disabled = true;
   const label = button.textContent;
   button.textContent = "Préparation…";
   try {
-    const { archive, files } = await load(key);
-    const base = archiveBaseName(new Date(archive.updatedAt), archive.provider, archive.conversation.title);
+    const { archive: full, files } = await load(key);
+    const { archive, excerpt, partial } = numbers?.length ? sliceArchive(full, numbers) : { archive: full, excerpt: undefined, partial: false };
+    const base = archiveBaseName(new Date(archive.updatedAt), archive.provider, archive.conversation.title) + (excerpt ? excerptFilenameSuffix(excerpt) : "");
     const dialogue = withAnalyst ? (await analysisRecords()).find(row => row.key === key && !row.deleted) : undefined;
     const appendix = dialogue ? analystAppendix(dialogue) : "";
+    const scopeText = excerpt ? " (" + excerptLabel(excerpt).replace(/^Extrait : /, "") + ")" : "";
     if (format === "zip") {
       // Its folder goes with it, so that importing it elsewhere files it in the same one.
       const folder = folderOf(archive, await listFolders());
@@ -2955,23 +2959,23 @@ async function runExport(key: string, format: Format, button: HTMLButtonElement,
           if (held) extra.push(...await zipEntries(held.archive, base + "-analyste" + (n ? "-" + (n + 1) : ""), true, assets(held.archive, held.files)));
         }
       }
-      save(base + ".zip", "application/zip", await exportZip(archive, base, true, assets(archive, files), false, extra));
+      save(base + ".zip", "application/zip", await exportZip(archive, base, true, assets(archive, files), false, extra, excerpt));
     }
-    if (format === "markdown") save(base + ".md", "text/markdown", exportMarkdown(archive) + appendix);
+    if (format === "markdown") save(base + ".md", "text/markdown", exportMarkdown(archive, excerpt) + appendix);
     if (format === "ai") {
-      const text = exportForAi(archive) + appendix;
+      const text = exportForAi(full, excerpt ? { numbers: excerpt.numbers } : undefined) + appendix;
       save(base + ".ia.md", "text/markdown", text);
-      confirmation("Format IA enregistré · " + tokenCount(text) + ".");
+      confirmation((partial ? "Extrait au format IA enregistré" : "Format IA enregistré") + scopeText + " · " + tokenCount(text) + ".");
     }
     if (format === "ai-copy") {
-      const text = exportForAi(archive) + appendix;
+      const text = exportForAi(full, excerpt ? { numbers: excerpt.numbers } : undefined) + appendix;
       await navigator.clipboard.writeText(text);
-      confirmation("Conversation copiée au format IA · " + tokenCount(text) + ". Collez-la dans une conversation avec une IA.");
+      confirmation((partial ? "Extrait copié au format IA" : "Conversation copiée au format IA") + scopeText + " · " + tokenCount(text) + ". Collez-la dans une conversation avec une IA.");
     }
-    if (format === "json") save(base + ".json", "application/json", exportJson(archive));
+    if (format === "json") save(base + ".json", "application/json", exportJson(archive, excerpt));
     if (format === "html") {
       // One self-contained file: images travel inside it as data URLs.
-      const page = offlineHtml(relinked(archive, files, file => "data:" + file.mime + ";base64," + bytesToBase64(new Uint8Array(file.bytes))));
+      const page = offlineHtml(relinked(archive, files, file => "data:" + file.mime + ";base64," + bytesToBase64(new Uint8Array(file.bytes))), excerpt);
       save(base + ".html", "text/html", page);
     }
   } catch (error) {
@@ -4540,6 +4544,11 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     const template = (byId("row") as HTMLTemplateElement).content;
     const exporter = template.querySelector(".export")!.cloneNode(true) as HTMLElement;
     wireExporter(exporter, key);
+    endExportPick?.();
+    endExportPick = attachExportPicker(exporter, {
+      root, archive,
+      onExport: (format, numbers, button, withAnalyst) => runExport(key, format as Format, button, withAnalyst, numbers)
+    });
     folders = await listFolders();
     let filed: { key: string; folderId?: string } = archive;
     showChip(byId("reader-folder"), folderOf(filed, folders));
@@ -4667,7 +4676,12 @@ function analystMemory(key: string): AnalystMemoryContext {
   };
 }
 
+/** Active partial-export message picker in the reader, if any. */
+let endExportPick: (() => void) | undefined;
+
 function closeReader(): void {
+  endExportPick?.();
+  endExportPick = undefined;
   closeReaderAnalyst();
   closeMemoryPanel();
   endBrins();

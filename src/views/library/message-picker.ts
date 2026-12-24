@@ -20,6 +20,8 @@ const styles = `
 .pick-bar-said small { display: block; font-size: 12px; color: var(--text-muted, #666); }
 .pick-bar button { padding: 7px 14px; font: 600 13.5px/1.2 system-ui, sans-serif; color: var(--text, #222); background: none; border: 1px solid var(--border, #ccc); border-radius: 10px; cursor: pointer; }
 .pick-bar button:hover:enabled { background: var(--hover, #f0f0f0); }
+.pick-bar select { height: 34px; padding: 0 10px; font: 500 13.5px/1.2 system-ui, sans-serif; color: var(--text, #222); background: var(--surface, #fff); border: 1px solid var(--border, #ccc); border-radius: 10px; cursor: pointer; }
+.pick-bar select:hover { border-color: var(--border-strong, #999); }
 .pick-bar .pick-join { color: white; background: var(--accent-solid, #1d6b4f); border-color: transparent; }
 .pick-bar .pick-join:hover:enabled { background: var(--accent-solid-hover, #155a41); }
 .pick-bar .pick-join:disabled { opacity: .5; cursor: default; }
@@ -34,6 +36,14 @@ export interface MessagePicker {
   done(numbers: number[]): void;
   /** Given up, or ended from outside. */
   ended?(): void;
+  /** Prompt shown when no message is ticked yet. */
+  prompt?: string;
+  /** Primary button label (defaults to « Joindre »). */
+  actionLabel?: string;
+  /** Extra controls placed in the bar before the action buttons. */
+  controls?: HTMLElement[];
+  /** Called whenever the selection changes. */
+  onChange?(numbers: number[], actionButton: HTMLButtonElement): void;
 }
 
 /** Starts choosing in the reader `root`; returns what ends it without joining anything. */
@@ -67,8 +77,8 @@ export function pickMessages(root: ShadowRoot, picker: MessagePicker): () => voi
   const join = document.createElement("button");
   join.type = "button";
   join.className = "pick-join";
-  join.textContent = "Joindre";
-  bar.append(said, cancel, join);
+  join.textContent = picker.actionLabel ?? "Joindre";
+  bar.append(said, ...(picker.controls ?? []), cancel, join);
   thread.append(bar);
 
   const boxes = articles.map(article => {
@@ -92,13 +102,14 @@ export function pickMessages(root: ShadowRoot, picker: MessagePicker): () => voi
     const numbers = [...chosen].sort((a, b) => a - b);
     said.replaceChildren();
     if (!numbers.length) {
-      said.append(Object.assign(document.createElement("strong"), { textContent: "Cliquez les messages à joindre" }),
+      said.append(Object.assign(document.createElement("strong"), { textContent: picker.prompt ?? "Cliquez les messages à joindre" }),
         Object.assign(document.createElement("small"), { textContent: "Maj+clic pour tous ceux entre deux. Échap pour annuler." }));
     } else {
       said.append(Object.assign(document.createElement("strong"), { textContent: numbers.length + (numbers.length > 1 ? " messages" : " message") }),
         " · " + picker.weigh(numbers));
     }
     join.disabled = !numbers.length;
+    picker.onChange?.(numbers, join);
   }
 
   function toggle(article: HTMLElement, range: boolean) {

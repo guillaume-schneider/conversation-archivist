@@ -16,10 +16,10 @@ export interface ExportedBrin {
   changed: boolean;
 }
 
-export function exportedBrins(archive: ConversationArchive): ExportedBrin[] {
+export function exportedBrins(archive: ConversationArchive, messageNumbers?: Map<string, number>): ExportedBrin[] {
   const brins = liveBrins(archive as { brins?: Brin[] });
   if (!brins.length) return [];
-  const numbers = new Map(archive.messages.map((message, index) => [message.id, index + 1]));
+  const numbers = messageNumbers ?? new Map(archive.messages.map((message, index) => [message.id, index + 1]));
   const thread = { messages: archive.messages, revisions: (archive as Partial<StoredArchive>).revisions ?? [] };
   return brins.map((brin, order) => {
     const place = locateBrin(brin, thread);
@@ -36,8 +36,8 @@ export function exportedBrins(archive: ConversationArchive): ExportedBrin[] {
 }
 
 /** The « Brins » section of the Markdown export, as lines; none without brins. */
-export function brinsMarkdown(archive: ConversationArchive): string[] {
-  const brins = exportedBrins(archive);
+export function brinsMarkdown(archive: ConversationArchive, messageNumbers?: Map<string, number>): string[] {
+  const brins = exportedBrins(archive, messageNumbers);
   if (!brins.length) return [];
   const lines = ["## Brins", ""];
   for (const { brin, message, changed } of brins) {
@@ -55,8 +55,8 @@ export function brinsMarkdown(archive: ConversationArchive): string[] {
 }
 
 /** The « Brins » section of the HTML page; "" without brins. */
-export function brinsHtml(archive: ConversationArchive): string {
-  const brins = exportedBrins(archive);
+export function brinsHtml(archive: ConversationArchive, messageNumbers?: Map<string, number>): string {
+  const brins = exportedBrins(archive, messageNumbers);
   if (!brins.length) return "";
   const items = brins.map(({ brin, message, changed }) => {
     const passage = escapeHtml(brin.quote.exact.trim()).replace(/\n/g, "<br>");

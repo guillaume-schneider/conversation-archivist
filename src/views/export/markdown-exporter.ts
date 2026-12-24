@@ -1,5 +1,6 @@
 import type { ConversationArchive, ArchivedMessage } from "../../data/schema";
 import { brinsMarkdown } from "./brins-export";
+import { excerptLabel, originalNumbersMap, type PartialExcerpt } from "./partial-export";
 import { renderMessage as rendered } from "../../render/render";
 
 /** The tags of a library archive, as a line of the header. */
@@ -8,7 +9,8 @@ function tagLine(archive: ConversationArchive): string[] {
   return tags?.length ? [`- Tags : ${tags.map(tag => "#" + tag).join(", ")}`] : [];
 }
 
-export function exportMarkdown(archive: ConversationArchive): string {
+export function exportMarkdown(archive: ConversationArchive, excerpt?: PartialExcerpt): string {
+  const numbers = originalNumbersMap(archive, excerpt);
   const lines = [
     `# ${archive.conversation.title}`,
     "",
@@ -16,11 +18,12 @@ export function exportMarkdown(archive: ConversationArchive): string {
     `- URL : ${archive.conversation.url}`,
     `- Export : ${archive.conversation.exportedAt}`,
     ...tagLine(archive),
+    ...(excerpt ? [`- ${excerptLabel(excerpt)}`] : []),
     "",
     "## Messages",
     "",
-    ...archive.messages.flatMap(renderMessage),
-    ...brinsMarkdown(archive)
+    ...archive.messages.flatMap((message, index) => renderMessage(message, excerpt?.numbers[index] ?? message.index + 1)),
+    ...brinsMarkdown(archive, numbers)
   ];
   if (archive.sources.length > 0) {
     lines.push("## Sources", "");
@@ -51,9 +54,9 @@ export function exportMarkdown(archive: ConversationArchive): string {
   return `${lines.join("\n")}\n`;
 }
 
-function renderMessage(message: ArchivedMessage): string[] {
+function renderMessage(message: ArchivedMessage, number: number): string[] {
   return [
-    `### ${message.index + 1}. ${message.role}${message.engine ? " (" + message.engine.name + ")" : ""}`,
+    `### ${number}. ${message.role}${message.engine ? " (" + message.engine.name + ")" : ""}`,
     "",
     rendered(message).markdown || message.text || "_Message vide ou non converti._",
     "",

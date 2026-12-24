@@ -11,12 +11,14 @@ import { escapeHtml } from "../../shared/utils";
 import { typedQuestionHtml } from "../../render/typed-markdown";
 import { brinsHtml } from "./brins-export";
 import { providerNames } from "./ai-exporter";
+import { excerptLabel, originalNumbersMap, type PartialExcerpt } from "./partial-export";
 import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
 import { activateReader, activateContent } from "./reader";
 import { renderMarkdown, WHOLE } from "../../shared/markdown-render";
 import { HELD, readCatchUp } from "../../data/held-conversations";
 
-export function exportHtml(archive: ConversationArchive): string {
+export function exportHtml(archive: ConversationArchive, excerpt?: PartialExcerpt): string {
+  const numbers = originalNumbersMap(archive, excerpt);
   const provider = providerNames[archive.provider];
   const roles = { user: "Vous", assistant: provider, system: "Système", tool: "Outil", unknown: "Message" };
   const title = escapeHtml(archive.conversation.title);
@@ -51,8 +53,9 @@ export function exportHtml(archive: ConversationArchive): string {
       ? geminiQuestion(renderMessage(message, archive.icons).html, message.rawHtml)
       : archive.provider === HELD ? heldHtml(message) : messageHtml(message, archive.icons);
     const typed = message.role === "user" ? catchUpHtml(message.text) ?? typedQuestionHtml(message.markdown || message.text, body) : undefined;
+    const displayNumber = excerpt?.numbers[index] ?? index + 1;
     return `<article id="${escapeHtml(message.id)}" class="message ${escapeHtml(message.role)}">
-      <header><strong>${escapeHtml(role)}</strong><span>№ ${index + 1}</span></header>
+      <header><strong>${escapeHtml(role)}</strong><span>№ ${displayNumber}</span></header>
       <section>${typed ?? (imageReferences(body, message.rawHtml, images, archivedUrls) || `<p>${escapeHtml(message.text)}</p>`)}</section>
       ${message.warnings.length ? `<footer>${message.warnings.map(escapeHtml).join(", ")}</footer>` : ""}
     </article>`;
@@ -61,6 +64,7 @@ export function exportHtml(archive: ConversationArchive): string {
     const label = escapeHtml(source.title || source.url || "Source " + (index + 1));
     return `<li>${source.url ? `<a href="${escapeHtml(source.url)}">${label}</a>` : label}</li>`;
   }).join("");
+  const countLabel = excerpt ? escapeHtml(excerptLabel(excerpt)) : `${archive.messages.length} messages`;
   return `<!doctype html>
 <html lang="fr"><head>
 <meta charset="utf-8">
@@ -72,13 +76,13 @@ ${readerSummary}
 <div class="thread">
   <div class="heading">
     <div class="meta"><a href="${escapeHtml(archive.conversation.url)}" target="_blank" rel="noopener noreferrer">${providerIcon(archive.provider)}${provider} ↗</a>
-    <span>${date}</span><span>${archive.messages.length} messages</span>
+    <span>${date}</span><span>${countLabel}</span>
     ${readingWidths}</div>
     <h1>${title}</h1>
 
   </div>
   ${messages}
-  ${brinsHtml(archive)}
+  ${brinsHtml(archive, numbers)}
   ${sources ? `<details><summary>Sources (${archive.sources.length})</summary><ol>${sources}</ol></details>` : ""}
   <dialog aria-label="Image agrandie"><button>Fermer ×</button></dialog>
 </div>

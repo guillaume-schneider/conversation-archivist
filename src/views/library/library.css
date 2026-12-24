@@ -333,6 +333,7 @@ main#list-view, main#settings-view { max-width: none; padding-inline: var(--page
 .export { display: inline-flex; }
 .export select { border-radius: 6px 0 0 6px; border-right: 0; }
 .export button { border-radius: 0 6px 6px 0; }
+.export .export-pick { margin-left: 6px; border-radius: 6px; }
 .actions .delete { color: var(--danger); border-color: var(--danger-line); }
 .actions .delete:hover { background: var(--danger-wash); }
 /* A row's actions: quiet text buttons; « ⋯ » opens the export and the link to the site. */
