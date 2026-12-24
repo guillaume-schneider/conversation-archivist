@@ -28,22 +28,101 @@ const brandMap: Partial<Record<ApiProviderId, Provider>> = {
   gemini: "gemini"
 };
 
-const extraIcons: Partial<Record<ApiProviderId, string>> = {
+const extraIcons: Partial<Record<ApiProviderId | "custom", string>> = {
   openrouter: '<svg class="provider-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 17h4l6-10h6M16 4l4 3-4 3M4 7h4l2 3.3M14 13.7l2 3.3h4M16 14l4 3-4 3"/></svg>',
   groq: '<svg class="provider-icon" viewBox="0 0 24 24" fill="none" stroke="#F55036" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 2L4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5z"/></svg>',
-  xai: '<svg class="provider-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3.5 3h3.6l13.4 18h-3.6L3.5 3zm13.9 0h3.1l-6.4 8.2-1.8-2.4L17.4 3zM3.5 21l6.4-8.2 1.8 2.4L6.6 21H3.5z"/></svg>'
+  xai: '<svg class="provider-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3.5 3h3.6l13.4 18h-3.6L3.5 3zm13.9 0h3.1l-6.4 8.2-1.8-2.4L17.4 3zM3.5 21l6.4-8.2 1.8 2.4L6.6 21H3.5z"/></svg>',
+  custom: '<svg class="provider-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="8" cy="15" r="4"/><path d="M11 12l8.5-8.5M16 7l3 3M14 9l2 2"/></svg>'
 };
 
-export function apiProviderIcon(id: ApiProviderId, size = 18): Element {
-  const brand = brandMap[id];
+export function apiProviderIcon(id: ApiProviderId | "custom", size = 18): Element {
+  const brand = id === "custom" ? undefined : brandMap[id];
   if (brand) return svg(providerIcon(brand), size);
-  const extra = extraIcons[id];
-  return svg(extra ?? extraIcons.openrouter!, size);
+  return svg(extraIcons[id] ?? extraIcons.custom!, size);
+}
+
+/** Suggested engine name when the user picks a provider in « Nouveau moteur ». */
+export function suggestedProviderEngineName(id: ApiProviderId): string {
+  const names: Record<ApiProviderId, string> = {
+    anthropic: "Claude API",
+    openai: "OpenAI API",
+    mistral: "Mistral API",
+    openrouter: "OpenRouter API",
+    groq: "Groq API",
+    deepseek: "DeepSeek API",
+    xai: "Grok API",
+    gemini: "Gemini API"
+  };
+  return names[id];
+}
+
+export interface ProviderPickerHandle {
+  element: HTMLElement;
+  setSelected(id: ApiProviderId | "custom"): void;
+}
+
+/**
+ * 3-column visual provider tile grid used in « Nouveau moteur → Une clé d’API ». Replaces the
+ * raw native <select> with branded cards showing which providers already have a shared key.
+ */
+export function renderProviderPicker(
+  keyedProviders: ReadonlySet<ApiProviderId>,
+  initial: ApiProviderId | "custom",
+  onSelect: (id: ApiProviderId | "custom") => void
+): ProviderPickerHandle {
+  const wrap = make("div", "provider-picker-wrap wide");
+  wrap.append(make("span", "provider-picker-label", "Fournisseur"));
+
+  const grid = make("div", "provider-picker");
+  grid.setAttribute("role", "radiogroup");
+  grid.setAttribute("aria-label", "Fournisseur");
+
+  const buttons = new Map<ApiProviderId | "custom", HTMLButtonElement>();
+  const items: { id: ApiProviderId | "custom"; label: string; ready?: boolean; sub?: string }[] = [
+    ...API_PROVIDERS.map(provider => ({
+      id: provider.id as ApiProviderId | "custom",
+      label: provider.label,
+      ready: keyedProviders.has(provider.id)
+    })),
+    { id: "custom", label: "Autre API", sub: "Adresse perso" }
+  ];
+
+  const setSelected = (id: ApiProviderId | "custom") => {
+    for (const [key, button] of buttons) button.setAttribute("aria-checked", String(key === id));
+  };
+
+  for (const item of items) {
+    const btn = make("button", "provider-tile");
+    btn.type = "button";
+    btn.dataset.providerTile = item.id;
+    btn.setAttribute("role", "radio");
+    btn.setAttribute("aria-checked", String(item.id === initial));
+
+    const icon = make("span", "provider-tile-icon");
+    icon.append(apiProviderIcon(item.id, 16));
+
+    const text = make("span", "provider-tile-text");
+    text.append(make("span", "provider-tile-name", item.label));
+    if (item.ready) text.append(make("span", "provider-tile-ready", "clé prête"));
+    else if (item.sub) text.append(make("span", "provider-tile-sub", item.sub));
+
+    btn.append(icon, text);
+    btn.addEventListener("click", () => {
+      setSelected(item.id);
+      onSelect(item.id);
+    });
+    buttons.set(item.id, btn);
+    grid.append(btn);
+  }
+
+  wrap.append(grid);
+  return { element: wrap, setSelected };
 }
 
 /**
  * Settings section listing normalized API providers using the exact same heading, responsive
  * card grid (.engine-list), cards (.engine-item), and brand icons as the engine groups above.
+ * Collapses cleanly when no provider key is set yet so the empty state stays uncluttered.
  */
 export function renderProviderKeysSection(
   keyedProviders: ReadonlySet<ApiProviderId>,
@@ -52,9 +131,14 @@ export function renderProviderKeysSection(
   const section = make("section", "provider-keys-section");
   section.dataset.providerKeys = "true";
 
+  const disclosure = make("details", "provider-keys-disclosure");
+  if (keyedProviders.size > 0) disclosure.open = true;
+
+  const summary = make("summary", "provider-keys-summary");
   const title = make("h4", "pane-sub engine-group-title", "Clés d’API par fournisseur");
   title.id = "engine-group-provider-keys";
   title.append(make("span", "pane-count", keyedProviders.size + " / " + API_PROVIDERS.length));
+  summary.append(title);
 
   const list = make("ul", "engine-list provider-keys-list");
   list.setAttribute("aria-labelledby", title.id);
@@ -168,6 +252,7 @@ export function renderProviderKeysSection(
     "Une clé renseignée ici est partagée par tous vos moteurs du même fournisseur, sauf si un moteur définit sa propre clé."
   );
 
-  section.append(title, list, feedback, note);
+  disclosure.append(summary, list, feedback, note);
+  section.append(disclosure);
   return section;
 }

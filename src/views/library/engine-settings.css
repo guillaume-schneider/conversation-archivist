@@ -44,8 +44,8 @@
 /* The form, in place of the list. */
 .engine-form { display: grid; gap: 18px; max-width: 720px; padding: 22px 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
 .engine-form-title { margin: 0; font: 500 19px/1.25 Georgia, serif; color: var(--text-strong); }
-.engine-genres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-@media (max-width: 620px) { .engine-genres { grid-template-columns: minmax(0, 1fr); } }
+.engine-genres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 720px) { .engine-genres { grid-template-columns: minmax(0, 1fr); } }
 .engine-genre { position: relative; display: grid; grid-template-columns: 20px 1fr; gap: 10px; align-items: start; padding: 12px 14px; color: var(--text-muted); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; cursor: pointer; transition: border-color .12s, background .12s; }
 .engine-genre[hidden] { display: none; }
 .engine-genre input { position: absolute; opacity: 0; pointer-events: none; }

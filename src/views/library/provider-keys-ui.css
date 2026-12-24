@@ -1,6 +1,13 @@
 /* Matches « Sur vos comptes » and « Sur cette machine »: same heading, grid, and .engine-item cards. */
 .provider-keys-section { margin-top: 22px; }
-.provider-keys-section .engine-group-title { margin-top: 0; }
+.provider-keys-disclosure { margin: 0; padding: 0; border: 0; background: none; }
+.provider-keys-summary { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 4px 0; cursor: pointer; list-style: none; user-select: none; }
+.provider-keys-summary::-webkit-details-marker { display: none; }
+.provider-keys-summary::before { content: "▸"; color: var(--text-muted); font-size: 11px; line-height: 1; transition: transform .12s; }
+.provider-keys-disclosure[open] > .provider-keys-summary::before { transform: rotate(90deg); }
+.provider-keys-summary:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 3px; border-radius: 6px; }
+.provider-keys-summary .engine-group-title { margin: 0; display: inline-flex; align-items: center; gap: 8px; }
+.provider-keys-disclosure:not([open]) > .provider-keys-summary { margin-bottom: 0; }
 .provider-key-row.is-editing { border-color: var(--accent-line); }
 .provider-key-editor { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; margin-top: 2px; border-top: 1px solid var(--border); }
 .provider-key-editor[hidden] { display: none; }
@@ -9,3 +16,53 @@
 .provider-keys-note { margin: 10px 0 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.45; }
 .provider-key-feedback:empty { display: none; }
 .provider-key-feedback { margin: 8px 0 0; color: var(--warning); font-size: 12.5px; }
+
+/* 3-column provider tile picker inside « Nouveau moteur → Une clé d’API ». */
+.provider-picker-wrap { display: grid; gap: 7px; }
+.provider-picker-wrap[hidden] { display: none; }
+.provider-picker-label { color: var(--text-strong); font-size: 13px; font-weight: 600; }
+.provider-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 620px) { .provider-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.provider-tile {
+  position: relative; display: flex; align-items: center; gap: 10px; min-width: 0;
+  padding: 9px 11px; text-align: left; color: var(--text-strong);
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px;
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+.provider-tile:hover { background: var(--hover); }
+.provider-tile:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.provider-tile[aria-checked="true"] { background: var(--accent-wash); border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line); }
+.provider-tile-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--text-muted); background: var(--sunken); border: 1px solid var(--border); border-radius: 8px; }
+.provider-tile[aria-checked="true"] .provider-tile-icon { background: var(--surface); border-color: var(--accent-line); }
+.provider-tile-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.provider-tile-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.provider-tile-ready { color: var(--accent); font-size: 11px; font-weight: 600; }
+.provider-tile-sub { color: var(--text-muted); font-size: 11px; font-weight: 400; }
+
+/* Unified key sharing banner & checkbox inside the engine form. */
+.engine-shared-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  padding: 10px 12px; color: var(--text-strong); background: var(--accent-wash);
+  border: 1px solid var(--accent-line); border-radius: 9px; font-size: 13px;
+}
+.engine-shared-banner[hidden] { display: none; }
+.engine-shared-toggle { padding: 4px 10px; color: var(--accent); background: var(--surface); border: 1px solid var(--accent-line); border-radius: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.engine-shared-toggle:hover { background: var(--hover); }
+.engine-share-check { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 12.5px; font-weight: 400; cursor: pointer; }
+.engine-share-check[hidden] { display: none; }
+.engine-share-check input { width: 15px; height: 15px; accent-color: var(--accent-solid); }
+
+/* Collapsible advanced options (address, prices, monthly cap). */
+.engine-advanced { padding-top: 12px; border-top: 1px solid var(--border); }
+.engine-advanced[hidden] { display: none; }
+.engine-advanced-summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; color: var(--text-muted); font-size: 12.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; user-select: none; }
+.engine-advanced-summary::-webkit-details-marker { display: none; }
+.engine-advanced-summary::before { content: "▸"; font-size: 11px; transition: transform .12s; }
+.engine-advanced[open] > .engine-advanced-summary::before { transform: rotate(90deg); }
+.engine-advanced-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-top: 12px; }
+@media (max-width: 620px) { .engine-advanced-grid { grid-template-columns: minmax(0, 1fr); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .provider-keys-summary::before, .provider-tile, .engine-advanced-summary::before { transition: none; }
+}

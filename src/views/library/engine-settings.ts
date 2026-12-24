@@ -2,11 +2,11 @@ import "./engine-settings.css";
 import { deleteEngine, engineRecords, listEngines, saveEngine } from "../../data/engines";
 import { sites, type Site } from "../../data/consultations";
 import { capabilities, defaultUrls, directApis, engineKinds, implicitEngines, isDirectApi, relayEngine, type Engine } from "../../engines/engine";
-import { apiProviderById, apiProviderForUrl, openAiApiProviders, type ApiProviderId } from "../../engines/api-providers";
-import { engineKey, engineKeySource, forgetEngineKey, keyedEngines, keyedProviders, providerKeyForUrl, setEngineKey } from "../../engines/keys";
+import { API_PROVIDERS, apiProviderById, apiProviderForUrl, type ApiProviderId } from "../../engines/api-providers";
+import { engineKey, engineKeySource, forgetEngineKey, keyedEngines, keyedProviders, providerKeyForUrl, setEngineKey, setProviderKey } from "../../engines/keys";
 import { costOf, monthOf, usageOf, type MonthUsage } from "../../data/engine-usage";
 import { openDraft } from "./engines";
-import { renderProviderKeysSection } from "./provider-keys-ui";
+import { renderProviderKeysSection, renderProviderPicker, suggestedProviderEngineName } from "./provider-keys-ui";
 import { engineGroup, engineIcon, groupTitles, strokeIcon, type EngineGroup } from "./who-answers";
 import { providerStatusLabel, verifyProvider } from "./provider-status";
 
@@ -90,12 +90,11 @@ const groupNotes: Record<EngineGroup, { empty: string; add: string; genre: Genre
   api: { empty: "Aucune API. Avec votre clé : Anthropic, OpenAI, Mistral, OpenRouter… Les tokens sont comptés.", add: "Ajouter une API", genre: "anthropic" }
 };
 
-/** The kinds the form offers, as tiles. */
-const genreTiles: { genre: Genre; title: string; text: string; icon: () => Element }[] = [
-  { genre: "relay", title: "Un site", text: "Claude, ChatGPT ou Gemini avec votre compte, un modèle et une puissance fixés", icon: () => strokeIcon("site", 20) },
-  { genre: "local", title: "Un modèle local", text: "Ollama, LM Studio… sur cette machine, rien ne sort", icon: () => strokeIcon("local", 20) },
-  { genre: "api", title: "Une API compatible OpenAI", text: "OpenAI, Mistral, OpenRouter… avec votre clé", icon: () => strokeIcon("api", 20) },
-  { genre: "anthropic", title: "L’API d’Anthropic", text: "Claude par l’API, avec votre clé", icon: () => engineIcon({ id: "", name: "", kind: "anthropic" }, 20) }
+/** The kinds the form offers, as 3 simple tiles: protocol details are inferred from the provider. */
+const genreTiles: { genre: Exclude<Genre, "anthropic">; title: string; text: string; icon: () => Element }[] = [
+  { genre: "relay", title: "Un site", text: "Claude, ChatGPT, Gemini… avec votre compte", icon: () => strokeIcon("site", 20) },
+  { genre: "local", title: "Un modèle local", text: "Ollama, LM Studio… sur cette machine", icon: () => strokeIcon("local", 20) },
+  { genre: "api", title: "Une clé d’API", text: "Anthropic, OpenAI, Mistral, OpenRouter…", icon: () => strokeIcon("api", 20) }
 ];
 
 const count = (n: number) => n.toLocaleString("fr-FR");
@@ -239,9 +238,11 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
       tiles.append(tile);
       return radio;
     });
-    const genre = () => kind.value as Genre;
-    const needsKey = () => genre() === "api" || genre() === "anthropic";
+    const genre = (): Genre => kind.value as Genre;
+    const isApi = () => genre() === "api" || genre() === "anthropic";
+    const needsKey = () => isApi();
     const nameInput = input(engine?.name, "Opus · High sur Claude");
+    let lastAutoName = "";
     const site = make("select");
     for (const [key, label] of Object.entries(sites)) site.add(new Option(label, key));
     site.value = engine?.site ?? "claude";
@@ -249,43 +250,24 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const url = input(engine?.url ?? defaultUrls.local, defaultUrls.local);
     url.maxLength = 300;
     const providerSelect = make("select");
-    for (const spec of openAiApiProviders()) providerSelect.add(new Option(spec.label, spec.id));
+    for (const spec of API_PROVIDERS) providerSelect.add(new Option(spec.label, spec.id));
     providerSelect.add(new Option("Autre (adresse personnalisée)", "custom"));
-    const matchedInitial = apiProviderForUrl(engine?.url ?? defaultUrls.openai);
-    providerSelect.value = matchedInitial && matchedInitial.kind === "openai" ? matchedInitial.id : "custom";
-    const providerField = field("Fournisseur", providerSelect);
-    const keyHint = make("p", "settings-hint engine-note wide");
-    const updateKeyHint = () => {
-      const spec = apiProviderForUrl(url.value.trim());
-      if (!needsKey()) {
-        keyHint.textContent = "";
-        return;
-      }
-      if (spec && providerKeys.has(spec.id)) {
-        keyHint.textContent = "Clé partagée " + spec.label + " détectée sur cet appareil : laissez vide pour l’utiliser, ou saisissez une clé dédiée.";
-      } else if (spec) {
-        keyHint.textContent = "Astuce : enregistrez la clé dans « Clés d’API par fournisseur » pour la partager entre tous vos moteurs " + spec.label + ".";
-      } else {
-        keyHint.textContent = "";
-      }
+    const initialProvider = (): ApiProviderId | "custom" => {
+      if (engine?.kind === "anthropic") return "anthropic";
+      const matched = apiProviderForUrl(engine?.url ?? defaultUrls.openai);
+      return matched ? matched.id : (engine ? "custom" : "openai");
     };
-    providerSelect.addEventListener("change", () => {
-      const spec = apiProviderById(providerSelect.value);
-      if (spec) url.value = spec.defaultUrl;
-      updateKeyHint();
-    });
-    url.addEventListener("input", () => {
-      const spec = apiProviderForUrl(url.value.trim());
-      providerSelect.value = spec && spec.kind === "openai" ? spec.id : "custom";
-      updateKeyHint();
-    });
+    let selectedProvider: ApiProviderId | "custom" = initialProvider();
+    providerSelect.value = selectedProvider;
+    const providerField = field("Fournisseur", providerSelect);
+    providerField.hidden = true;
+    const stored = !!engine && keyed.has(engine.id);
+    let overrideKeyOpen = stored;
     const key = make("input");
     key.type = "password";
     key.autocomplete = "off";
     key.spellcheck = false;
     key.maxLength = 500;
-    const stored = !!engine && keyed.has(engine.id);
-    key.placeholder = stored ? "Enregistrée sur cet appareil : laissez vide pour la garder" : "Collée ici, gardée sur cet appareil seulement";
     let forget = false;
     const forgetButton = button("Oublier la clé de cet appareil", () => {
       forget = true;
@@ -293,6 +275,87 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
       key.placeholder = "Oubliée à l’enregistrement";
     }, "engine-forget");
     forgetButton.hidden = !stored;
+    const sharedBanner = make("div", "engine-shared-banner wide");
+    const sharedBannerText = make("span");
+    const sharedToggle = make("button", "engine-shared-toggle", "Utiliser une autre clé pour ce moteur");
+    sharedToggle.type = "button";
+    sharedBanner.append(sharedBannerText, sharedToggle);
+    const shareCheckWrap = make("label", "engine-share-check wide");
+    const shareCheck = make("input");
+    shareCheck.type = "checkbox";
+    shareCheck.checked = true;
+    const shareCheckText = make("span");
+    shareCheckWrap.append(shareCheck, shareCheckText);
+    const keyField = field("Clé d’API", key);
+    const advanced = make("details", "engine-advanced wide");
+    const advancedSummary = make("summary", "engine-advanced-summary", "Options avancées");
+    const advancedGrid = make("div", "engine-advanced-grid");
+    const urlField = field("Adresse", url);
+    const resolvedKind = (): "openai" | "anthropic" => {
+      if (genre() === "anthropic") return "anthropic";
+      return apiProviderById(selectedProvider)?.kind ?? "openai";
+    };
+    const updateKeyArea = () => {
+      if (!isApi()) {
+        sharedBanner.hidden = true;
+        shareCheckWrap.hidden = true;
+        return;
+      }
+      const spec = selectedProvider === "custom" ? undefined : apiProviderById(selectedProvider);
+      const hasShared = !!spec && providerKeys.has(spec.id);
+      const showSharedBanner = hasShared && !stored && !overrideKeyOpen;
+      sharedBanner.hidden = !showSharedBanner;
+      if (showSharedBanner && spec) {
+        sharedBannerText.textContent = "Clé partagée " + spec.label + " enregistrée sur cet appareil.";
+      }
+      keyField.hidden = showSharedBanner;
+      key.placeholder = stored
+        ? "Enregistrée sur cet appareil : laissez vide pour la garder"
+        : (spec?.placeholder ?? "Collée ici, gardée sur cet appareil seulement");
+      const canShare = !!spec && !stored && !keyField.hidden;
+      shareCheckWrap.hidden = !canShare;
+      if (spec) {
+        shareCheckText.textContent = "Partager cette clé avec tous les moteurs " + spec.label + " sur cet appareil";
+      }
+      forgetButton.hidden = !stored || forget;
+    };
+    sharedToggle.addEventListener("click", () => {
+      overrideKeyOpen = true;
+      shareCheck.checked = false;
+      updateKeyArea();
+      key.focus();
+    });
+    const applyProvider = (id: ApiProviderId | "custom", fromUser = false) => {
+      selectedProvider = id;
+      providerSelect.value = id;
+      picker.setSelected(id);
+      const spec = id === "custom" ? undefined : apiProviderById(id);
+      if (spec) {
+        url.value = spec.defaultUrl;
+        if (fromUser && !engine && (!nameInput.value.trim() || nameInput.value === lastAutoName)) {
+          lastAutoName = suggestedProviderEngineName(spec.id);
+          nameInput.value = lastAutoName;
+        }
+      } else if (id === "custom") {
+        advanced.open = true;
+      }
+      if (!stored) overrideKeyOpen = false;
+      shareCheck.checked = !!spec && !stored;
+      if (spec) model.placeholder = "Ex. modèle " + spec.label;
+      updateKeyArea();
+    };
+    const picker = renderProviderPicker(providerKeys, selectedProvider, id => applyProvider(id, true));
+    providerSelect.addEventListener("change", () => {
+      const value = providerSelect.value as ApiProviderId | "custom";
+      applyProvider(value, true);
+    });
+    url.addEventListener("input", () => {
+      const spec = apiProviderForUrl(url.value.trim());
+      selectedProvider = spec ? spec.id : "custom";
+      providerSelect.value = selectedProvider;
+      picker.setSelected(selectedProvider);
+      updateKeyArea();
+    });
     const models = make("datalist");
     models.id = "engine-models";
     const powers = make("datalist");
@@ -308,7 +371,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const note = make("p", "settings-hint engine-note");
     note.setAttribute("role", "status");
     const relayFields = [field("Site", site), field("Puissance", power)];
-    const localFields = [field("Adresse", url), field("Taille de contexte (tokens)", tokens)];
+    const localFields = [field("Taille de contexte (tokens)", tokens)];
     const number = (value: number | undefined, placeholder: string, step: string) => {
       const node = make("input");
       node.type = "number";
@@ -321,12 +384,13 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const priceIn = number(engine?.prices?.input, "Par exemple 3", "any");
     const priceOut = number(engine?.prices?.output, "Par exemple 15", "any");
     const cap = number(engine?.monthlyTokens, "Aucun", "100000");
-    const keyTitle = make("p", "engine-form-section", "Clé et dépenses");
-    const keyFields = [field("Clé d’API", key), keyHint, forgetButton, field("Prix en entrée ($ par million de tokens)", priceIn),
-      field("Prix en sortie ($ par million de tokens)", priceOut), field("Plafond par mois (tokens)", cap), keyTitle];
+    const priceInField = field("Prix en entrée ($ par million de tokens)", priceIn);
+    const priceOutField = field("Prix en sortie ($ par million de tokens)", priceOut);
+    const capField = field("Plafond par mois (tokens)", cap);
+    const keyFields = [sharedBanner, keyField, shareCheckWrap, forgetButton];
     /** The engine as the form now says it, for reading its models. */
     const draft = (): Engine => genre() === "relay" ? relayEngine(site.value as Site) : {
-      id: engine?.id ?? "draft", name: nameInput.value || "Ce moteur", kind: genre() === "anthropic" ? "anthropic" : "openai",
+      id: engine?.id ?? "draft", name: nameInput.value || "Ce moteur", kind: resolvedKind(),
       url: url.value.trim().replace(/\/$/, ""), ...(needsKey() ? { usesKey: true as const } : {})
     };
     /** The key typed, the engine's own kept here, or the shared provider key for this URL. */
@@ -337,28 +401,49 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const placeholders: Record<Genre, [string, string]> = {
       relay: ["Opus · High sur Claude", "Par défaut : celui du site"],
       local: ["Qwen3 4B local", "Le nom du modèle, par exemple qwen3:4b"],
-      api: ["Mistral Large perso", "Le nom du modèle, par exemple mistral-large-latest"],
-      anthropic: ["Claude par l’API", "Le nom du modèle : « Lire les modèles du moteur » les propose"]
+      api: ["Claude API, Mistral Large…", "Le nom du modèle : « Lire les modèles du moteur » les propose"],
+      anthropic: ["Claude API", "Le nom du modèle : « Lire les modèles du moteur » les propose"]
     };
     const shape = () => {
       const local = genre() !== "relay";
+      const api = isApi();
+      const tileGenre: Exclude<Genre, "anthropic"> = api ? "api" : genre() as Exclude<Genre, "anthropic">;
+      if (genre() === "anthropic") {
+        selectedProvider = "anthropic";
+        providerSelect.value = "anthropic";
+        picker.setSelected("anthropic");
+      }
       for (const radio of radios) {
-        radio.checked = radio.value === genre();
+        radio.checked = radio.value === tileGenre;
         radio.closest("label")!.hidden = !!engine && !radio.checked;
       }
       for (const each of relayFields) each.hidden = local;
-      for (const each of localFields) each.hidden = !local;
-      providerField.hidden = genre() !== "api";
-      for (const each of keyFields) each.hidden = !needsKey() || (each === forgetButton && (!stored || forget));
-      // A new engine's address follows its kind, unless the person wrote another one.
-      if (!engine && local && (!url.value.trim() || Object.values(genreUrls).includes(url.value.trim() as never))) url.value = genreUrls[genre() as Exclude<Genre, "relay">];
+      for (const each of localFields) each.hidden = genre() !== "local";
+      picker.element.hidden = !api;
+      urlField.hidden = !local;
+      advanced.hidden = !local;
+      priceInField.hidden = !api;
+      priceOutField.hidden = !api;
+      capField.hidden = !api;
+      if (genre() === "local") advanced.open = true;
+      else if (api && selectedProvider === "custom") advanced.open = true;
+      else advanced.open = false;
+      for (const each of keyFields) each.hidden = !api;
+      // A new engine's address follows its kind or selected provider.
+      if (!engine && local) {
+        if (genre() === "local") url.value = defaultUrls.local;
+        else {
+          const spec = selectedProvider === "custom" ? undefined : apiProviderById(selectedProvider);
+          if (spec) url.value = spec.defaultUrl;
+        }
+      }
       url.placeholder = local ? genreUrls[genre() as Exclude<Genre, "relay">] : "";
       [nameInput.placeholder, model.placeholder] = placeholders[genre()];
       read.textContent = local ? "Lire les modèles du moteur" : "Lire les modèles du site";
       models.replaceChildren();
       powers.replaceChildren();
       note.textContent = "";
-      updateKeyHint();
+      updateKeyArea();
     };
     let reading: ReturnType<typeof openDraft> | undefined;
     const read = button("", () => {
@@ -404,7 +489,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
           const saved = await saveEngine({
             ...(engine ? { id: engine.id } : {}),
             name: nameInput.value,
-            ...(local ? { kind: genre() === "anthropic" ? "anthropic" as const : "openai" as const, url: url.value.trim(), ...(needsKey() ? { usesKey: true as const } : {}) }
+            ...(local ? { kind: resolvedKind(), url: url.value.trim(), ...(needsKey() ? { usesKey: true as const } : {}) }
               : { kind: "relay" as const, site: site.value as Site }),
             ...(model.value.trim() ? { model: model.value } : {}),
             ...(!local && power.value.trim() ? { power: power.value } : {}),
@@ -412,16 +497,25 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
             ...(needsKey() && priceIn.value !== "" && priceOut.value !== "" ? { prices: { input: Number(priceIn.value), output: Number(priceOut.value) } } : {}),
             ...(needsKey() && Number.parseInt(cap.value, 10) > 0 ? { monthlyTokens: Number.parseInt(cap.value, 10) } : {})
           });
+          const sharedSpec = apiProviderForUrl(url.value.trim());
+          let savedShared = false;
           if (needsKey()) {
-            if (key.value.trim()) await setEngineKey(saved.id, key.value);
-            else if (forget) await forgetEngineKey(saved.id);
+            if (key.value.trim()) {
+              if (sharedSpec && shareCheck.checked && !stored) {
+                await setProviderKey(sharedSpec.id, key.value);
+                savedShared = true;
+              } else {
+                await setEngineKey(saved.id, key.value);
+              }
+            } else if (forget) {
+              await forgetEngineKey(saved.id);
+            }
           }
           await reading?.close().catch(() => {});
           const granted = await asked;
-          const sharedSpec = apiProviderForUrl(url.value.trim());
-          const hasEffectiveKey = !needsKey() || !!key.value.trim() || (stored && !forget) || (!!sharedSpec && providerKeys.has(sharedSpec.id));
+          const hasEffectiveKey = !needsKey() || !!key.value.trim() || (stored && !forget) || savedShared || (!!sharedSpec && providerKeys.has(sharedSpec.id));
           await redraw("« " + saved.name + " » enregistré." + (!hasEffectiveKey ? " Sa clé reste à saisir." : "") +
-            (needsKey() && genre() === "api" && !isDirectApi(url.value.trim()) ? " Cette adresse sera jointe par la base centrale (version 5 au moins), qui recevra la clé à chaque demande." : "") +
+            (needsKey() && !isDirectApi(url.value.trim()) ? " Cette adresse sera jointe par la base centrale (version 5 au moins), qui recevra la clé à chaque demande." : "") +
             (granted ? "" : " Sans l’accès à " + (URL.parse(url.value.trim())?.host ?? "ce service") + ", il ne répondra que s’il accepte les demandes des extensions."));
         } catch (error) {
           note.textContent = error instanceof Error ? error.message : String(error);
@@ -438,8 +532,10 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const reading_ = make("div", "engine-reading wide");
     reading_.append(read, note);
     const fields = make("div", "engine-fields");
-    fields.append(wide(field("Nom", nameInput)), wide(relayFields[0]!), wide(providerField), wide(localFields[0]!), field("Modèle", model), relayFields[1]!, localFields[1]!, reading_,
-      wide(keyTitle), wide(keyFields[0]!), keyHint, wide(keyFields[2]!), ...keyFields.slice(3, 6));
+    advancedGrid.append(wide(urlField), priceInField, priceOutField, capField);
+    advanced.append(advancedSummary, advancedGrid);
+    fields.append(picker.element, providerField, wide(field("Nom", nameInput)), wide(relayFields[0]!), sharedBanner, wide(keyField), shareCheckWrap, wide(forgetButton),
+      field("Modèle", model), relayFields[1]!, localFields[0]!, reading_, advanced);
     form.append(title, genreField, tiles, fields, models, powers, actions);
     card.replaceChildren(form);
     shape();

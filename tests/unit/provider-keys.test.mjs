@@ -129,7 +129,13 @@ test("Paramètres → Moteurs: shared provider key slot activates matching API e
   const card = w.document.getElementById("card");
   await ui.renderEngineSettings(card);
 
+  // Initially 0 / 8 keys: the disclosure section starts collapsed cleanly.
+  const disclosure = card.querySelector(".provider-keys-disclosure");
+  assert.ok(disclosure, "provider keys section uses a disclosure");
+  assert.equal(disclosure.open, false, "collapsed by default when no key is set");
+
   // Save a shared Mistral key in the dedicated provider card (matching engine-item cards).
+  disclosure.open = true;
   const mistralRow = card.querySelector('.provider-key-row[data-provider-id="mistral"]');
   assert.ok(mistralRow, "Mistral has a dedicated slot");
   assert.ok(mistralRow.querySelector(".engine-icon svg.provider-icon"), "Mistral card renders its brand icon");
@@ -140,18 +146,23 @@ test("Paramètres → Moteurs: shared provider key slot activates matching API e
   mistralRow.querySelector("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
   for (let i = 0; i < 50 && !card.querySelector(".engine-status")?.textContent.includes("Mistral"); i++) await new Promise(r => setTimeout(r, 10));
   assert.equal(stored.providerKeys.mistral, "sk-mistral-shared");
+  assert.equal(card.querySelector(".provider-keys-disclosure").open, true, "auto-opens when at least one key is stored");
 
-  // Create an OpenAI-compatible API engine picking Mistral from the provider dropdown without typing a key.
+  // Create an API engine using the 3-tile genre selector and the visual provider tile grid.
   [...card.querySelectorAll("button")].find(b => b.textContent === "Nouveau moteur").click();
+  assert.equal(card.querySelectorAll(".engine-genre").length, 3, "only 3 simplified genre tiles");
+  assert.equal(card.querySelectorAll(".provider-tile").length, 9, "8 normalized providers + Autre API");
   const control = label => [...card.querySelectorAll("label")].find(l => l.firstChild.textContent === label).querySelector("input, select");
   control("Genre").value = "api";
   control("Genre").dispatchEvent(new w.Event("change"));
-  control("Fournisseur").value = "mistral";
-  control("Fournisseur").dispatchEvent(new w.Event("change"));
+  card.querySelector('.provider-tile[data-provider-tile="mistral"]').click();
   assert.equal(control("Adresse").value, "https://api.mistral.ai/v1");
+  assert.equal(control("Nom").value, "Mistral API", "auto-suggests engine name");
+  assert.equal(card.querySelector(".engine-advanced").open, false, "advanced options stay collapsed for known providers");
+  assert.equal(card.querySelector(".engine-shared-banner").hidden, false, "reassuring shared key banner is shown");
+  assert.match(card.querySelector(".engine-shared-banner").textContent, /Clé partagée Mistral enregistrée/);
   control("Nom").value = "Mistral Large";
   control("Modèle").value = "mistral-large-latest";
-  assert.match(card.textContent, /Clé partagée Mistral détectée/);
 
   card.querySelector("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
   for (let i = 0; i < 50 && !card.querySelector('[data-group="api"]')?.textContent.includes("Mistral Large"); i++) await new Promise(r => setTimeout(r, 10));
@@ -162,4 +173,18 @@ test("Paramètres → Moteurs: shared provider key slot activates matching API e
   card.querySelector('.provider-key-row[data-provider-id="mistral"] .engine-delete').click();
   for (let i = 0; i < 50 && !/clé à saisir sur cet appareil/.test(card.querySelector('[data-group="api"]').textContent); i++) await new Promise(r => setTimeout(r, 10));
   assert.match(card.querySelector('[data-group="api"]').textContent, /Mistral Large.*clé à saisir sur cet appareil/s);
+
+  // Typing a key directly in the new engine form shares it by default with the provider.
+  [...card.querySelectorAll("button")].find(b => b.textContent === "Nouveau moteur").click();
+  control("Genre").value = "api";
+  control("Genre").dispatchEvent(new w.Event("change"));
+  card.querySelector('.provider-tile[data-provider-tile="anthropic"]').click();
+  assert.equal(control("Adresse").value, "https://api.anthropic.com/v1");
+  assert.equal(control("Nom").value, "Claude API");
+  assert.equal(card.querySelector(".engine-share-check input").checked, true);
+  control("Clé d’API").value = "sk-ant-via-form";
+  card.querySelector("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  for (let i = 0; i < 50 && !card.querySelector('[data-group="api"]')?.textContent.includes("Claude API"); i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(stored.providerKeys.anthropic, "sk-ant-via-form");
+  assert.match(card.querySelector('[data-group="api"]').textContent, /Claude API.*clé partagée \(Anthropic \(Claude\)\)/s);
 });
