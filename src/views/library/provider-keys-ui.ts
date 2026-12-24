@@ -122,22 +122,24 @@ export function renderProviderPicker(
 /**
  * Settings section listing normalized API providers using the exact same heading, responsive
  * card grid (.engine-list), cards (.engine-item), and brand icons as the engine groups above.
- * Collapses cleanly when no provider key is set yet so the empty state stays uncluttered.
+ * Hidden completely when no shared provider key is stored on this device.
  */
 export function renderProviderKeysSection(
   keyedProviders: ReadonlySet<ApiProviderId>,
   onChanged: (message: string) => Promise<void>
-): HTMLElement {
+): HTMLElement | null {
+  if (keyedProviders.size === 0) return null;
+
   const section = make("section", "provider-keys-section");
   section.dataset.providerKeys = "true";
 
   const disclosure = make("details", "provider-keys-disclosure");
-  if (keyedProviders.size > 0) disclosure.open = true;
+  disclosure.open = true;
 
   const summary = make("summary", "provider-keys-summary");
   const title = make("h4", "pane-sub engine-group-title", "Clés d’API par fournisseur");
   title.id = "engine-group-provider-keys";
-  title.append(make("span", "pane-count", keyedProviders.size + " / " + API_PROVIDERS.length));
+  title.append(make("span", "pane-count", String(keyedProviders.size)));
   summary.append(title);
 
   const list = make("ul", "engine-list provider-keys-list");

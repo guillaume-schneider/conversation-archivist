@@ -190,7 +190,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
   const keyNote = make("p", "engine-keynote");
   keyNote.append(strokeIcon("api", 15), "Une clé d’API reste sur l’appareil où vous la saisissez : elle n’est ni sauvegardée, ni synchronisée, ni exportée.");
   const providerSection = renderProviderKeysSection(providerKeys, redraw);
-  card.replaceChildren(bar, status, ...groups, providerSection, keyNote);
+  card.replaceChildren(bar, status, ...groups, ...(providerSection ? [providerSection] : []), keyNote);
 
   /** The form, in place of the list: a new engine, or one to change. */
   function edit(engine: Engine | undefined, preset?: Genre) {
