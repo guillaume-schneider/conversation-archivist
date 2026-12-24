@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
 import { build } from "vite";
 import { JSDOM } from "jsdom";
+import { brinfolioPlugins } from "../../scripts/brinfolio-plugins.mjs";
 import { loadModule } from "./bundle.mjs";
 
 test("large joined contexts keep the question in the readable prefix", async () => {
@@ -15,8 +16,21 @@ test("large joined contexts keep the question in the readable prefix", async () 
 
 const bundle = await build({
   configFile: false, logLevel: "silent",
+  plugins: [
+    brinfolioPlugins({ plugins: "web-relay" }),
+    {
+      name: "consultations-fixture",
+      resolveId(id) { if (id === "fixture") return id; },
+      load(id) {
+        if (id === "fixture") return [
+          'import "/src/plugins/library-host.ts";',
+          'export * from "/src/views/library/consultations.ts";'
+        ].join("\n");
+      }
+    }
+  ],
   build: { write: false, rollupOptions: {
-    input: "src/views/library/consultations.ts", preserveEntrySignatures: "strict",
+    input: "fixture", preserveEntrySignatures: "strict",
     output: { format: "es", inlineDynamicImports: true }
   } }
 });
@@ -332,40 +346,52 @@ test("keeps a unique passage with its source and adds it to a folio only once", 
 test("comparison dialog sends only to checked sites and restores Markdown safely", async () => {
   const built = await build({
     configFile: false, logLevel: "silent",
-    plugins: [{
-      name: "test-sites",
-      enforce: "pre",
-      resolveId(id, importer) {
-        if (id === "./relay") return "mock-relay";
-        if (id === "../../data/store" && importer?.endsWith("consultation-context.ts")) return "mock-memory-store";
-      },
-      load(id) {
-        if (id === "mock-memory-store") return `export async function readArchive(key) {
-          return key === "claude" ? {memory:{items:[{kind:"constraint",state:"active",text:"Budget de 500 €"}]}} : undefined;
-        }`;
-        if (id === "mock-relay") return `
-          export const newConversationUrls = {gemini:"https://gemini.google.com/app"};
-          export class RelaySession {
-            static fresh(provider) { return new RelaySession({provider}); }
-            constructor({provider}) { this.site = provider; }
-            async models() {
-              if (this.site === "gemini") throw new Error("Hors ligne");
-              return {models: [{label:"Pro", detail:"Plus de réflexion", selected:true}]};
-            }
-            async chooseModel(label) { return label; }
-            async reply(text, draw) {
-              draw({ phase: "writing", markdown: "Brouillon de réponse" });
-              window.tick?.();
-              const summary = {key: this.site, url: "https://example.org"};
-              if (this.site === "gemini") return {status:"failed", reason:"Timeout"};
-              return {status:"done", markdown:"<img>**" + this.site + "**", update:{status:"updated", update:{summary}}};
-            }
-            async close() {}
+    plugins: [
+      brinfolioPlugins({ plugins: "web-relay" }),
+      {
+        name: "test-sites",
+        enforce: "pre",
+        resolveId(id, importer) {
+          if (id === "dialog-fixture") return id;
+          if (id === "./relay") return "mock-relay";
+          if (id === "../../data/store" && importer?.endsWith("consultation-context.ts")) return "mock-memory-store";
+        },
+        load(id) {
+          if (id === "dialog-fixture") return [
+            'import "/src/plugins/library-host.ts";',
+            'export * from "/src/views/library/consultation-dialog.ts";'
+          ].join("\n");
+          if (id === "mock-memory-store") return `export async function readArchive(key) {
+            return key === "claude" ? {memory:{items:[{kind:"constraint",state:"active",text:"Budget de 500 €"}]}} : undefined;
           }`;
+          if (id === "mock-relay") return `
+            export const newConversationUrls = {gemini:"https://gemini.google.com/app"};
+            export const hasRelayPlugin = () => true;
+            export const canRelayAnswer = engine => engine.kind === "relay" && !!engine.site;
+            export const openRelaySession = target => new RelaySession(target);
+            export const freshRelaySession = provider => RelaySession.fresh(provider);
+            export class RelaySession {
+              static fresh(provider) { return new RelaySession({provider}); }
+              constructor({provider}) { this.site = provider; }
+              async models() {
+                if (this.site === "gemini") throw new Error("Hors ligne");
+                return {models: [{label:"Pro", detail:"Plus de réflexion", selected:true}]};
+              }
+              async chooseModel(label) { return label; }
+              async reply(text, draw) {
+                draw({ phase: "writing", markdown: "Brouillon de réponse" });
+                window.tick?.();
+                const summary = {key: this.site, url: "https://example.org"};
+                if (this.site === "gemini") return {status:"failed", reason:"Timeout"};
+                return {status:"done", markdown:"<img>**" + this.site + "**", update:{status:"updated", update:{summary}}};
+              }
+              async close() {}
+            }`;
+        }
       }
-    }],
+    ],
     build: { write: false, rollupOptions: {
-      input: "src/views/library/consultation-dialog.ts", preserveEntrySignatures: "strict",
+      input: "dialog-fixture", preserveEntrySignatures: "strict",
       output: { format: "iife", name: "api", inlineDynamicImports: true }
     } }
   });

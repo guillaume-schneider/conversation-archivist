@@ -1,3 +1,4 @@
+import "../../plugins/library-host";
 import { answerName, engineRef, implicitEngines, isLocalUrl, relayEngine, type Engine } from "../../engines/engine";
 import { listEngines } from "../../data/engines";
 import { canAnswer, openEngine, prepareEngine, type EngineSession } from "./engines";
@@ -63,8 +64,8 @@ import { checkText, held, RefreshSession, refreshText } from "./refresh";
 import { liveResponse, markArchived } from "./live-writer";
 import { sortSummaries, type ListPrefs } from "./list-prefs";
 import { initListPrefsUi } from "./list-prefs-ui";
-import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, type RelayProgress } from "./relay";
-import type { RelayChoices } from "../../capture/relay";
+import { freshRelaySession, isRelaySession, newConversationUrls, openRelaySession, relayProviders, type RelayOutcome, type RelayProgress, type RelaySession } from "./relay";
+import type { RelayChoices } from "../../plugins/contracts";
 import { readerStyles } from "../export/reader-styles";
 import replyBoxStyles from "./reply-box.css?raw";
 import relayStyles from "./relay.css?raw";
@@ -3112,7 +3113,7 @@ async function openComposer(wanted: string, folder: string, tag: string): Promis
     localStorage.removeItem(LAST_PICKS);
   }
   if (!multi && !local) {
-    relay ??= RelaySession.fresh(provider);
+    relay ??= freshRelaySession(provider);
     composerSetup = { session: relay, engineId: engine.id, ...(model ? { model } : {}), ...(power ? { power } : {}) };
   }
   mountRelay(root, multi ? "Écrire à tous…" : "Écrire à " + name + "…", "", "Écrire à " + name, true);
@@ -3285,7 +3286,7 @@ function openPickWho(index: number, chip: HTMLElement, recompose: (picks: Pick[]
       : each.kind === "relay"
         ? { title: "Une nouvelle conversation.", text: "Sur " + (providers[each.site!] ?? each.name) + ", avec le modèle et la puissance choisis ici, réglés sur le site avant l’envoi." }
         : { title: "Une conversation tenue ici.", text: each.name + " répond avec le modèle et la puissance choisis ici." },
-    diagnose: each => void diagnoseSite(RelaySession.fresh(each.site!)),
+    diagnose: each => void diagnoseSite(freshRelaySession(each.site!)),
     use: choice => {
       closeModels();
       const picks = [...composePicks];
@@ -3376,7 +3377,7 @@ function setUpRelay(archive: StoredArchive): void {
     relayForm.hidden = true;
     return;
   }
-  relay ??= new RelaySession({ key: archive.key, url: archive.conversation.url, provider: archive.provider });
+  relay ??= openRelaySession({ key: archive.key, url: archive.conversation.url, provider: archive.provider });
   relayOrigin = archive;
   relayFolder = archive.folderId ?? "";
   const name = providers[archive.provider];
@@ -3712,7 +3713,7 @@ async function sendTalk(): Promise<void> {
     const thread = site ? siteThread(known, engine.id, site, before) : undefined;
     let sent = withJoined;
     let sendHistory: { role: "system" | "user" | "assistant"; content: string }[] | undefined;
-    if (site && session instanceof RelaySession) {
+    if (site && isRelaySession(session)) {
       if (thread) Object.assign(session.archive, { url: thread.url, ...(thread.key ? { key: thread.key } : {}) });
       sent = catchUpMessage(unseen(conversationLine(known, before), thread), withJoined, !thread);
       if (sent.length > CATCH_UP_LIMIT && !await askUser({ title: "Un long contexte pour " + engine.name,
@@ -3778,8 +3779,8 @@ async function sendTalk(): Promise<void> {
       const model = ("model" in outcome ? outcome.model : undefined) ?? state.model ?? engine.model;
       // The site's conversation, archived as its own (in this one's folder, the first time), and how far it has read.
       const saved = "update" in outcome && outcome.update.status === "updated" ? outcome.update.update.summary : undefined;
-      const siteKey = saved?.key ?? (session instanceof RelaySession ? session.archive.key : undefined);
-      const siteUrl = saved?.url ?? (session instanceof RelaySession ? session.archive.url : "");
+      const siteKey = saved?.key ?? (isRelaySession(session) ? session.archive.key : undefined);
+      const siteUrl = saved?.url ?? (isRelaySession(session) ? session.archive.url : "");
       const power = state.power ?? (site ? engine.power : undefined);
       const exchange = { question: text, askedAt, answer: { markdown: outcome.markdown, engine: engineRef(engine), ...(model ? { model } : {}), ...(power ? { power } : {}),
         ...("usage" in outcome && outcome.usage ? { usage: outcome.usage } : {}),
@@ -3828,8 +3829,8 @@ async function sendTalk(): Promise<void> {
       return;
     }
     const reason = outcome.status === "failed" ? outcome.reason : "";
-    keepWindow = outcome.status === "failed" && session instanceof RelaySession && here();
-    if (keepWindow) talkWindow = session as RelaySession;
+    keepWindow = outcome.status === "failed" && isRelaySession(session) && here();
+    if (keepWindow && isRelaySession(session)) talkWindow = session;
     if (!here()) {
       if (reason) status.textContent = "La réponse de " + engine.name + " n’a pas pu être gardée : " + reason + ".";
       return;
@@ -3895,7 +3896,7 @@ function openWho(state: Talk): void {
     siteMenu: knownMenu,
     reread: rereadSiteModels,
     preview: (engine, choice) => talkPreview(state, engine, choice),
-    diagnose: engine => void diagnoseSite(RelaySession.fresh(engine.site!)),
+    diagnose: engine => void diagnoseSite(freshRelaySession(engine.site!)),
     use: (choice, once) => {
       if (talk !== state) return closeModels();
       const before = { engineId: state.engineId, ...(state.model ? { model: state.model } : {}), ...(state.power ? { power: state.power } : {}) };
@@ -3938,7 +3939,7 @@ function knownMenu(engine: Engine): SiteMenu | undefined {
 }
 
 async function rereadSiteModels(engine: Engine): Promise<void> {
-  const session = RelaySession.fresh(engine.site!);
+  const session = freshRelaySession(engine.site!);
   try { await session.models(); }
   finally { void session.end(); }
 }
@@ -4064,7 +4065,7 @@ function openSiteWho(session: RelaySession): void {
       closeModels();
       relayForm.querySelector<HTMLElement>("#relay-model")!.focus();
     },
-    diagnose: engine => void diagnoseSite(engine.id === site.id ? undefined : RelaySession.fresh(engine.site!))
+    diagnose: engine => void diagnoseSite(engine.id === site.id ? undefined : freshRelaySession(engine.site!))
   });
 }
 

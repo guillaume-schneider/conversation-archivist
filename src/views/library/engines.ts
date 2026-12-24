@@ -1,9 +1,9 @@
-import type { RelayChoices } from "../../capture/relay";
+import type { RelayChoices } from "../../plugins/contracts";
 import type { Answer } from "../../data/consultations";
 import type { Engine } from "../../engines/engine";
 import { AnthropicSession } from "./anthropic-session";
 import { OpenAiSession, type ChatMessage, type ChatOutcome } from "./openai-session";
-import { RelaySession, type RelayOutcome, type RelayProgress, type RelayTarget } from "./relay";
+import { canRelayAnswer, freshRelaySession, openRelaySession, type RelayOutcome, type RelayProgress, type RelayTarget } from "./relay";
 
 export type { ChatMessage } from "./openai-session";
 
@@ -30,7 +30,7 @@ export interface EngineSession {
  * Anthropic's API. One whose key is not on this device can: it says so when asked.
  */
 export function canAnswer(engine: Engine): boolean {
-  return engine.kind === "relay" ? !!engine.site : !!engine.url;
+  return engine.kind === "relay" ? canRelayAnswer(engine) : !!engine.url;
 }
 
 /** A session with this engine: in the answer's conversation when there is one, otherwise a new one. */
@@ -38,7 +38,7 @@ export function openEngine(engine: Engine, source?: Answer["source"]): EngineSes
   if (!canAnswer(engine)) throw new Error("« " + engine.name + " » ne peut pas encore répondre d’ici.");
   if (engine.kind === "openai") return new OpenAiSession(engine);
   if (engine.kind === "anthropic") return new AnthropicSession(engine);
-  return source ? new RelaySession({ ...source, provider: engine.site! }) : RelaySession.fresh(engine.site!);
+  return source ? openRelaySession({ ...source, provider: engine.site! }) : freshRelaySession(engine.site!);
 }
 
 /** A session with an engine being set up, its key as typed in the form rather than kept here. */

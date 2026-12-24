@@ -9,7 +9,7 @@
  * conversation it notes no text: the composer and other controls are given by their length only;
  * only buttons and menus are given with their words (model names, levels).
  */
-import type { ArchivedMessage, Provider } from "../data/schema";
+import type { ArchivedMessage, Provider } from "@brinfolio/core/data/schema";
 import {
   MENU, MENU_ITEM, closeMenus, isChecked, isSubmenu, itemLabel, openModelMenu, openSubmenu, pickers, powerLevels, readMenu, relayControls,
   visibleText

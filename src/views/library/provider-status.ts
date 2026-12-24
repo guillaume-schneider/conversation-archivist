@@ -1,6 +1,7 @@
 import { sites, siteHomes, type Site } from "../../shared/web-providers";
 import type { ConnectionResult, ConnectionStatus } from "../../shared/provider-connection";
-import { RelaySession } from "./relay";
+import { pluginRegistry } from "../../plugins/registry";
+import { freshRelaySession } from "./relay";
 
 const key = "archivist.providerConnection.";
 const maxAge = 60 * 60 * 1000;
@@ -86,11 +87,19 @@ export function verifyProvider(site: Site): Promise<void> {
   const existing = checking.get(site);
   if (existing) return existing;
   const task = Promise.resolve().then(async () => {
-    const session = RelaySession.fresh(site);
+    const plugin = pluginRegistry.relayPlugin();
     let result: ConnectionResult;
-    try { result = await session.checkConnection(); }
-    catch { result = { status: "unavailable", detail: "Impossible de vérifier le site via le relais." }; }
-    finally { await session.end().catch(() => {}); }
+    if (plugin?.checkConnection) {
+      try { result = await plugin.checkConnection(site); }
+      catch { result = { status: "unavailable", detail: "Impossible de vérifier le site via le relais." }; }
+    } else if (plugin) {
+      const session = freshRelaySession(site);
+      try { result = await session.checkConnection(); }
+      catch { result = { status: "unavailable", detail: "Impossible de vérifier le site via le relais." }; }
+      finally { await session.end().catch(() => {}); }
+    } else {
+      result = { status: "unavailable", detail: "Le plugin de relais web n’est pas actif." };
+    }
     try { localStorage.setItem(key + site, JSON.stringify({ ...result, checkedAt: Date.now() })); } catch {}
   }).finally(() => {
     checking.delete(site);

@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
+import { build } from "vite";
+import { brinfolioPlugins } from "../../scripts/brinfolio-plugins.mjs";
 import { bundleCode, loadModule } from "./bundle.mjs";
 
 const bundles = {};
@@ -11,9 +13,27 @@ const modules = {};
 before(async () => {
   globalThis.indexedDB = new IDBFactory();
   globalThis.IDBKeyRange = IDBKeyRange;
-  for (const name of ["data/fils", "data/store", "sync/memory-folder", "views/export/fil-exporter", "views/export/fils-markdown", "views/library/fil-proposals", "views/library/fil-proposals-dialog"]) {
+  for (const name of ["data/fils", "data/store", "sync/memory-folder", "views/export/fil-exporter", "views/export/fils-markdown", "views/library/fil-proposals"]) {
     modules[name] = await loadModule(name);
   }
+  const dialogBundle = await build({
+    configFile: false, logLevel: "silent",
+    plugins: [
+      brinfolioPlugins({ plugins: "web-relay" }),
+      {
+        name: "fil-proposals-dialog-fixture",
+        resolveId(id) { if (id === "fixture") return id; },
+        load(id) {
+          if (id === "fixture") return [
+            'import "/src/plugins/library-host.ts";',
+            'export * from "/src/views/library/fil-proposals-dialog.ts";'
+          ].join("\n");
+        }
+      }
+    ],
+    build: { write: false, rollupOptions: { input: "fixture", preserveEntrySignatures: "strict", output: { format: "es", inlineDynamicImports: true } } }
+  });
+  modules["views/library/fil-proposals-dialog"] = await import("data:text/javascript;base64," + Buffer.from(dialogBundle.output[0].code).toString("base64"));
   for (const name of ["background/service-worker", "views/library/library"]) {
     bundles[name] = await bundleCode(name, "iife");
   }

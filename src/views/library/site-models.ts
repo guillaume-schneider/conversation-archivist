@@ -1,4 +1,4 @@
-import type { RelayChoices } from "../../capture/relay";
+import type { RelayChoices } from "../../plugins/contracts";
 
 /**
  * The models and power levels each site offered the last time its menu was read, wherever it was

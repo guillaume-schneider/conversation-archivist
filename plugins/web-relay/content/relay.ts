@@ -1,7 +1,10 @@
-import { sleep } from "../shared/clock";
+import { sleep } from "@brinfolio/core/shared/clock";
 import { extraRelayControls } from "./web-relay-controls";
-import type { ArchivedMessage, Provider } from "../data/schema";
-import { connectionRedirect, type ConnectionResult } from "../shared/provider-connection";
+import type { ArchivedMessage, Provider } from "@brinfolio/core/data/schema";
+import { connectionRedirect, type ConnectionResult } from "@brinfolio/core/shared/provider-connection";
+import type { RelayChoices, RelayModel } from "@brinfolio/core/plugins/contracts";
+
+export type { RelayChoices, RelayModel };
 
 /**
  * The site's half of « Répondre » in the archives page: types a message into the real
@@ -40,13 +43,7 @@ export interface SiteControls {
   model: string[];
 }
 
-/** A model as the site's menu lists it. */
-export interface RelayModel {
-  label: string;
-  /** The line under the name, when the menu has one (Gemini puts the model's name there). */
-  detail?: string;
-  selected: boolean;
-}
+/** A model as the site's menu lists it (see @brinfolio/core/plugins/contracts). */
 
 const controls: Partial<Record<Provider, SiteControls>> = {
   ...extraRelayControls,
@@ -317,16 +314,6 @@ export function visibleText(element: Element): string {
     if (node.textContent?.trim()) words.push(node.textContent);
   }
   return words.join(" ");
-}
-
-/** What the site's menu offers: its models, and how hard they think when the site lets you say. */
-export interface RelayChoices {
-  defaultOnly?: boolean;
-  current?: string;
-  models: RelayModel[];
-  power?: { current?: string; levels: RelayModel[] };
-  /** When no menu listed models: each picker tried, and what its menu held. */
-  seen?: string[];
 }
 
 /** The models and power levels the site offers: its menu opened, read, and closed again. */

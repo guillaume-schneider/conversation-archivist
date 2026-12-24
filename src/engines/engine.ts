@@ -1,4 +1,5 @@
 import { sites, type Site } from "../data/consultations";
+import { pluginRegistry } from "../plugins/registry";
 import { API_PROVIDERS } from "./api-providers";
 
 /**
@@ -143,8 +144,9 @@ export function relayEngine(site: Site): Engine {
   return { id: "relay:" + site, name: sites[site], kind: "relay", site };
 }
 
+/** Implicit engines contributed by registered EnginePlugins (empty when none is loaded). */
 export function implicitEngines(): Engine[] {
-  return (Object.keys(sites) as Site[]).map(relayEngine);
+  return pluginRegistry.implicitEngines();
 }
 
 export function engineRef(engine: Engine): EngineRef {

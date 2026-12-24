@@ -1,5 +1,5 @@
 import { streamAnswer } from "./consultation-stream";
-import { RelaySession, type RelayProgress } from "./relay";
+import { freshRelaySession, type RelayProgress } from "./relay";
 import { ConsultationRun, continues, type Answer, type Turn } from "./consultations";
 import { turnParts } from "../../data/consultations";
 import { openEngine } from "./engines";
@@ -409,7 +409,7 @@ export async function openAnalystPanel(dialog: AnalystDialog, source: AnalystSou
           ...(known.power ? { power: known.power } : {}), ...(known.readAt ? { readAt: known.readAt } : {}) };
       },
       reread: async each => {
-        const session = RelaySession.fresh(each.site!);
+        const session = freshRelaySession(each.site!);
         try {
           await session.models();
         } finally {

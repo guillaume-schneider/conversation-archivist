@@ -1,0 +1,10 @@
+{
+  "id": "web-relay",
+  "name": "Relais web (navigateur)",
+  "provides": ["engine"],
+  "entries": {
+    "library": "./library/index.ts",
+    "content": "./content/index.ts"
+  },
+  "manifest": {}
+}

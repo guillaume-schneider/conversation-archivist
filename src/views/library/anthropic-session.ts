@@ -1,4 +1,4 @@
-import type { RelayChoices } from "../../capture/relay";
+import type { RelayChoices } from "../../plugins/contracts";
 import { apiPower, isDirectApi, type Engine, type TokenUsage } from "../../engines/engine";
 import { engineLedger, type UsageLedger } from "../../data/engine-usage";
 import { apiProviderForUrl } from "../../engines/api-providers";

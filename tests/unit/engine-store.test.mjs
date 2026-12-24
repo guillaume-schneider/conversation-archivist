@@ -3,19 +3,24 @@ import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
 import { build } from "vite";
 import { JSDOM } from "jsdom";
+import { brinfolioPlugins } from "../../scripts/brinfolio-plugins.mjs";
 
 const bundle = await build({
   configFile: false, logLevel: "silent",
-  plugins: [{
-    name: "engine-store",
-    resolveId(id) { if (id === "fixture") return id; },
-    load(id) { if (id === "fixture") return [
-      'export * from "/src/data/engines.ts";',
-      'export {getSetting,setSetting} from "/src/data/store.ts";',
-      'export {MemoryFolder} from "/src/sync/memory-folder.ts";',
-      'export * from "/src/data/engine-usage.ts";'
-    ].join("\n"); }
-  }],
+  plugins: [
+    brinfolioPlugins({ plugins: "web-relay" }),
+    {
+      name: "engine-store",
+      resolveId(id) { if (id === "fixture") return id; },
+      load(id) { if (id === "fixture") return [
+        'import "/src/plugins/library-host.ts";',
+        'export * from "/src/data/engines.ts";',
+        'export {getSetting,setSetting} from "/src/data/store.ts";',
+        'export {MemoryFolder} from "/src/sync/memory-folder.ts";',
+        'export * from "/src/data/engine-usage.ts";'
+      ].join("\n"); }
+    }
+  ],
   build: { write: false, rollupOptions: { input: "fixture", preserveEntrySignatures: "strict",
     output: { format: "es", inlineDynamicImports: true } } }
 });
@@ -93,8 +98,21 @@ test("an API's prices and monthly cap are kept with it; its tokens counted by mo
 test("Paramètres → Moteurs: a new engine is created from the form", async () => {
   const built = await build({
     configFile: false, logLevel: "silent",
+    plugins: [
+      brinfolioPlugins({ plugins: "web-relay" }),
+      {
+        name: "engine-settings-fixture",
+        resolveId(id) { if (id === "fixture") return id; },
+        load(id) {
+          if (id === "fixture") return [
+            'import "/src/plugins/library-host.ts";',
+            'export * from "/src/views/library/engine-settings.ts";'
+          ].join("\n");
+        }
+      }
+    ],
     build: { write: false, rollupOptions: {
-      input: "src/views/library/engine-settings.ts", preserveEntrySignatures: "strict",
+      input: "fixture", preserveEntrySignatures: "strict",
       output: { format: "iife", name: "api", inlineDynamicImports: true }
     } }
   });

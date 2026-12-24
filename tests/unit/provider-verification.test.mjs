@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { loadModule } from "./bundle.mjs";
 
-const { relayConnection } = await loadModule("capture/relay");
-const { RelaySession } = await loadModule("views/library/relay");
+const { relayConnection } = await loadModule("plugins/web-relay/content/relay.ts");
+const { RelaySession } = await loadModule("plugins/web-relay/library/relay-session.ts");
 const { providerStatus } = await loadModule("views/library/provider-status");
 const { connectionRedirect } = await loadModule("shared/provider-connection");
 

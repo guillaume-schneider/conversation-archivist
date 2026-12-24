@@ -9,6 +9,7 @@ import { before, test } from "node:test";
 import { IDBFactory } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
 import { build } from "vite";
+import { brinfolioPlugins } from "../../scripts/brinfolio-plugins.mjs";
 import { changeRoot, frame, handle, isCopyOf, messages, places } from "../../host/archivist-host.mjs";
 
 const bundles = {};
@@ -16,6 +17,7 @@ before(async () => {
   for (const name of ["background/service-worker", "views/library/library", "sync/offscreen"]) {
     const result = await build({
       configFile: false, logLevel: "silent",
+      plugins: [brinfolioPlugins()],
       // The extension's Google client ID, as the build gives it.
       define: { __GOOGLE_CLIENT_ID__: JSON.stringify("client-1.apps.googleusercontent.com") },
       build: { write: false, minify: false, rollupOptions: { input: "src/" + name + ".ts", output: { format: "iife", inlineDynamicImports: true } } }

@@ -6,6 +6,7 @@
   "description": "Local Chromium MV3 extension for archiving visible ChatGPT, Claude and Gemini conversations.",
   "scripts": {
     "build": "vite build",
+    "build:public": "vite build --mode public",
     "check": "npm run typecheck && npm test && npm run build",
     "test": "node scripts/prewarm-tests.mjs && node --test tests/unit/*.test.mjs",
     "typecheck": "tsc --noEmit",

@@ -9,6 +9,7 @@ import { openDraft } from "./engines";
 import { renderProviderKeysSection, renderProviderPicker, suggestedProviderEngineName } from "./provider-keys-ui";
 import { engineGroup, engineIcon, groupTitles, strokeIcon, type EngineGroup } from "./who-answers";
 import { providerStatusLabel, verifyProvider } from "./provider-status";
+import { hasRelayPlugin } from "./relay";
 
 /**
  * « Moteurs » in the settings (docs/moteurs.md): what answers when Brinfolio asks an AI. Each
@@ -157,9 +158,11 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     return row;
   };
 
+  const relayAvailable = hasRelayPlugin();
   const groups: HTMLElement[] = [];
   for (const group of ["site", "local", "api"] as EngineGroup[]) {
     const members = engines.filter(engine => engineGroup(engine) === group);
+    if (group === "site" && !relayAvailable && !members.length) continue;
     const title = make("h4", "pane-sub engine-group-title", groupTitles[group]);
     title.id = "engine-group-" + group;
     if (members.length) title.append(make("span", "pane-count", String(members.length)));
@@ -176,16 +179,19 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
   }
 
   const bar = make("div", "engine-bar");
-  const checkConnections = button("Vérifier toutes les connexions", () => void (async () => {
-    checkConnections.disabled = true;
-    status.textContent = "Vérification des sites via le relais…";
-    try {
-      await Promise.all((Object.keys(sites) as Site[]).map(verifyProvider));
-      status.textContent = "Vérification terminée. Les statuts des sites ont été actualisés.";
-    } finally { checkConnections.disabled = false; }
-  })(), "engine-edit");
   const barActions = make("div", "engine-bar-actions");
-  barActions.append(checkConnections, button("Nouveau moteur", () => edit(undefined), "engine-new"));
+  if (relayAvailable) {
+    const checkConnections = button("Vérifier toutes les connexions", () => void (async () => {
+      checkConnections.disabled = true;
+      status.textContent = "Vérification des sites via le relais…";
+      try {
+        await Promise.all((Object.keys(sites) as Site[]).map(verifyProvider));
+        status.textContent = "Vérification terminée. Les statuts des sites ont été actualisés.";
+      } finally { checkConnections.disabled = false; }
+    })(), "engine-edit");
+    barActions.append(checkConnections);
+  }
+  barActions.append(button("Nouveau moteur", () => edit(undefined), "engine-new"));
   bar.append(make("p", "engine-count", engines.length + (engines.length > 1 ? " moteurs" : " moteur")), barActions);
   const keyNote = make("p", "engine-keynote");
   keyNote.append(strokeIcon("api", 15), "Une clé d’API reste sur l’appareil où vous la saisissez : elle n’est ni sauvegardée, ni synchronisée, ni exportée.");
@@ -210,18 +216,20 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
       if (list) node.setAttribute("list", list);
       return node;
     };
+    const allowRelay = relayAvailable || engine?.kind === "relay";
     const kind = make("select");
-    kind.add(new Option("Un site, par le relais", "relay"));
+    if (allowRelay) kind.add(new Option("Un site, par le relais", "relay"));
     kind.add(new Option("Un modèle local (Ollama, LM Studio… compatible OpenAI)", "local"));
     kind.add(new Option("Une API compatible OpenAI, avec une clé (OpenAI, Mistral, OpenRouter…)", "api"));
     kind.add(new Option("L’API d’Anthropic, avec une clé", "anthropic"));
-    kind.value = engine ? genreOf(engine) : preset ?? "relay";
+    kind.value = engine ? genreOf(engine) : preset ?? (allowRelay ? "relay" : "local");
     kind.disabled = !!engine;
     // The kinds as tiles; the list behind them, kept for the form's reading.
     const tiles = make("div", "engine-genres");
     tiles.setAttribute("role", "radiogroup");
     tiles.setAttribute("aria-label", "Genre");
-    const radios = genreTiles.map(({ genre: value, title, text, icon }) => {
+    const visibleTiles = allowRelay ? genreTiles : genreTiles.filter(each => each.genre !== "relay");
+    const radios = visibleTiles.map(({ genre: value, title, text, icon }) => {
       const tile = make("label", "engine-genre");
       const radio = make("input");
       radio.type = "radio";

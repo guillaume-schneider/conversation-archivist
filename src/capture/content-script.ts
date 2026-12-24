@@ -12,8 +12,7 @@ import { captureVersion } from "./capture-version";
 import { inlineFavicons } from "./favicons";
 import { mergeArchive, sweepEnd } from "../data/merge";
 import type { PreparationResult } from "./types";
-import { relayDiagnose } from "./diagnose";
-import { relayChooseModel, relayChoosePower, relayConnection, relayModels, relaySend, relayState } from "./relay";
+import { dispatchContentPluginMessage } from "../plugins/content-host";
 import {
   SCHEMA_VERSION,
   type AnalyzeResult,
@@ -41,13 +40,7 @@ type RequestMessage =
   | { type: "ARCHIVIST_EXPORT" | "ARCHIVIST_START"; options: ExportOptions }
   | { type: "ARCHIVIST_STATUS" }
   | { type: "ARCHIVIST_STOP"; id: string }
-  | { type: "ARCHIVIST_RELAY_SEND"; text: string }
-  | { type: "ARCHIVIST_RELAY_STATE" }
-  | { type: "ARCHIVIST_RELAY_CONNECTION" }
-  | { type: "ARCHIVIST_RELAY_MODELS" }
-  | { type: "ARCHIVIST_RELAY_MODEL"; label: string }
-  | { type: "ARCHIVIST_RELAY_POWER"; label: string; index: number }
-  | { type: "ARCHIVIST_RELAY_DIAGNOSE" };
+  | { type: string; [key: string]: unknown };
 
 const isolatedWindow = window as Window & { archivistListenerInstalled?: boolean };
 if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
@@ -68,32 +61,6 @@ if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
 
 async function handleMessage(message: RequestMessage) {
   if (message.type === "ARCHIVIST_ANALYZE") return analyze();
-  if (message.type === "ARCHIVIST_RELAY_CONNECTION") {
-    const adapter = getAdapter();
-    if (!adapter) throw new Error("Page non prise en charge.");
-    return relayConnection(adapter.provider);
-  }
-  if (message.type === "ARCHIVIST_RELAY_DIAGNOSE") {
-    const adapter = getAdapter();
-    if (!adapter) throw new Error("Page non prise en charge.");
-    return { report: await relayDiagnose(adapter.provider, () => adapter.extractMessages()) };
-  }
-  if (message.type === "ARCHIVIST_RELAY_MODELS" || message.type === "ARCHIVIST_RELAY_MODEL" || message.type === "ARCHIVIST_RELAY_POWER") {
-    const adapter = getAdapter();
-    if (!adapter) throw new Error("Page non prise en charge.");
-    if (message.type === "ARCHIVIST_RELAY_MODELS") return relayModels(adapter.provider);
-    if (message.type === "ARCHIVIST_RELAY_POWER") return { current: await relayChoosePower(adapter.provider, message.label, message.index) ?? null };
-    return { current: await relayChooseModel(adapter.provider, message.label) ?? null };
-  }
-  if (message.type === "ARCHIVIST_RELAY_SEND" || message.type === "ARCHIVIST_RELAY_STATE") {
-    const adapter = getAdapter();
-    if (!adapter) throw new Error("Page non prise en charge.");
-    if (message.type === "ARCHIVIST_RELAY_STATE") {
-      return relayState(adapter.provider, () => adapter.extractMessages(), conversationKey(adapter.provider, location.href));
-    }
-    if (controller) throw new Error("Une mise à jour est en cours dans cet onglet.");
-    return relaySend(adapter.provider, message.text, async () => (await adapter.extractMessages()).length);
-  }
   if (message.type === "ARCHIVIST_STATUS" || message.type === "ARCHIVIST_STOP") {
     if (!job || jobUrl !== location.href) return null;
     if (message.type === "ARCHIVIST_STOP" && message.id === job.id && job.phase === "collecting") {
@@ -103,17 +70,28 @@ async function handleMessage(message: RequestMessage) {
     return job;
   }
   if (message.type === "ARCHIVIST_EXPORT" || message.type === "ARCHIVIST_START") {
+    const options = message.options as ExportOptions;
     if (controller) throw new Error("Un export est déjà en cours dans cet onglet.");
     jobUrl = location.href;
     job = {
-      id: crypto.randomUUID(), count: 0, phase: message.options.mode === "fast" ? "saving" : "collecting",
-      ...(message.options.destination ? { destination: message.options.destination } : {})
+      id: crypto.randomUUID(), count: 0, phase: options.mode === "fast" ? "saving" : "collecting",
+      ...(options.destination ? { destination: options.destination } : {})
     };
     controller = new AbortController();
-    const task = runJob(message.options, job, controller.signal);
+    const task = runJob(options, job, controller.signal);
     if (message.type === "ARCHIVIST_EXPORT") return task;
     void task.catch(() => {}); // Failure is reported by the next status request.
     return job;
+  }
+  const adapter = getAdapter();
+  if (adapter) {
+    const handled = dispatchContentPluginMessage(message, {
+      provider: adapter.provider,
+      extractMessages: () => adapter.extractMessages(),
+      conversationKey: () => conversationKey(adapter.provider, location.href),
+      isExportRunning: () => Boolean(controller)
+    });
+    if (handled !== undefined) return handled;
   }
   throw new Error("Message inconnu.");
 }

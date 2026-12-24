@@ -1,4 +1,4 @@
-import type { RelayChoices } from "../../capture/relay";
+import type { RelayChoices } from "../../plugins/contracts";
 import { apiPower, isDirectApi, ollamaRoot, type Engine, type TokenUsage } from "../../engines/engine";
 import { contextSize } from "../../data/memory";
 import { engineLedger, type UsageLedger } from "../../data/engine-usage";
