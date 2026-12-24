@@ -122,6 +122,7 @@
           <a href="#sauvegarde" data-pane="sauvegarde"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z"/><path d="M4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span><b>Sauvegarde</b><small>Copie et synchronisation</small></span></a>
           <a href="#analyste" data-pane="analyste"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg><span><b>Analyste</b><small>Bilans et dialogues</small></span></a>
           <a href="#affichage" data-pane="affichage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 13h8M8 16h5"/></svg><span><b>Affichage</b><small>La liste des conversations</small></span></a>
+          <a href="#plugins" data-pane="plugins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a2.5 2.5 0 0 1 2.5 2.5V7H18a2 2 0 0 1 2 2v3.5h-1.5a2.5 2.5 0 0 0 0 5H20V20a1 1 0 0 1-1 1h-3.5v-1.5a2.5 2.5 0 0 0-5 0V21H5a1 1 0 0 1-1-1v-3.5h1.5a2.5 2.5 0 0 0 0-5H4V9a2 2 0 0 1 2-2h3.5V5.5A2.5 2.5 0 0 1 12 3z"/></svg><span><b>Plugins</b><small>Extensions, packs et thèmes</small></span></a>
         </nav>
 
         <div class="settings-panes">
@@ -241,6 +242,14 @@
               </div>
               <button id="list-reset" type="button">Rétablir l’affichage par défaut</button>
             </div>
+          </section>
+
+          <section id="pane-plugins" class="settings-pane" data-pane="plugins" aria-labelledby="settings-plugins-title" hidden>
+            <header class="pane-head">
+              <h3 id="settings-plugins-title">Plugins</h3>
+              <p>Gérez les extensions actives, importez des packs déclaratifs et des thèmes CSS sans aucun script tiers.</p>
+            </header>
+            <div id="plugin-settings" class="plugin-settings"></div>
           </section>
         </div>
       </div>

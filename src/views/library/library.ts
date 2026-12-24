@@ -13,7 +13,9 @@ import liveMotion from "./live-motion.css?raw";
 import "./library.css";
 import { renderAgentSettings } from "./agent-settings";
 import { renderEngineSettings } from "./engine-settings";
+import { renderPluginSettings } from "./plugin-settings";
 import { renderReviewSettings } from "./review-settings";
+import { hydratePlugins } from "../../data/plugins";
 import { settingRow, settingSwitch } from "./settings-rows";
 import { openConsultations, type ConsultationStart } from "./consultation-dialog";
 import { consultationRow, openOnRow, groupMatches, libraryItems, type Group } from "./consultation-list";
@@ -514,7 +516,7 @@ function showAnalystOff(): void {
 }
 
 /** The settings' sections, one shown at a time; the address says which (?settings#sauvegarde). */
-const SETTINGS_PANES = ["moteurs", "sauvegarde", "analyste", "affichage"] as const;
+const SETTINGS_PANES = ["moteurs", "sauvegarde", "analyste", "affichage", "plugins"] as const;
 type SettingsPane = typeof SETTINGS_PANES[number];
 const LAST_PANE = "archivist.settings.pane";
 function paneNamed(name: string | null | undefined): SettingsPane | undefined {
@@ -552,6 +554,10 @@ async function openSettings(): Promise<void> {
   showSpace("parametres");
   settingsStatus.textContent = "";
   void renderEngineSettings(byId("engine-settings"));
+  void renderPluginSettings(byId("plugin-settings"), () => {
+    void listEngines().then(list => { engineList = list; }).catch(() => {});
+    void renderEngineSettings(byId("engine-settings"));
+  });
   void renderReviewSettings(byId("review-settings"));
   void renderAgentSettings({ view: byId("pane-sauvegarde"), installCommand, changed: renderList });
   await renderBackup();
@@ -980,6 +986,7 @@ async function route(): Promise<void> {
     return;
   }
   const key = params.get("key");
+  await hydratePlugins().catch(() => undefined);
   engineList = await listEngines().catch(() => engineList);
   if (params.has("settings")) await openSettings();
   else if (key) {

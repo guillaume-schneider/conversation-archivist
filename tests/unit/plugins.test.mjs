@@ -244,3 +244,79 @@ test("engine settings hide web-relay UI when no relay plugin is active", async (
   assert.ok(!options.includes("relay"), "relay option is not offered without relay plugin");
   dom.window.close();
 });
+
+test("Paramètres → Plugins: toggles web-relay at runtime and imports/applies declarative Packs and CSS Themes", async () => {
+  const built = await build({
+    configFile: false,
+    logLevel: "silent",
+    plugins: [
+      brinfolioPlugins({ plugins: "web-relay" }),
+      {
+        name: "plugin-settings-fixture",
+        resolveId(id) { if (id === "fixture") return id; },
+        load(id) {
+          if (id === "fixture") return [
+            'import "/src/plugins/library-host.ts";',
+            'export { renderPluginSettings } from "/src/views/library/plugin-settings.ts";',
+            'export { parsePackJson, parseThemeCss, saveImportedPack, saveImportedTheme, removeImportedPlugin, setPluginEnabled, hydratePlugins } from "/src/data/plugins.ts";',
+            'export { pluginRegistry } from "/src/plugins/registry.ts";',
+            'export { hasRelayPlugin } from "/src/views/library/relay.ts";',
+            'export { implicitEngines } from "/src/engines/engine.ts";'
+          ].join("\n");
+        }
+      }
+    ],
+    build: {
+      write: false,
+      rollupOptions: {
+        input: "fixture",
+        preserveEntrySignatures: "strict",
+        output: { format: "iife", name: "api", inlineDynamicImports: true }
+      }
+    }
+  });
+  const dom = new JSDOM("<!doctype html><html><head></head><body><div id='card'></div></body></html>", { runScripts: "outside-only" });
+  const w = dom.window;
+  w.indexedDB = indexedDB;
+  w.IDBKeyRange = IDBKeyRange;
+  w.confirm = () => true;
+  w.eval(built.output[0].code);
+  const card = w.document.getElementById("card");
+  let changes = 0;
+  await w.api.renderPluginSettings(card, () => { changes++; });
+
+  // Built-in web-relay appears and is enabled initially.
+  assert.ok(card.querySelector("[data-plugin-id='web-relay']"), "web-relay listed in Paramètres → Plugins");
+  assert.equal(w.api.hasRelayPlugin(), true);
+  assert.equal(w.api.implicitEngines().length, 6);
+
+  // Toggling web-relay off persists and disables it immediately at runtime.
+  const toggle = card.querySelector("[data-plugin-id='web-relay'] input[type='checkbox']");
+  toggle.checked = false;
+  toggle.dispatchEvent(new w.Event("change"));
+  for (let i = 0; i < 40 && w.api.hasRelayPlugin(); i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(w.api.hasRelayPlugin(), false, "disabling web-relay removes it from active engine plugins");
+  assert.equal(w.api.implicitEngines().length, 0, "no implicit relay engines while disabled");
+  assert.ok(changes >= 1);
+
+  // Import a declarative Pack and a CSS Theme; unsafe CSS is rejected.
+  assert.throws(() => w.api.parseThemeCss("@import url('https://evil.example/x.css');", "bad.css"), /règle refusée/);
+  const pack = w.api.parsePackJson(JSON.stringify({
+    name: "Revue d’architecture",
+    analystProfiles: [{ name: "Architecte", prompt: "Vérifie les frontières entre couches." }]
+  }), "arch.json");
+  const theme = w.api.parseThemeCss("/* @name Papier chaud */\n:root { --bg: #faf6ee; }", "papier.css");
+  await w.api.saveImportedPack(pack);
+  await w.api.saveImportedTheme(theme);
+  await w.api.renderPluginSettings(card);
+
+  assert.equal(w.api.pluginRegistry.packPlugins().length, 1);
+  assert.equal(w.api.pluginRegistry.uiPlugins().length, 1);
+  assert.match(w.document.getElementById("brinfolio-plugin-themes")?.textContent ?? "", /--bg: #faf6ee/);
+  assert.ok(card.querySelector(`[data-plugin-id='${pack.id}'] .plugin-delete`), "imported pack can be removed");
+
+  // Removing the imported theme removes its injected <style>.
+  await w.api.removeImportedPlugin(theme.id);
+  assert.equal(w.document.getElementById("brinfolio-plugin-themes"), null);
+  dom.window.close();
+});

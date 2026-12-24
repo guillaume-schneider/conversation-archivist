@@ -1,0 +1,148 @@
+.plugin-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.plugin-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.plugin-count {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted, #5c6370);
+}
+
+.plugin-import-btn {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #d8dde6);
+  background: var(--surface, #fff);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.plugin-import-btn:hover {
+  border-color: var(--accent, #21634f);
+}
+
+.plugin-status:empty {
+  display: none;
+}
+
+.plugin-section-title {
+  margin: 6px 0 0;
+}
+
+.plugin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plugin-item,
+.plugin-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #d8dde6);
+  background: var(--surface, #fff);
+}
+
+.plugin-item.is-disabled {
+  opacity: 0.68;
+}
+
+.plugin-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.plugin-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.plugin-name {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.plugin-tag {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #d8dde6);
+  color: var(--muted, #5c6370);
+}
+
+.plugin-detail {
+  font-size: 12.5px;
+  color: var(--muted, #5c6370);
+  line-height: 1.4;
+}
+
+.plugin-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.plugin-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.plugin-delete {
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border, #d8dde6);
+  background: transparent;
+  color: var(--muted, #5c6370);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.plugin-delete:hover {
+  color: #b42318;
+  border-color: #f0b4ae;
+}
+
+.plugin-note {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px dashed var(--border, #d8dde6);
+  font-size: 12.5px;
+  color: var(--muted, #5c6370);
+  line-height: 1.5;
+}
+
+.plugin-note p {
+  margin: 0;
+}
+
+.plugin-note .plugin-note-sub {
+  margin-top: 6px;
+}

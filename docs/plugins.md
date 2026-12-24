@@ -68,3 +68,13 @@ Lorsque `web-relay` n’est pas chargé :
 - `hasRelayPlugin()` vaut `false` et `relayProviders.size === 0` ;
 - dans **Paramètres → Moteurs**, le groupe « Sur vos comptes », la tuile « Un site » et le bouton « Vérifier toutes les connexions » sont masqués ;
 - dans le content script, aucun gestionnaire `ARCHIVIST_RELAY_*` n’est embarqué.
+
+---
+
+## 5. Gestion dans l’interface (**Paramètres → Plugins**)
+
+Le panneau **Paramètres → Plugins** (`src/views/library/plugin-settings.ts`, persistance dans `src/data/plugins.ts`) permet de :
+- lister tous les plugins chargés (intégrés ou importés) avec leurs contrats (`Entrée`, `Moteur`, `Sortie`, `Pack`, `Interface`) ;
+- **activer ou désactiver** un plugin à chaud (ex. couper `web-relay` sans rebuilder : les moteurs relais disparaissent immédiatement de l’interface) ;
+- **importer des Packs déclaratifs (`.json`) et des Thèmes CSS (`.css`)** sans code exécutable ni accès aux clés d’API (validation stricte refusant `@import` et URLs distantes).
+
