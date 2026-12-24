@@ -129,11 +129,15 @@ test("Paramètres → Moteurs: shared provider key slot activates matching API e
   const card = w.document.getElementById("card");
   await ui.renderEngineSettings(card);
 
-  // Save a shared Mistral key in the dedicated section.
+  // Save a shared Mistral key in the dedicated provider card (matching engine-item cards).
   const mistralRow = card.querySelector('.provider-key-row[data-provider-id="mistral"]');
   assert.ok(mistralRow, "Mistral has a dedicated slot");
+  assert.ok(mistralRow.querySelector(".engine-icon svg.provider-icon"), "Mistral card renders its brand icon");
+  assert.ok(card.querySelector('.provider-key-row[data-provider-id="anthropic"] .engine-icon svg.provider-icon'), "Anthropic card renders its brand icon");
+  assert.ok(card.querySelector('.provider-key-row[data-provider-id="openai"] .engine-icon svg.provider-icon'), "OpenAI card renders its brand icon");
+  mistralRow.querySelector(".engine-edit").click();
   mistralRow.querySelector("input").value = "sk-mistral-shared";
-  mistralRow.querySelector("button").click();
+  mistralRow.querySelector("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
   for (let i = 0; i < 50 && !card.querySelector(".engine-status")?.textContent.includes("Mistral"); i++) await new Promise(r => setTimeout(r, 10));
   assert.equal(stored.providerKeys.mistral, "sk-mistral-shared");
 
