@@ -1,4 +1,5 @@
 import { sites, type Site } from "../data/consultations";
+import { API_PROVIDERS } from "./api-providers";
 
 /**
  * A moteur: what answers when Brinfolio asks an AI something. A fiche the person names: a site's
@@ -108,10 +109,7 @@ export const defaultUrls = { openai: "https://api.openai.com/v1", anthropic: "ht
  * The APIs the archives page may call itself: listed in its CSP (manifest.json), which lets it
  * reach no other server. Another API is reached through the local program, given the key.
  */
-export const directApis = [
-  "https://api.anthropic.com", "https://api.openai.com", "https://api.mistral.ai", "https://openrouter.ai",
-  "https://api.groq.com", "https://api.deepseek.com", "https://api.x.ai", "https://generativelanguage.googleapis.com"
-];
+export const directApis: string[] = API_PROVIDERS.map(provider => provider.origin);
 
 export function isDirectApi(url: string | undefined): boolean {
   return directApis.includes(URL.parse(url ?? "")?.origin ?? "");

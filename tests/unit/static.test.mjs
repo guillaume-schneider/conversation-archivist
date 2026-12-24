@@ -18,9 +18,9 @@ test("manifest keeps permissions minimal and CSP local", () => {
   assert.deepEqual(manifest.host_permissions, [...sites, "https://lh3.googleusercontent.com/*", "https://lh3.google.com/*", "https://images.openai.com/*", "https://www.googleapis.com/*", "https://www.google.com/s2/favicons*", "https://*.gstatic.com/faviconV2*"]);
   assert.deepEqual(manifest.content_scripts[0].matches, sites);
   assert.match(manifest.content_security_policy.extension_pages, /script-src 'self'/);
-  // The APIs a moteur with a key may call from the archives page (src/engines/engine.ts): named
+  // The APIs a moteur with a key may call from the archives page (src/engines/api-providers.ts): named
   // one by one, never « https: »; their access is asked for only when such a moteur is saved.
-  const apis = [...readFileSync("src/engines/engine.ts", "utf8").match(/export const directApis = \[([^\]]+)\]/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+  const apis = [...readFileSync("src/engines/api-providers.ts", "utf8").matchAll(/origin:\s*"([^"]+)"/g)].map(m => m[1]);
   assert.ok(apis.length >= 2 && apis.every(api => /^https:\/\/[a-z.]+$/.test(api)));
   assert.deepEqual(manifest.optional_host_permissions, apis.map(api => api + "/*"));
   const policy = manifest.content_security_policy.extension_pages;

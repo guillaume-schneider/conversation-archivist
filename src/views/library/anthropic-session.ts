@@ -1,7 +1,8 @@
 import type { RelayChoices } from "../../capture/relay";
 import { apiPower, isDirectApi, type Engine, type TokenUsage } from "../../engines/engine";
 import { engineLedger, type UsageLedger } from "../../data/engine-usage";
-import { engineKey, missingKey } from "../../engines/keys";
+import { apiProviderForUrl } from "../../engines/api-providers";
+import { missingKey, resolveEngineKey } from "../../engines/keys";
 import { counted, refusal, saidOf, streamDeltas, type ChatMessage, type ChatOutcome } from "./openai-session";
 import type { RelayProgress } from "./relay";
 
@@ -37,7 +38,7 @@ export class AnthropicSession {
   private busy = false;
 
   constructor(readonly engine: Engine, private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
-    private readonly key: (id: string) => Promise<string | undefined> = engineKey,
+    private readonly key: (id: string) => Promise<string | undefined> = () => resolveEngineKey(this.engine),
     private readonly ledger: UsageLedger = engineLedger) {
     this.model = engine.model;
   }
@@ -52,7 +53,7 @@ export class AnthropicSession {
     // The page reaches no server its CSP does not name (directApis).
     if (!isDirectApi(this.engine.url)) throw new Error("« " + this.engine.name + " » : seule l’adresse https://api.anthropic.com/v1 peut être jointe d’ici");
     const key = await this.key(this.engine.id).catch(() => undefined);
-    if (!key) throw new Error(missingKey(this.engine.name));
+    if (!key) throw new Error(missingKey(this.engine.name, apiProviderForUrl(this.engine.url)?.label));
     // Called from an extension page: the API asks that this be said outright.
     return { "x-api-key": key, "anthropic-version": VERSION, "anthropic-dangerous-direct-browser-access": "true" };
   }

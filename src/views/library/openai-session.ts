@@ -2,7 +2,8 @@ import type { RelayChoices } from "../../capture/relay";
 import { apiPower, isDirectApi, ollamaRoot, type Engine, type TokenUsage } from "../../engines/engine";
 import { contextSize } from "../../data/memory";
 import { engineLedger, type UsageLedger } from "../../data/engine-usage";
-import { engineKey, missingKey } from "../../engines/keys";
+import { apiProviderForUrl } from "../../engines/api-providers";
+import { missingKey, resolveEngineKey } from "../../engines/keys";
 import { connectHost, type HostConnection } from "../../sync/central";
 import type { RelayProgress } from "./relay";
 
@@ -119,7 +120,7 @@ export class OpenAiSession {
 
   constructor(readonly engine: Engine, private readonly host: () => Promise<HostConnection | undefined> = connectHost,
     private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
-    private readonly key: (id: string) => Promise<string | undefined> = engineKey,
+    private readonly key: (id: string) => Promise<string | undefined> = () => resolveEngineKey(this.engine),
     private readonly ledger: UsageLedger = engineLedger) {
     this.model = engine.model;
   }
@@ -143,7 +144,7 @@ export class OpenAiSession {
   private async headers(): Promise<Record<string, string>> {
     if (!this.engine.usesKey) return {};
     const key = await this.key(this.engine.id).catch(() => undefined);
-    if (!key) throw new Error(missingKey(this.engine.name));
+    if (!key) throw new Error(missingKey(this.engine.name, apiProviderForUrl(this.engine.url)?.label));
     return { authorization: "Bearer " + key };
   }
 
@@ -161,7 +162,7 @@ export class OpenAiSession {
   private async hostKey(): Promise<{ key?: string }> {
     if (!this.engine.usesKey) return {};
     const key = await this.key(this.engine.id).catch(() => undefined);
-    if (!key) throw new Error(missingKey(this.engine.name));
+    if (!key) throw new Error(missingKey(this.engine.name, apiProviderForUrl(this.engine.url)?.label));
     return { key };
   }
 

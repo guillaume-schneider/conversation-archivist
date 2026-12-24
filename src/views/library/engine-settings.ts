@@ -2,9 +2,11 @@ import "./engine-settings.css";
 import { deleteEngine, engineRecords, listEngines, saveEngine } from "../../data/engines";
 import { sites, type Site } from "../../data/consultations";
 import { capabilities, defaultUrls, directApis, engineKinds, implicitEngines, isDirectApi, relayEngine, type Engine } from "../../engines/engine";
-import { engineKey, forgetEngineKey, keyedEngines, setEngineKey } from "../../engines/keys";
+import { apiProviderById, apiProviderForUrl, openAiApiProviders, type ApiProviderId } from "../../engines/api-providers";
+import { engineKey, engineKeySource, forgetEngineKey, keyedEngines, keyedProviders, providerKeyForUrl, setEngineKey } from "../../engines/keys";
 import { costOf, monthOf, usageOf, type MonthUsage } from "../../data/engine-usage";
 import { openDraft } from "./engines";
+import { renderProviderKeysSection } from "./provider-keys-ui";
 import { engineGroup, engineIcon, groupTitles, strokeIcon, type EngineGroup } from "./who-answers";
 import { providerStatusLabel, verifyProvider } from "./provider-status";
 
@@ -66,11 +68,17 @@ export function engineDetail(engine: Engine): string {
 }
 
 /** Its tags: what the line would not say at a glance (where it answers, its key). */
-function engineTags(engine: Engine, keyed: Set<string>, builtIn: boolean): [string, string][] {
+function engineTags(engine: Engine, keyed: Set<string>, providers: Set<ApiProviderId>, builtIn: boolean): [string, string][] {
   const tags: [string, string][] = [];
   if (builtIn) tags.push(["intégré", "quiet"]);
   else if (engineGroup(engine) === "api") tags.push([engineKinds[engine.kind], "quiet"]);
-  if (engine.usesKey) tags.push(keyed.has(engine.id) ? ["clé sur cet appareil", "ok"] : ["clé à saisir sur cet appareil", "warn"]);
+  if (engine.usesKey) {
+    const source = engineKeySource(engine, keyed, providers);
+    const provider = apiProviderForUrl(engine.url);
+    if (source === "engine") tags.push(["clé sur cet appareil", "ok"]);
+    else if (source === "provider" && provider) tags.push(["clé partagée (" + provider.label + ")", "ok"]);
+    else tags.push(["clé à saisir sur cet appareil", "warn"]);
+  }
   if (engine.kind !== "relay") tags.push(capabilities(engine).leavesDevice ? ["hors de cette machine", "away"] : ["sur cette machine", "ok"]);
   return tags;
 }
@@ -106,7 +114,7 @@ export function usageText(months: [string, MonthUsage][], engine: Engine, now = 
 }
 
 export async function renderEngineSettings(card: HTMLElement, changed: () => void = () => {}): Promise<void> {
-  const [engines, records, keyed] = await Promise.all([listEngines(), engineRecords(), keyedEngines()]);
+  const [engines, records, keyed, providerKeys] = await Promise.all([listEngines(), engineRecords(), keyedEngines(), keyedProviders()]);
   const implicit = new Map(implicitEngines().map(engine => [engine.id, engine]));
   const renamed = new Set(records.filter(record => !record.deleted && implicit.has(record.id)).map(record => record.id));
   const status = make("p", "settings-hint engine-status");
@@ -126,7 +134,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const head = make("div", "engine-head");
     head.append(make("span", "engine-name", engine.name));
     if (engine.kind === "relay" && engine.site) head.append(providerStatusLabel(engine.site));
-    for (const [label, tone] of engineTags(engine, keyed, implicit.has(engine.id) && !renamed.has(engine.id))) {
+    for (const [label, tone] of engineTags(engine, keyed, providerKeys, implicit.has(engine.id) && !renamed.has(engine.id))) {
       const tag = make("span", "engine-tag", label);
       tag.dataset.tone = tone;
       head.append(tag);
@@ -182,7 +190,8 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
   bar.append(make("p", "engine-count", engines.length + (engines.length > 1 ? " moteurs" : " moteur")), barActions);
   const keyNote = make("p", "engine-keynote");
   keyNote.append(strokeIcon("api", 15), "Une clé d’API reste sur l’appareil où vous la saisissez : elle n’est ni sauvegardée, ni synchronisée, ni exportée.");
-  card.replaceChildren(bar, status, ...groups, keyNote);
+  const providerSection = renderProviderKeysSection(providerKeys, redraw);
+  card.replaceChildren(bar, status, ...groups, providerSection, keyNote);
 
   /** The form, in place of the list: a new engine, or one to change. */
   function edit(engine: Engine | undefined, preset?: Genre) {
@@ -239,6 +248,37 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     site.disabled = !!fixedSite;
     const url = input(engine?.url ?? defaultUrls.local, defaultUrls.local);
     url.maxLength = 300;
+    const providerSelect = make("select");
+    for (const spec of openAiApiProviders()) providerSelect.add(new Option(spec.label, spec.id));
+    providerSelect.add(new Option("Autre (adresse personnalisée)", "custom"));
+    const matchedInitial = apiProviderForUrl(engine?.url ?? defaultUrls.openai);
+    providerSelect.value = matchedInitial && matchedInitial.kind === "openai" ? matchedInitial.id : "custom";
+    const providerField = field("Fournisseur", providerSelect);
+    const keyHint = make("p", "settings-hint engine-note wide");
+    const updateKeyHint = () => {
+      const spec = apiProviderForUrl(url.value.trim());
+      if (!needsKey()) {
+        keyHint.textContent = "";
+        return;
+      }
+      if (spec && providerKeys.has(spec.id)) {
+        keyHint.textContent = "Clé partagée " + spec.label + " détectée sur cet appareil : laissez vide pour l’utiliser, ou saisissez une clé dédiée.";
+      } else if (spec) {
+        keyHint.textContent = "Astuce : enregistrez la clé dans « Clés d’API par fournisseur » pour la partager entre tous vos moteurs " + spec.label + ".";
+      } else {
+        keyHint.textContent = "";
+      }
+    };
+    providerSelect.addEventListener("change", () => {
+      const spec = apiProviderById(providerSelect.value);
+      if (spec) url.value = spec.defaultUrl;
+      updateKeyHint();
+    });
+    url.addEventListener("input", () => {
+      const spec = apiProviderForUrl(url.value.trim());
+      providerSelect.value = spec && spec.kind === "openai" ? spec.id : "custom";
+      updateKeyHint();
+    });
     const key = make("input");
     key.type = "password";
     key.autocomplete = "off";
@@ -282,15 +322,18 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const priceOut = number(engine?.prices?.output, "Par exemple 15", "any");
     const cap = number(engine?.monthlyTokens, "Aucun", "100000");
     const keyTitle = make("p", "engine-form-section", "Clé et dépenses");
-    const keyFields = [field("Clé d’API", key), forgetButton, field("Prix en entrée ($ par million de tokens)", priceIn),
+    const keyFields = [field("Clé d’API", key), keyHint, forgetButton, field("Prix en entrée ($ par million de tokens)", priceIn),
       field("Prix en sortie ($ par million de tokens)", priceOut), field("Plafond par mois (tokens)", cap), keyTitle];
     /** The engine as the form now says it, for reading its models. */
     const draft = (): Engine => genre() === "relay" ? relayEngine(site.value as Site) : {
       id: engine?.id ?? "draft", name: nameInput.value || "Ce moteur", kind: genre() === "anthropic" ? "anthropic" : "openai",
       url: url.value.trim().replace(/\/$/, ""), ...(needsKey() ? { usesKey: true as const } : {})
     };
-    /** The key typed, or else the one kept here. */
-    const typedKey = async () => key.value.trim() || (engine && !forget ? await engineKey(engine.id) : undefined);
+    /** The key typed, the engine's own kept here, or the shared provider key for this URL. */
+    const typedKey = async () =>
+      key.value.trim() ||
+      (engine && !forget ? await engineKey(engine.id) : undefined) ||
+      await providerKeyForUrl(url.value.trim());
     const placeholders: Record<Genre, [string, string]> = {
       relay: ["Opus · High sur Claude", "Par défaut : celui du site"],
       local: ["Qwen3 4B local", "Le nom du modèle, par exemple qwen3:4b"],
@@ -305,6 +348,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
       }
       for (const each of relayFields) each.hidden = local;
       for (const each of localFields) each.hidden = !local;
+      providerField.hidden = genre() !== "api";
       for (const each of keyFields) each.hidden = !needsKey() || (each === forgetButton && (!stored || forget));
       // A new engine's address follows its kind, unless the person wrote another one.
       if (!engine && local && (!url.value.trim() || Object.values(genreUrls).includes(url.value.trim() as never))) url.value = genreUrls[genre() as Exclude<Genre, "relay">];
@@ -314,6 +358,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
       models.replaceChildren();
       powers.replaceChildren();
       note.textContent = "";
+      updateKeyHint();
     };
     let reading: ReturnType<typeof openDraft> | undefined;
     const read = button("", () => {
@@ -373,7 +418,9 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
           }
           await reading?.close().catch(() => {});
           const granted = await asked;
-          await redraw("« " + saved.name + " » enregistré." + (needsKey() && !key.value.trim() && (!stored || forget) ? " Sa clé reste à saisir." : "") +
+          const sharedSpec = apiProviderForUrl(url.value.trim());
+          const hasEffectiveKey = !needsKey() || !!key.value.trim() || (stored && !forget) || (!!sharedSpec && providerKeys.has(sharedSpec.id));
+          await redraw("« " + saved.name + " » enregistré." + (!hasEffectiveKey ? " Sa clé reste à saisir." : "") +
             (needsKey() && genre() === "api" && !isDirectApi(url.value.trim()) ? " Cette adresse sera jointe par la base centrale (version 5 au moins), qui recevra la clé à chaque demande." : "") +
             (granted ? "" : " Sans l’accès à " + (URL.parse(url.value.trim())?.host ?? "ce service") + ", il ne répondra que s’il accepte les demandes des extensions."));
         } catch (error) {
@@ -391,8 +438,8 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const reading_ = make("div", "engine-reading wide");
     reading_.append(read, note);
     const fields = make("div", "engine-fields");
-    fields.append(wide(field("Nom", nameInput)), wide(relayFields[0]!), wide(localFields[0]!), field("Modèle", model), relayFields[1]!, localFields[1]!, reading_,
-      wide(keyTitle), wide(keyFields[0]!), wide(keyFields[1]!), ...keyFields.slice(2, 5));
+    fields.append(wide(field("Nom", nameInput)), wide(relayFields[0]!), wide(providerField), wide(localFields[0]!), field("Modèle", model), relayFields[1]!, localFields[1]!, reading_,
+      wide(keyTitle), wide(keyFields[0]!), keyHint, wide(keyFields[2]!), ...keyFields.slice(3, 6));
     form.append(title, genreField, tiles, fields, models, powers, actions);
     card.replaceChildren(form);
     shape();
