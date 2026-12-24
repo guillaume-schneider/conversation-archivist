@@ -1,8 +1,7 @@
-import type { ArchivedMessage, ArchiveSummary, Provider, StoredArchive } from "../data/schema";
+import type { ArchivedMessage, ArchiveSummary, ConversationArchive, LibraryUpdate, Provider, StoredArchive } from "../data/schema";
 import type { Engine, EngineKind } from "../engines/engine";
 import type { ConnectionResult } from "../shared/provider-connection";
 import type { Site } from "../shared/web-providers";
-import type { RefreshOutcome } from "../views/library/refresh";
 
 /**
  * Core plugin contracts for Brinfolio (docs/plugins-et-architecture.md).
@@ -37,6 +36,30 @@ export interface RelayChoices {
   seen?: string[];
 }
 
+export type RefreshOutcome =
+  | { status: "updated"; update: LibraryUpdate }
+  | { status: "failed"; reason: string }
+  | { status: "stopped" };
+
+export type CheckOutcome =
+  | { status: "checked"; unarchived: number }
+  | { status: "failed"; reason: string }
+  | { status: "stopped" };
+
+export type InspectOutcome =
+  | { status: "captured"; archive: ConversationArchive }
+  | { status: "failed"; reason: string }
+  | { status: "stopped" };
+
+/** Session handle exposed by a SourcePlugin to check, refresh or inspect archives from its source. */
+export interface RefreshSessionHandle {
+  stop(): void;
+  check(summary: ArchiveSummary, progress: (text: string) => void): Promise<CheckOutcome>;
+  refresh(summary: ArchiveSummary, progress: (text: string) => void): Promise<RefreshOutcome>;
+  inspect(summary: ArchiveSummary, progress: (text: string) => void): Promise<InspectOutcome>;
+  close(): Promise<void>;
+}
+
 export type RelayProgress =
   | { phase: "opening" | "sending" | "waiting" | "saving" }
   | { phase: "writing"; markdown: string; html: string };
@@ -69,11 +92,13 @@ export interface RelaySessionHandle {
   end(): Promise<void>;
 }
 
-/** 1. SourcePlugin (IN): normalises an external source into an anchorable archive. */
+/** 1. SourcePlugin (IN): normalises an external source into an anchorable archive and optionally refreshes it. */
 export interface SourcePlugin {
   id: string;
   name: string;
   ingest?(input: unknown): Promise<StoredArchive>;
+  canRefresh?(summary: ArchiveSummary): boolean;
+  openRefreshSession?(): RefreshSessionHandle;
 }
 
 /** 2. EnginePlugin: exposes models and live sessions for an engine kind. */

@@ -1,7 +1,7 @@
 {
   "id": "web-relay",
   "name": "Relais web (navigateur)",
-  "provides": ["engine"],
+  "provides": ["engine", "source"],
   "entries": {
     "library": "./library/index.ts",
     "content": "./content/index.ts"

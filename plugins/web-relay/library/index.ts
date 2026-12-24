@@ -1,7 +1,8 @@
 import { relayEngine } from "@brinfolio/core/engines/engine";
-import type { EnginePlugin, LibraryPlugin } from "@brinfolio/core/plugins/contracts";
+import type { EnginePlugin, LibraryPlugin, SourcePlugin } from "@brinfolio/core/plugins/contracts";
 import { siteHomes, sites, type Site } from "@brinfolio/core/shared/web-providers";
 import { RelaySession } from "./relay-session";
+import { WebRefreshSession } from "./web-refresh-session";
 
 export const webRelayEnginePlugin: EnginePlugin = {
   id: "web-relay",
@@ -22,12 +23,20 @@ export const webRelayEnginePlugin: EnginePlugin = {
   }
 };
 
+export const webRelaySourcePlugin: SourcePlugin = {
+  id: "web-relay",
+  name: "Relais web (mise à jour)",
+  canRefresh: summary => Object.hasOwn(siteHomes, summary.provider),
+  openRefreshSession: () => new WebRefreshSession()
+};
+
 const webRelayLibraryPlugin: LibraryPlugin = {
   id: "web-relay",
   name: "Relais web (navigateur)",
-  provides: ["engine"],
+  provides: ["engine", "source"],
   setup(registry) {
     registry.registerEnginePlugin(webRelayEnginePlugin);
+    registry.registerSourcePlugin(webRelaySourcePlugin);
   }
 };
 

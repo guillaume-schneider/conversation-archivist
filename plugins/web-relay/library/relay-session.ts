@@ -1,7 +1,8 @@
 import type { RelaySent, RelayState } from "../content/relay";
 import type { ArchiveSummary } from "@brinfolio/core/data/schema";
 import type { RelayChoices, RelayOutcome, RelayProgress, RelaySessionHandle, RelayTarget } from "@brinfolio/core/plugins/contracts";
-import { pageReloaded, pause, RefreshSession } from "@brinfolio/core/views/library/refresh";
+import { pageReloaded, pause } from "@brinfolio/core/views/library/refresh";
+import { WebRefreshSession } from "./web-refresh-session";
 import { rememberChoices } from "@brinfolio/core/views/library/site-models";
 import { siteHomes } from "@brinfolio/core/shared/web-providers";
 import { connectionRedirect, type ConnectionResult } from "@brinfolio/core/shared/provider-connection";
@@ -31,7 +32,7 @@ const POLL_WRITING = 350;
  */
 const SETTLED = 3_000;
 
-export class RelaySession extends RefreshSession implements RelaySessionHandle {
+export class RelaySession extends WebRefreshSession implements RelaySessionHandle {
   private ready = false;
   private busy = false;
 

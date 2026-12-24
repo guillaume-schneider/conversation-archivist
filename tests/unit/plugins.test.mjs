@@ -22,7 +22,7 @@ test("plugin discovery finds web-relay and public mode excludes all plugins", ()
   const found = discoverPlugins(pluginDirs());
   const webRelay = found.find(plugin => plugin.id === "web-relay");
   assert.ok(webRelay, "plugins/web-relay is discovered");
-  assert.deepEqual(webRelay.provides, ["engine"]);
+  assert.deepEqual(webRelay.provides, ["engine", "source"]);
   assert.ok(webRelay.entries.library?.endsWith("plugins\\web-relay\\library\\index.ts") || webRelay.entries.library?.endsWith("plugins/web-relay/library/index.ts"));
   assert.ok(webRelay.entries.content?.endsWith("plugins\\web-relay\\content\\index.ts") || webRelay.entries.content?.endsWith("plugins/web-relay/content/index.ts"));
 
@@ -121,7 +121,8 @@ test("public build (plugins=none) isolates core from web-relay completely", asyn
             'export { pluginRegistry } from "/src/plugins/registry.ts";',
             'export { implicitEngines, relayEngine } from "/src/engines/engine.ts";',
             'export { canAnswer } from "/src/views/library/engines.ts";',
-            'export { hasRelayPlugin, relayProviders, newConversationUrls, openRelaySession, freshRelaySession } from "/src/views/library/relay.ts";'
+            'export { hasRelayPlugin, relayProviders, newConversationUrls, openRelaySession, freshRelaySession } from "/src/views/library/relay.ts";',
+            'export { canRefreshArchive, RefreshSession } from "/src/views/library/refresh.ts";'
           ].join("\n");
         }
       }
@@ -137,6 +138,7 @@ test("public build (plugins=none) isolates core from web-relay completely", asyn
   });
   const code = built.output[0].code;
   assert.doesNotMatch(code, /ARCHIVIST_RELAY_SEND/, "public bundle contains no web-relay protocol");
+  assert.doesNotMatch(code, /archivist-beat/, "public bundle contains no web-relay window beat");
 
   const api = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
   assert.deepEqual(api.pluginRegistry.listPlugins(), []);
@@ -146,6 +148,12 @@ test("public build (plugins=none) isolates core from web-relay completely", asyn
   assert.deepEqual(Object.keys(api.newConversationUrls), []);
   assert.equal(api.canAnswer(api.relayEngine("claude")), false);
   assert.throws(() => api.freshRelaySession("claude"), /Aucun plugin de relais web/);
+  const sample = { key: "claude:1", provider: "claude", url: "https://claude.ai/chat/1", title: "Test", messageCount: 2, createdAt: "", updatedAt: "" };
+  assert.equal(api.canRefreshArchive(sample), false);
+  const refreshSession = new api.RefreshSession();
+  const outcome = await refreshSession.refresh(sample, () => {});
+  assert.equal(outcome.status, "failed");
+  assert.match(outcome.reason, /plugin de relais web/);
 
   const contentCode = await bundleCode("capture/content-script", "iife", { plugins: "none" });
   assert.doesNotMatch(contentCode, /ARCHIVIST_RELAY_DIAGNOSE/, "public content script excludes web-relay handlers");
@@ -201,7 +209,7 @@ test("web-relay plugin registers cleanly through the plugin registry and support
   });
   api.pluginRegistry.registerPackPlugin({ id: "pack-demo", name: "Demo Pack", analystProfiles: [] });
   api.pluginRegistry.registerUIPlugin({ id: "ui-demo", name: "Demo UI", themeCss: ":root {}" });
-  assert.equal(api.pluginRegistry.sourcePlugins().length, 1);
+  assert.equal(api.pluginRegistry.sourcePlugins().length, 2, "web-relay source + src-demo");
   assert.equal(api.pluginRegistry.outputPlugins().length, 1);
   assert.equal(api.pluginRegistry.packPlugins().length, 1);
   assert.equal(api.pluginRegistry.uiPlugins().length, 1);

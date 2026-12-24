@@ -62,11 +62,11 @@ import {
   colorLabels, createFolder, deleteFolder, editFolder, folderColors, folderOf, listFolders, moveArchive, serializeFolders,
   type ArchiveFolder, type FolderColor
 } from "../../data/folders";
-import { checkText, held, RefreshSession, refreshText } from "./refresh";
+import { canRefreshArchive, checkText, held, RefreshSession, refreshText } from "./refresh";
 import { liveResponse, markArchived } from "./live-writer";
 import { sortSummaries, type ListPrefs } from "./list-prefs";
 import { initListPrefsUi } from "./list-prefs-ui";
-import { freshRelaySession, isRelaySession, newConversationUrls, openRelaySession, relayProviders, type RelayOutcome, type RelayProgress, type RelaySession } from "./relay";
+import { freshRelaySession, hasRelayPlugin, isRelaySession, newConversationUrls, openRelaySession, relayProviders, type RelayOutcome, type RelayProgress, type RelaySession } from "./relay";
 import type { RelayChoices } from "../../plugins/contracts";
 import { readerStyles } from "../export/reader-styles";
 import replyBoxStyles from "./reply-box.css?raw";
@@ -557,6 +557,8 @@ async function openSettings(): Promise<void> {
   void renderPluginSettings(byId("plugin-settings"), () => {
     void listEngines().then(list => { engineList = list; }).catch(() => {});
     void renderEngineSettings(byId("engine-settings"));
+    showRunButtons();
+    void renderList();
   });
   void renderReviewSettings(byId("review-settings"));
   void renderAgentSettings({ view: byId("pane-sauvegarde"), installCommand, changed: renderList });
@@ -1165,6 +1167,7 @@ async function renderList(): Promise<void> {
       showGather();
     }
     showSelection();
+    showRunButtons();
     return;
   }
   const query = search.value;
@@ -1186,6 +1189,7 @@ async function renderList(): Promise<void> {
   shownSummaries = matches.map(match => byKey.get(match.key)!).filter(Boolean);
   showGather();
   showSelection();
+  showRunButtons();
 }
 
 /* « Format IA » of the conversations shown (with the folder's exports), « Composer un folio » of
@@ -1724,8 +1728,8 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   item.dataset.key = summary.key;
   wirePick(item, find<HTMLInputElement>(".pick input"), summary);
   find(".refresh").addEventListener("click", () => void runSession("update", [summary]));
-  // Held here: no site to bring it up to date from.
-  if (held(summary)) find<HTMLElement>(".refresh").hidden = true;
+  // Only show « Mettre à jour » when this archive has a native refresher or an active refresh plugin.
+  if (!canRefreshArchive(summary)) find<HTMLElement>(".refresh").hidden = true;
   showRefresh(item);
   return item;
 }
@@ -1787,7 +1791,9 @@ function showSelection(): void {
   all.hidden = count >= listed.length;
   byId("select-none").hidden = count === 0;
   for (const button of selectionBar.querySelectorAll<HTMLButtonElement>(".selection-actions button")) button.disabled = count === 0;
-  (byId("picked-refresh") as HTMLButtonElement).disabled ||= Boolean(session);
+  const pickedRefresh = byId("picked-refresh") as HTMLButtonElement;
+  pickedRefresh.hidden = !listed.some(canRefreshArchive);
+  pickedRefresh.disabled ||= Boolean(session);
 }
 
 /** Into the selection, or out of it, nothing ticked then. */
@@ -1830,7 +1836,7 @@ byId("picked-move").addEventListener("click", event => {
 });
 byId("picked-tags").addEventListener("click", event => openTagMenu(event.currentTarget as HTMLButtonElement, pickedSummaries()));
 byId("picked-refresh").addEventListener("click", () => {
-  const chosen = pickedSummaries().filter(summary => !held(summary));
+  const chosen = pickedSummaries().filter(canRefreshArchive);
   if (chosen.length) void runSession("update", chosen);
 });
 byId("picked-ai").addEventListener("click", event => void openAiDialog(event.currentTarget as HTMLButtonElement, pickedSummaries()));
@@ -2767,7 +2773,7 @@ function startOrStop(kind: Run, button: HTMLButtonElement, pick: (archives: Arch
     return;
   }
   void listArchives().then(async archives => {
-    const chosen = pick(archives.filter(inScope).filter(summary => !held(summary)));
+    const chosen = pick(archives.filter(inScope).filter(canRefreshArchive));
     if (!chosen.length || !await askUser({ title: ask(chosen.length), text: [WINDOW_NOTE], ok: kind === "check" ? "Vérifier" : "Mettre à jour" })) return;
     if (!session) void runSession(kind, chosen, button);
   });
@@ -2794,13 +2800,17 @@ function showRefresh(item: HTMLElement): void {
 }
 
 function showRunButtons(): void {
+  const relayActive = hasRelayPlugin();
+  const anyRefreshable = relayActive || shownSummaries.some(canRefreshArchive);
+  runButtons.check.hidden = !relayActive;
+  runButtons.update.hidden = !anyRefreshable;
   const labels = { check: "Vérifier les nouveaux messages", update: "Tout mettre à jour", behind: "Mettre à jour celles qui ont du nouveau (" + behind.size + ")" };
   for (const [name, button] of Object.entries(runButtons) as [keyof typeof runButtons, HTMLButtonElement][]) {
     if (button.dataset.running) continue;
     button.textContent = labels[name];
     button.disabled = Boolean(session);
   }
-  runButtons.behind.hidden = !behind.size;
+  runButtons.behind.hidden = !relayActive || !behind.size;
 }
 
 async function runSession(kind: Run, archives: ArchiveSummary[], button?: HTMLButtonElement): Promise<void> {
@@ -4473,8 +4483,8 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
   if (!keepPlace) root.textContent = "Chargement…";
   try {
     const { archive, files } = await load(key);
-    // The Analyste, unless switched off or no site is connected: ✧ under each message, and in the bar.
-    const withAnalyst = relayProviders.size > 0 && await analystEnabled();
+    // The Analyste works with any engine (local, API or relay), unless switched off in settings.
+    const withAnalyst = await analystEnabled();
     document.title = archive.conversation.title + " · Mes archives";
     byId("reader-title").textContent = providers[archive.provider] + " · " + formatDate(archive.updatedAt);
     const page = offlineHtml(relinked(archive, files, file => {
@@ -4562,14 +4572,15 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     resume.className = "resume";
     resume.textContent = "Reprendre ailleurs";
     resume.title = "Ouvre une nouvelle conversation, sur un autre site, avec celle-ci au format IA comme premier message, pour la continuer avec tout son contexte";
-    resume.hidden = relayProviders.size === 0;
+    const hasAnsweringEngine = composable().length > 0;
+    resume.hidden = !hasAnsweringEngine;
     resume.addEventListener("click", () => void resumeElsewhere(key, filed.folderId));
     const propose = document.createElement("button");
     propose.type = "button";
     propose.className = "propose-fils";
     propose.textContent = "Tirer les fils";
     propose.title = "Demande à une IA ce que cette conversation établit : ses propositions deviennent des fils « Proposé », avec leurs passages, à valider dans « À revoir »";
-    propose.hidden = relayProviders.size === 0;
+    propose.hidden = !hasAnsweringEngine;
     propose.addEventListener("click", () => void readArchive(key).then(current => current && openFilProposals({
       archive: current,
       showReview: () => {

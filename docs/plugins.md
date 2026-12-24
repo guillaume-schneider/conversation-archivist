@@ -19,8 +19,9 @@ Le cœur ne dépend d’aucun plugin : toute extension se branche via les contra
    └── plugins/web-relay/           Relais web (extension navigateur) isolé en plugin
         ├── plugin.json             Manifeste déclaratif (id, name, provides, entries, manifest)
         ├── library/
-        │    ├── index.ts           Enregistre le EnginePlugin « web-relay »
-        │    └── relay-session.ts   Pilotage de fenêtre/onglet (ex-src/views/library/relay.ts)
+        │    ├── index.ts                Enregistre le EnginePlugin + SourcePlugin « web-relay »
+        │    ├── web-refresh-session.ts  Mise à jour / vérification / inspection via fenêtre d’arrière-plan
+        │    └── relay-session.ts        Envoi de messages et diagnostic via fenêtre relais
         └── content/
              ├── index.ts           Gère les messages ARCHIVIST_RELAY_*
              ├── relay.ts           Interaction DOM des sites (ex-src/capture/relay.ts)
