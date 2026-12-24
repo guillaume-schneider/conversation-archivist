@@ -126,10 +126,29 @@ const settingsView = byId("settings-view");
 const settingsStatus = byId("settings-status");
 const syncAuto = byId("sync-auto") as HTMLInputElement;
 const syncEvery = byId("sync-every") as HTMLSelectElement;
+/** Floating toast shown when the reader is open (where `#status` in `#list-view` is hidden). */
+let toastEl: HTMLElement | undefined;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+function showToast(text: string, error = false): void {
+  if (!toastEl) {
+    toastEl = document.createElement("div");
+    toastEl.className = "reader-toast";
+    toastEl.setAttribute("role", "status");
+    toastEl.setAttribute("aria-live", "polite");
+    document.body.append(toastEl);
+  }
+  toastEl.textContent = text;
+  toastEl.classList.toggle("error", error);
+  toastEl.hidden = false;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { if (toastEl) toastEl.hidden = true; }, error ? 6000 : 4000);
+}
+
 /** Shows a confirmation that goes away by itself, unless another message took its place. */
-function confirmation(text: string): void {
+function confirmation(text: string, error = false): void {
   status.textContent = text;
-  setTimeout(() => { if (status.textContent === text) status.textContent = ""; }, 4000);
+  if (!error) setTimeout(() => { if (status.textContent === text) status.textContent = ""; }, 4000);
+  if (!reader.hidden) showToast(text, error);
 }
 const reader = byId("reader");
 let readerUrls: string[] = [];
@@ -2960,8 +2979,12 @@ async function runExport(key: string, format: Format, button: HTMLButtonElement,
         }
       }
       save(base + ".zip", "application/zip", await exportZip(archive, base, true, assets(archive, files), false, extra, excerpt));
+      confirmation((partial ? "Extrait ZIP enregistré" : "ZIP complet enregistré") + scopeText + ".");
     }
-    if (format === "markdown") save(base + ".md", "text/markdown", exportMarkdown(archive, excerpt) + appendix);
+    if (format === "markdown") {
+      save(base + ".md", "text/markdown", exportMarkdown(archive, excerpt) + appendix);
+      confirmation((partial ? "Extrait Markdown enregistré" : "Markdown enregistré") + scopeText + ".");
+    }
     if (format === "ai") {
       const text = exportForAi(full, excerpt ? { numbers: excerpt.numbers } : undefined) + appendix;
       save(base + ".ia.md", "text/markdown", text);
@@ -2972,14 +2995,19 @@ async function runExport(key: string, format: Format, button: HTMLButtonElement,
       await navigator.clipboard.writeText(text);
       confirmation((partial ? "Extrait copié au format IA" : "Conversation copiée au format IA") + scopeText + " · " + tokenCount(text) + ". Collez-la dans une conversation avec une IA.");
     }
-    if (format === "json") save(base + ".json", "application/json", exportJson(archive, excerpt));
+    if (format === "json") {
+      save(base + ".json", "application/json", exportJson(archive, excerpt));
+      confirmation((partial ? "Extrait JSON enregistré" : "JSON enregistré") + scopeText + ".");
+    }
     if (format === "html") {
       // One self-contained file: images travel inside it as data URLs.
       const page = offlineHtml(relinked(archive, files, file => "data:" + file.mime + ";base64," + bytesToBase64(new Uint8Array(file.bytes))), excerpt);
       save(base + ".html", "text/html", page);
+      confirmation((partial ? "Extrait HTML enregistré" : "HTML autonome enregistré") + scopeText + ".");
     }
   } catch (error) {
-    status.textContent = "Export impossible : " + (error instanceof Error ? error.message : String(error));
+    const prefix = format === "ai-copy" ? "Copie impossible : " : "Export impossible : ";
+    confirmation(prefix + (error instanceof Error ? error.message : String(error)), true);
   } finally {
     button.disabled = false;
     button.textContent = label;
@@ -4499,8 +4527,12 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       ? (article, passage) => askAnalyst((article.classList.contains("user") ? "Question" : "Réponse") + "\n" + passage) : undefined;
     activateReader(root, readerControls, activateContent, evaluateDilExpression);
     showBrins(root, archive);
-    // A selection, over one message or several: « ✧ Joindre » beside « Retenir ».
-    setPassageActions(withAnalyst ? { join: parts => askAnalyst(undefined, parts) } : undefined);
+    // A selection, over one message or several: « ✧ Joindre » and « Exporter » beside « Retenir ».
+    let openExportForIds: ((ids: string[]) => void) | undefined;
+    setPassageActions({
+      ...(withAnalyst ? { join: parts => askAnalyst(undefined, parts) } : {}),
+      export: parts => openExportForIds?.(parts.map(part => part.messageId))
+    });
     setUpRelay(archive); // At once: on a refresh in place, the field must not blink out.
     previousUrls.forEach(url => URL.revokeObjectURL(url));
     const heading = root.querySelector<HTMLElement>(".heading h1");
@@ -4545,10 +4577,12 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     const exporter = template.querySelector(".export")!.cloneNode(true) as HTMLElement;
     wireExporter(exporter, key);
     endExportPick?.();
-    endExportPick = attachExportPicker(exporter, {
+    const exportPicker = attachExportPicker(exporter, {
       root, archive,
       onExport: (format, numbers, button, withAnalyst) => runExport(key, format as Format, button, withAnalyst, numbers)
     });
+    openExportForIds = exportPicker.openForIds;
+    endExportPick = exportPicker.stop;
     folders = await listFolders();
     let filed: { key: string; folderId?: string } = archive;
     showChip(byId("reader-folder"), folderOf(filed, folders));

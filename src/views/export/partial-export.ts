@@ -27,6 +27,63 @@ export function normalizePick(numbers: number[], total: number): number[] {
     .sort((a, b) => a - b);
 }
 
+/**
+ * Builds the 1-based list of message numbers for an inclusive `[from, to]` range.
+ * Returns `undefined` when both bounds are omitted or cover the entire conversation (`1..total`).
+ */
+export function rangeNumbers(from: number | undefined, to: number | undefined, total: number): number[] | undefined {
+  if (total < 1 || (from === undefined && to === undefined)) return undefined;
+  const clamp = (value: number) => Math.max(1, Math.min(total, Math.trunc(value)));
+  const a = from === undefined ? 1 : clamp(from);
+  const b = to === undefined ? total : clamp(to);
+  const start = Math.min(a, b);
+  const end = Math.max(a, b);
+  if (start === 1 && end === total) return undefined;
+  return Array.from({ length: end - start + 1 }, (_, i) => start + i);
+}
+
+/**
+ * Parses one or more 1-based message numbers and ranges: e.g. `"1-3, 5, 8-10"`, `"2 à 4"`,
+ * `"3-"` (to end), `"-4"` (from 1). Clamps to `1..total`, deduplicates, and sorts ascending.
+ */
+export function parseMessageRanges(input: string, total: number): number[] {
+  if (total < 1) return [];
+  const normalized = input.replace(/\s+à\s+/gi, "-").replace(/\.{2,}|[–—]/g, "-");
+  const picked = new Set<number>();
+  const clamp = (value: number) => Math.max(1, Math.min(total, value));
+  for (const part of normalized.split(/[,;]+/)) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const match = trimmed.match(/^(\d*)\s*-\s*(\d*)$/);
+    if (match) {
+      if (!match[1] && !match[2]) continue;
+      const a = match[1] ? clamp(Number(match[1])) : 1;
+      const b = match[2] ? clamp(Number(match[2])) : total;
+      for (let n = Math.min(a, b); n <= Math.max(a, b); n++) picked.add(n);
+      continue;
+    }
+    for (const token of trimmed.split(/\s+/)) {
+      if (/^\d+$/.test(token)) {
+        const value = Number(token);
+        if (value >= 1 && value <= total) picked.add(value);
+      }
+    }
+  }
+  return [...picked].sort((a, b) => a - b);
+}
+
+/** Formats 1-based message numbers into compact range notation: `[1, 2, 3, 5, 8, 9]` → `"1-3, 5, 8-9"`. */
+export function formatMessageRanges(numbers: number[]): string {
+  const sorted = [...new Set(numbers)].sort((a, b) => a - b);
+  const runs: [number, number][] = [];
+  for (const n of sorted) {
+    const last = runs.at(-1);
+    if (last && n === last[1] + 1) last[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs.map(([from, to]) => from === to ? String(from) : `${from}-${to}`).join(", ");
+}
+
 /** True when `numbers` selects a proper non-empty subset of `total` messages. */
 export function isPartialPick(numbers: number[], total: number): boolean {
   const clean = normalizePick(numbers, total);

@@ -187,7 +187,7 @@ test("export-picker lets the user tick messages, switch format in the bar, and e
 
   const exporter = dom.window.document.querySelector(".export");
   const calls = [];
-  const stop = attachExportPicker(exporter, {
+  const controller = attachExportPicker(exporter, {
     root,
     archive,
     onExport: (format, numbers, _button, withAnalyst) => {
@@ -223,5 +223,105 @@ test("export-picker lets the user tick messages, switch format in the bar, and e
   actionBtn.click();
   assert.deepEqual(calls, [{ format: "ai-copy", numbers: [2, 3, 4], withAnalyst: false }]);
   assert.equal(root.querySelector(".pick-bar"), null);
-  stop();
+  controller.stop();
+});
+
+test("parseMessageRanges, formatMessageRanges, and multi-range input stay synced and export on Enter", t => {
+  const { parseMessageRanges, formatMessageRanges } = modules["views/export/partial-export"];
+  const { attachExportPicker } = modules["views/library/export-picker"];
+
+  assert.deepEqual(parseMessageRanges("1-3, 5, 8-10", 12), [1, 2, 3, 5, 8, 9, 10]);
+  assert.deepEqual(parseMessageRanges("4 à 2; 6..7", 10), [2, 3, 4, 6, 7]);
+  assert.deepEqual(parseMessageRanges("-2, 9-", 10), [1, 2, 9, 10]);
+  assert.deepEqual(parseMessageRanges("", 10), []);
+  assert.equal(formatMessageRanges([1, 2, 3, 5, 8, 9, 10]), "1-3, 5, 8-10");
+  assert.equal(formatMessageRanges([4]), "4");
+  assert.equal(formatMessageRanges([]), "");
+
+  const dom = new JSDOM(`<!doctype html><div id="host"></div><span class="export">
+    <select><option value="markdown">Markdown</option></select>
+    <button class="download" type="button">Exporter</button>
+  </span>`);
+  t.after(() => dom.window.close());
+  const prevDocument = globalThis.document;
+  globalThis.document = dom.window.document;
+  t.after(() => { globalThis.document = prevDocument; });
+
+  const host = dom.window.document.getElementById("host");
+  const root = host.attachShadow({ mode: "open" });
+  const archive = sampleArchive();
+  root.innerHTML = `<div class="thread">${archive.messages.map(m => `<article id="${m.id}" class="message ${m.role}"><p>${m.text}</p></article>`).join("")}</div>`;
+
+  const exporter = dom.window.document.querySelector(".export");
+  const calls = [];
+  const controller = attachExportPicker(exporter, {
+    root,
+    archive,
+    onExport: (format, numbers) => calls.push({ format, numbers })
+  });
+
+  // Open the bottom bar and type multiple ranges: "1-2, 4"
+  exporter.querySelector(".export-pick").click();
+  const ranges = root.querySelector(".pick-ranges");
+  assert.ok(ranges);
+
+  ranges.value = "1-2, 4";
+  ranges.dispatchEvent(new dom.window.Event("input"));
+  assert.deepEqual([...root.querySelectorAll("article.message.picked")].map(el => el.id), ["m1", "m2", "m4"]);
+
+  // Pressing Enter in the ranges input exports immediately
+  ranges.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  assert.deepEqual(calls, [{ format: "markdown", numbers: [1, 2, 4] }]);
+  controller.stop();
+});
+
+test("openForIds (from left-click selection bubble) opens the bottom bar with selected messages and ranges filled", t => {
+  const { attachExportPicker } = modules["views/library/export-picker"];
+  const dom = new JSDOM(`<!doctype html><div id="host"></div><span class="export">
+    <select>
+      <option value="markdown">Markdown</option>
+      <option value="ai-copy">Format IA, copier</option>
+    </select>
+    <button class="download" type="button">Exporter</button>
+  </span>`);
+  t.after(() => dom.window.close());
+  const prevDocument = globalThis.document;
+  globalThis.document = dom.window.document;
+  t.after(() => { globalThis.document = prevDocument; });
+
+  const host = dom.window.document.getElementById("host");
+  const root = host.attachShadow({ mode: "open" });
+  const archive = sampleArchive();
+  root.innerHTML = `<div class="thread">${archive.messages.map(m => `<article id="${m.id}" class="message ${m.role}"><p>${m.text}</p></article>`).join("")}</div>`;
+
+  const exporter = dom.window.document.querySelector(".export");
+  const calls = [];
+  const controller = attachExportPicker(exporter, {
+    root,
+    archive,
+    onExport: (format, numbers) => calls.push({ format, numbers })
+  });
+
+  controller.openForIds(["m2", "m3", "m4"]);
+  assert.deepEqual([...root.querySelectorAll("article.message.picked")].map(el => el.id), ["m2", "m3", "m4"]);
+  assert.equal(root.querySelector(".pick-ranges").value, "2-4");
+
+  // Left-click drag starting on already-picked m3 down to m4 unticks [3, 4], leaving only m2.
+  const articles = [...root.querySelectorAll("article.message")];
+  articles[2].dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, composed: true, button: 0, buttons: 1, clientX: 10, clientY: 30 }));
+  articles[3].dispatchEvent(new dom.window.MouseEvent("mousemove", { bubbles: true, composed: true, button: 0, buttons: 1, clientX: 10, clientY: 90 }));
+  articles[3].dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, composed: true, button: 0, buttons: 0, clientX: 10, clientY: 90 }));
+  assert.deepEqual([...root.querySelectorAll("article.message.picked")].map(el => el.id), ["m2"]);
+  assert.equal(root.querySelector(".pick-ranges").value, "2");
+
+  // Left-click drag from unpicked m1 down to m3 ticks [1, 2, 3].
+  articles[0].dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, composed: true, button: 0, buttons: 1, clientX: 10, clientY: 10 }));
+  articles[2].dispatchEvent(new dom.window.MouseEvent("mousemove", { bubbles: true, composed: true, button: 0, buttons: 1, clientX: 10, clientY: 60 }));
+  articles[2].dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, composed: true, button: 0, buttons: 0, clientX: 10, clientY: 60 }));
+  assert.deepEqual([...root.querySelectorAll("article.message.picked")].map(el => el.id), ["m1", "m2", "m3"]);
+  assert.equal(root.querySelector(".pick-ranges").value, "1-3");
+
+  root.querySelector(".pick-join").click();
+  assert.deepEqual(calls, [{ format: "markdown", numbers: [1, 2, 3] }]);
+  controller.stop();
 });
