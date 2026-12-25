@@ -1,4 +1,4 @@
-# Brinfolio — installe la base centrale partagée par vos navigateurs.
+﻿# Brinfolio — installe la base centrale partagée par vos navigateurs.
 #
 #   powershell -ExecutionPolicy Bypass -File host\install.ps1 -ExtensionId <identifiant>
 #
@@ -23,6 +23,7 @@ foreach ($id in $ExtensionId) {
 $dir = Join-Path $env:LOCALAPPDATA "ConversationArchivist\host"
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 Copy-Item (Join-Path $PSScriptRoot "archivist-host.mjs") $dir -Force
+Copy-Item (Join-Path $PSScriptRoot "agent-runner.mjs") $dir -Force
 # Le serveur MCP (kit d'outils pour Claude Code ou un autre agent) et ses contrôles déterministes.
 Copy-Item (Join-Path $PSScriptRoot "brinfolio-mcp.mjs") $dir -Force
 Copy-Item (Join-Path $PSScriptRoot "mcp-checks.mjs") $dir -Force

@@ -1,7 +1,7 @@
 import "./engine-settings.css";
 import { deleteEngine, engineRecords, listEngines, saveEngine } from "../../data/engines";
 import { sites, type Site } from "../../data/consultations";
-import { capabilities, defaultUrls, directApis, engineKinds, implicitEngines, isDirectApi, relayEngine, type Engine } from "../../engines/engine";
+import { agentClis, capabilities, defaultUrls, directApis, engineKinds, implicitEngines, isDirectApi, relayEngine, type AgentCli, type Engine } from "../../engines/engine";
 import { API_PROVIDERS, apiProviderById, apiProviderForUrl, type ApiProviderId } from "../../engines/api-providers";
 import { engineKey, engineKeySource, forgetEngineKey, keyedEngines, keyedProviders, providerKeyForUrl, setEngineKey, setProviderKey } from "../../engines/keys";
 import { costOf, monthOf, usageOf, type MonthUsage } from "../../data/engine-usage";
@@ -18,16 +18,17 @@ import { providerStatusLabel, verifyProvider } from "./provider-status";
  * on each device and stays there (engines/keys.ts).
  */
 
-/** What the form offers to make: the kinds, a local model and an API both speaking OpenAI's. */
-type Genre = "relay" | "local" | "api" | "anthropic";
+/** What the form offers to make: the kinds, a local model, a local coding agent CLI, and an API. */
+type Genre = "relay" | "local" | "agent" | "api" | "anthropic";
 
 function genreOf(engine: Engine | undefined): Genre {
   if (!engine || engine.kind === "relay") return "relay";
+  if (engine.kind === "agent") return "agent";
   if (engine.kind === "anthropic") return "anthropic";
   return engine.usesKey ? "api" : "local";
 }
 
-const genreUrls: Record<Exclude<Genre, "relay">, string> = { local: defaultUrls.local, api: defaultUrls.openai, anthropic: defaultUrls.anthropic };
+const genreUrls: Record<Exclude<Genre, "relay" | "agent">, string> = { local: defaultUrls.local, api: defaultUrls.openai, anthropic: defaultUrls.anthropic };
 
 /**
  * Lets the archives page call this API: the browser asks the person, once per service. Without
@@ -58,6 +59,14 @@ function button(text: string, onclick: () => void, className = ""): HTMLButtonEl
 
 /** « Claude · Opus 5.5 · puissance High », « http://localhost:11434/v1 · qwen3:4b · 8 192 tokens »: its group says the rest. */
 export function engineDetail(engine: Engine): string {
+  if (engine.kind === "agent") {
+    return [
+      engine.agentCli ? agentClis[engine.agentCli] : "Agent CLI",
+      engine.model ?? "modèle par défaut",
+      engine.agentWrite ? "écriture autorisée" : "lecture seule",
+      engine.agentCwd ?? ""
+    ].filter(Boolean).join(" · ");
+  }
   return [
     // « Claude » for the relay named Claude would say it twice.
     engine.site ? (sites[engine.site] === engine.name ? "" : sites[engine.site]) : engine.url,
@@ -87,13 +96,15 @@ function engineTags(engine: Engine, keyed: Set<string>, providers: Set<ApiProvid
 const groupNotes: Record<EngineGroup, { empty: string; add: string; genre: Genre }> = {
   site: { empty: "", add: "Ajouter un site", genre: "relay" },
   local: { empty: "Aucun modèle sur cette machine. Ollama, LM Studio ou llama.cpp en font tourner un : rien ne sort de l’ordinateur.", add: "Ajouter un modèle local", genre: "local" },
+  agent: { empty: "Aucun agent CLI. Claude Code ou Codex CLI répondent avec votre abonnement CLI, en lecture seule par défaut.", add: "Ajouter un agent CLI", genre: "agent" },
   api: { empty: "Aucune API. Avec votre clé : Anthropic, OpenAI, Mistral, OpenRouter… Les tokens sont comptés.", add: "Ajouter une API", genre: "anthropic" }
 };
 
-/** The kinds the form offers, as 3 simple tiles: protocol details are inferred from the provider. */
+/** The kinds the form offers, as simple tiles: protocol details are inferred from the provider. */
 const genreTiles: { genre: Exclude<Genre, "anthropic">; title: string; text: string; icon: () => Element }[] = [
   { genre: "relay", title: "Un site", text: "Claude, ChatGPT, Gemini… avec votre compte", icon: () => strokeIcon("site", 20) },
   { genre: "local", title: "Un modèle local", text: "Ollama, LM Studio… sur cette machine", icon: () => strokeIcon("local", 20) },
+  { genre: "agent", title: "Un agent CLI", text: "Claude Code, Codex CLI… sur cette machine", icon: () => strokeIcon("agent", 20) },
   { genre: "api", title: "Une clé d’API", text: "Anthropic, OpenAI, Mistral, OpenRouter…", icon: () => strokeIcon("api", 20) }
 ];
 
@@ -158,7 +169,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
   };
 
   const groups: HTMLElement[] = [];
-  for (const group of ["site", "local", "api"] as EngineGroup[]) {
+  for (const group of ["site", "local", "agent", "api"] as EngineGroup[]) {
     const members = engines.filter(engine => engineGroup(engine) === group);
     const title = make("h4", "pane-sub engine-group-title", groupTitles[group]);
     title.id = "engine-group-" + group;
@@ -213,6 +224,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const kind = make("select");
     kind.add(new Option("Un site, par le relais", "relay"));
     kind.add(new Option("Un modèle local (Ollama, LM Studio… compatible OpenAI)", "local"));
+    kind.add(new Option("Un agent CLI (Claude Code, Codex CLI…)", "agent"));
     kind.add(new Option("Une API compatible OpenAI, avec une clé (OpenAI, Mistral, OpenRouter…)", "api"));
     kind.add(new Option("L’API d’Anthropic, avec une clé", "anthropic"));
     kind.value = engine ? genreOf(engine) : preset ?? "relay";
@@ -372,6 +384,23 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     note.setAttribute("role", "status");
     const relayFields = [field("Site", site), field("Puissance", power)];
     const localFields = [field("Taille de contexte (tokens)", tokens)];
+    const agentCliSelect = make("select");
+    for (const [cli, label] of Object.entries(agentClis)) agentCliSelect.add(new Option(label, cli));
+    agentCliSelect.value = engine?.agentCli ?? "claude";
+    const agentCwdInput = input(engine?.agentCwd ?? "", "Facultatif : ex. D:\\Projects\\mon-projet");
+    agentCwdInput.maxLength = 400;
+    const agentWriteWrap = make("label", "engine-share-check wide");
+    const agentWriteInput = make("input");
+    agentWriteInput.type = "checkbox";
+    agentWriteInput.checked = engine?.agentWrite === true;
+    agentWriteWrap.append(agentWriteInput, make("span", "", "Autoriser l’agent à modifier les fichiers du dossier (sinon lecture seule / plan)"));
+    const agentFields = [field("Agent CLI", agentCliSelect), field("Dossier de travail (facultatif)", agentCwdInput), agentWriteWrap];
+    agentCliSelect.addEventListener("change", () => {
+      if (!engine && (!nameInput.value.trim() || nameInput.value === lastAutoName)) {
+        lastAutoName = agentClis[agentCliSelect.value as AgentCli];
+        nameInput.value = lastAutoName;
+      }
+    });
     const number = (value: number | undefined, placeholder: string, step: string) => {
       const node = make("input");
       node.type = "number";
@@ -389,9 +418,20 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const capField = field("Plafond par mois (tokens)", cap);
     const keyFields = [sharedBanner, keyField, shareCheckWrap, forgetButton];
     /** The engine as the form now says it, for reading its models. */
-    const draft = (): Engine => genre() === "relay" ? relayEngine(site.value as Site) : {
-      id: engine?.id ?? "draft", name: nameInput.value || "Ce moteur", kind: resolvedKind(),
-      url: url.value.trim().replace(/\/$/, ""), ...(needsKey() ? { usesKey: true as const } : {})
+    const draft = (): Engine => {
+      if (genre() === "relay") return relayEngine(site.value as Site);
+      if (genre() === "agent") return {
+        id: engine?.id ?? "draft",
+        name: nameInput.value || "Cet agent",
+        kind: "agent",
+        agentCli: agentCliSelect.value as AgentCli,
+        ...(agentCwdInput.value.trim() ? { agentCwd: agentCwdInput.value.trim() } : {}),
+        ...(agentWriteInput.checked ? { agentWrite: true as const } : {})
+      };
+      return {
+        id: engine?.id ?? "draft", name: nameInput.value || "Ce moteur", kind: resolvedKind(),
+        url: url.value.trim().replace(/\/$/, ""), ...(needsKey() ? { usesKey: true as const } : {})
+      };
     };
     /** The key typed, the engine's own kept here, or the shared provider key for this URL. */
     const typedKey = async () =>
@@ -401,11 +441,13 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const placeholders: Record<Genre, [string, string]> = {
       relay: ["Opus · High sur Claude", "Par défaut : celui du site"],
       local: ["Qwen3 4B local", "Le nom du modèle, par exemple qwen3:4b"],
+      agent: ["Claude Code, Codex CLI…", "Par défaut : celui de l’agent (ex. sonnet, opus)"],
       api: ["Claude API, Mistral Large…", "Le nom du modèle : « Lire les modèles du moteur » les propose"],
       anthropic: ["Claude API", "Le nom du modèle : « Lire les modèles du moteur » les propose"]
     };
     const shape = () => {
-      const local = genre() !== "relay";
+      const isAgent = genre() === "agent";
+      const local = genre() !== "relay" && !isAgent;
       const api = isApi();
       const tileGenre: Exclude<Genre, "anthropic"> = api ? "api" : genre() as Exclude<Genre, "anthropic">;
       if (genre() === "anthropic") {
@@ -413,12 +455,17 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
         providerSelect.value = "anthropic";
         picker.setSelected("anthropic");
       }
+      if (isAgent && !engine && (!nameInput.value.trim() || nameInput.value === lastAutoName)) {
+        lastAutoName = agentClis[agentCliSelect.value as AgentCli];
+        nameInput.value = lastAutoName;
+      }
       for (const radio of radios) {
         radio.checked = radio.value === tileGenre;
         radio.closest("label")!.hidden = !!engine && !radio.checked;
       }
-      for (const each of relayFields) each.hidden = local;
+      for (const each of relayFields) each.hidden = genre() !== "relay";
       for (const each of localFields) each.hidden = genre() !== "local";
+      for (const each of agentFields) each.hidden = !isAgent;
       picker.element.hidden = !api;
       urlField.hidden = !local;
       advanced.hidden = !local;
@@ -437,9 +484,9 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
           if (spec) url.value = spec.defaultUrl;
         }
       }
-      url.placeholder = local ? genreUrls[genre() as Exclude<Genre, "relay">] : "";
+      url.placeholder = local ? genreUrls[genre() as Exclude<Genre, "relay" | "agent">] : "";
       [nameInput.placeholder, model.placeholder] = placeholders[genre()];
-      read.textContent = local ? "Lire les modèles du moteur" : "Lire les modèles du site";
+      read.textContent = isAgent ? "Modèles suggérés" : local ? "Lire les modèles du moteur" : "Lire les modèles du site";
       models.replaceChildren();
       powers.replaceChildren();
       note.textContent = "";
@@ -484,15 +531,21 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
       const asked = needsKey() ? allow(url.value) : Promise.resolve(true);
       void (async () => {
         try {
-          const local = genre() !== "relay";
+          const isAgent = genre() === "agent";
+          const local = genre() !== "relay" && !isAgent;
           const size = Number.parseInt(tokens.value, 10);
           const saved = await saveEngine({
             ...(engine ? { id: engine.id } : {}),
             name: nameInput.value,
-            ...(local ? { kind: resolvedKind(), url: url.value.trim(), ...(needsKey() ? { usesKey: true as const } : {}) }
+            ...(isAgent ? {
+              kind: "agent" as const,
+              agentCli: agentCliSelect.value as AgentCli,
+              ...(agentCwdInput.value.trim() ? { agentCwd: agentCwdInput.value.trim() } : {}),
+              ...(agentWriteInput.checked ? { agentWrite: true as const } : {})
+            } : local ? { kind: resolvedKind(), url: url.value.trim(), ...(needsKey() ? { usesKey: true as const } : {}) }
               : { kind: "relay" as const, site: site.value as Site }),
             ...(model.value.trim() ? { model: model.value } : {}),
-            ...(!local && power.value.trim() ? { power: power.value } : {}),
+            ...(genre() === "relay" && power.value.trim() ? { power: power.value } : {}),
             ...(local && size > 0 ? { contextTokens: size } : {}),
             ...(needsKey() && priceIn.value !== "" && priceOut.value !== "" ? { prices: { input: Number(priceIn.value), output: Number(priceOut.value) } } : {}),
             ...(needsKey() && Number.parseInt(cap.value, 10) > 0 ? { monthlyTokens: Number.parseInt(cap.value, 10) } : {})
@@ -534,7 +587,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const fields = make("div", "engine-fields");
     advancedGrid.append(wide(urlField), priceInField, priceOutField, capField);
     advanced.append(advancedSummary, advancedGrid);
-    fields.append(picker.element, providerField, wide(field("Nom", nameInput)), wide(relayFields[0]!), sharedBanner, wide(keyField), shareCheckWrap, wide(forgetButton),
+    fields.append(picker.element, providerField, wide(field("Nom", nameInput)), wide(relayFields[0]!), wide(agentFields[0]!), wide(agentFields[1]!), agentFields[2]!, sharedBanner, wide(keyField), shareCheckWrap, wide(forgetButton),
       field("Modèle", model), relayFields[1]!, localFields[0]!, reading_, advanced);
     form.append(title, genreField, tiles, fields, models, powers, actions);
     card.replaceChildren(form);

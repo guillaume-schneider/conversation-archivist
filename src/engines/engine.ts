@@ -6,7 +6,10 @@ import { API_PROVIDERS } from "./api-providers";
  * relay (the person's own accounts), a local model, an API with a key (docs/moteurs.md).
  */
 
-export type EngineKind = "relay" | "openai" | "anthropic";
+export type AgentCli = "claude" | "codex";
+export const agentClis: Record<AgentCli, string> = { claude: "Claude Code", codex: "Codex CLI" };
+
+export type EngineKind = "relay" | "openai" | "anthropic" | "agent";
 
 export interface Engine {
   id: string;
@@ -17,6 +20,12 @@ export interface Engine {
   site?: Site;
   /** openai, anthropic: where requests go (http://localhost:11434/v1, https://api.mistral.ai/v1…). */
   url?: string;
+  /** agent: the local coding agent CLI invoked through the host. */
+  agentCli?: AgentCli;
+  /** agent: optional working directory on this machine. */
+  agentCwd?: string;
+  /** agent: allow edits in workspace (default false: read-only / plan mode). */
+  agentWrite?: true;
   /** Empty: the engine's own default. */
   model?: string;
   /** The relay's power, an API's effort, Ollama's « think ». */
@@ -58,7 +67,7 @@ export const API_POWERS: Record<"openai" | "anthropic", ApiPower[]> = {
 
 /** The levels of power this moteur takes from here: an API's; a site's are read on the site. */
 export function apiPowers(engine: Engine): ApiPower[] {
-  return engine.kind === "relay" ? [] : API_POWERS[engine.kind];
+  return engine.kind === "relay" || engine.kind === "agent" ? [] : API_POWERS[engine.kind];
 }
 
 /** The value to send for a level chosen by its word, if the moteur takes it. */
@@ -100,7 +109,7 @@ export interface Capabilities {
   cost: boolean;
 }
 
-export const engineKinds: Record<EngineKind, string> = { relay: "Relais", openai: "Compatible OpenAI", anthropic: "API Anthropic" };
+export const engineKinds: Record<EngineKind, string> = { relay: "Relais", openai: "Compatible OpenAI", anthropic: "API Anthropic", agent: "Agent CLI" };
 
 /** Where each kind of API answers, unless the person says otherwise. */
 export const defaultUrls = { openai: "https://api.openai.com/v1", anthropic: "https://api.anthropic.com/v1", local: "http://localhost:11434/v1" } as const;
@@ -134,6 +143,7 @@ export function ollamaRoot(engine: Pick<Engine, "kind" | "url" | "usesKey">): st
 
 export function capabilities(engine: Engine): Capabilities {
   if (engine.kind === "relay") return { leavesDevice: true, keepsDialogue: true, structured: false, background: false, cost: false };
+  if (engine.kind === "agent") return { leavesDevice: true, keepsDialogue: false, structured: false, background: true, cost: false };
   const local = engine.kind === "openai" && isLocalUrl(engine.url);
   return { leavesDevice: !local, keepsDialogue: false, structured: true, background: true, cost: !local };
 }

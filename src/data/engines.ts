@@ -1,7 +1,7 @@
 import { later, mergeRecords } from "./records";
 import { getSetting, updateSetting } from "./store";
 import { sites, type Site } from "./consultations";
-import { engineKinds, implicitEngines, relayEngine, type Engine } from "../engines/engine";
+import { agentClis, engineKinds, implicitEngines, relayEngine, type AgentCli, type Engine } from "../engines/engine";
 import type { FolderHandle } from "../sync/folder";
 import { syncListFile, type ListFile } from "../sync/list-file";
 
@@ -55,6 +55,12 @@ export function cleanEngine(engine: Partial<Engine>): Engine | undefined {
   if (clean.kind === "relay") {
     if (!engine.site || !Object.hasOwn(sites, engine.site)) return undefined;
     clean.site = engine.site;
+  } else if (clean.kind === "agent") {
+    if (!engine.agentCli || !Object.hasOwn(agentClis, engine.agentCli)) return undefined;
+    clean.agentCli = engine.agentCli as AgentCli;
+    const cwd = typeof engine.agentCwd === "string" && engine.agentCwd.trim() ? engine.agentCwd.trim().slice(0, 400) : undefined;
+    if (cwd) clean.agentCwd = cwd;
+    if (engine.agentWrite === true) clean.agentWrite = true;
   } else {
     const url = URL.parse(engine.url ?? "");
     if (!url || !["http:", "https:"].includes(url.protocol)) return undefined;
@@ -76,7 +82,11 @@ export function cleanEngine(engine: Partial<Engine>): Engine | undefined {
 /** Creates (no id) or changes an engine; a site's relay renamed is kept under the site's id. */
 export async function saveEngine(engine: Omit<Engine, "id"> & { id?: string }): Promise<Engine> {
   const clean = cleanEngine({ ...engine, id: engine.id ?? "own:" + crypto.randomUUID() });
-  if (!clean) throw new Error(engine.kind === "relay" ? "Vérifiez le nom et le site de ce moteur." : "Vérifiez le nom et l’adresse de ce moteur (http://… ou https://…).");
+  if (!clean) throw new Error(
+    engine.kind === "relay" ? "Vérifiez le nom et le site de ce moteur."
+      : engine.kind === "agent" ? "Vérifiez le nom et l’agent CLI choisi."
+      : "Vérifiez le nom et l’adresse de ce moteur (http://… ou https://…)."
+  );
   await updateSetting<EngineRecord[]>(KEY, records => {
     const list = records ?? [];
     const before = list.find(record => record.id === clean.id);
@@ -89,7 +99,7 @@ export async function saveEngine(engine: Omit<Engine, "id"> & { id?: string }): 
 /** Forgets an engine; a site's relay is not forgotten, it gets the site's name back. */
 export async function deleteEngine(id: string): Promise<void> {
   await updateSetting<EngineRecord[]>(KEY, records => (records ?? []).map(record => record.id === id
-    ? { id, name: record.name, kind: record.kind, ...(record.site ? { site: record.site } : {}), ...(record.url ? { url: record.url } : {}),
+    ? { id, name: record.name, kind: record.kind, ...(record.site ? { site: record.site } : {}), ...(record.url ? { url: record.url } : {}), ...(record.agentCli ? { agentCli: record.agentCli } : {}),
       updatedAt: later(record.updatedAt), deleted: true as const }
     : record));
 }
