@@ -10,6 +10,7 @@ import { renderProviderKeysSection, renderProviderPicker, suggestedProviderEngin
 import { engineGroup, engineIcon, groupTitles, strokeIcon, type EngineGroup } from "./who-answers";
 import { providerStatusLabel, verifyProvider } from "./provider-status";
 import { hasRelayPlugin } from "./relay";
+import { showToast } from "./toast";
 
 /**
  * « Moteurs » in the settings (docs/moteurs.md): what answers when Brinfolio asks an AI. Each
@@ -122,6 +123,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
   const redraw = async (message = "") => {
     await renderEngineSettings(card, changed);
     card.querySelector(".engine-status")!.textContent = message;
+    if (message) showToast(message, { doc: card.ownerDocument });
     changed();
   };
 
@@ -184,9 +186,11 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const checkConnections = button("Vérifier toutes les connexions", () => void (async () => {
       checkConnections.disabled = true;
       status.textContent = "Vérification des sites via le relais…";
+      showToast("Vérification des sites via le relais…", { tone: "info", doc: card.ownerDocument });
       try {
         await Promise.all((Object.keys(sites) as Site[]).map(verifyProvider));
         status.textContent = "Vérification terminée. Les statuts des sites ont été actualisés.";
+        showToast("Vérification terminée. Les statuts des sites ont été actualisés.", { tone: "ok", doc: card.ownerDocument });
       } finally { checkConnections.disabled = false; }
     })(), "engine-edit");
     barActions.append(checkConnections);

@@ -16,6 +16,7 @@ import { renderEngineSettings } from "./engine-settings";
 import { renderPluginSettings } from "./plugin-settings";
 import { renderReviewSettings } from "./review-settings";
 import { hydratePlugins } from "../../data/plugins";
+import { mirrorStatusToToasts } from "./toast";
 import { settingRow, settingSwitch } from "./settings-rows";
 import { openConsultations, type ConsultationStart } from "./consultation-dialog";
 import { consultationRow, openOnRow, groupMatches, libraryItems, type Group } from "./consultation-list";
@@ -125,10 +126,13 @@ const analystPreference = byId("consultation-analyst-enabled") as HTMLInputEleme
 const analystBackup = byId(ANALYST_BACKUP) as HTMLInputElement;
 const settingsView = byId("settings-view");
 const settingsStatus = byId("settings-status");
+mirrorStatusToToasts(status);
+mirrorStatusToToasts(settingsStatus);
 const syncAuto = byId("sync-auto") as HTMLInputElement;
 const syncEvery = byId("sync-every") as HTMLSelectElement;
 /** Shows a confirmation that goes away by itself, unless another message took its place. */
 function confirmation(text: string): void {
+  status.dataset.toastTone = "ok";
   status.textContent = text;
   setTimeout(() => { if (status.textContent === text) status.textContent = ""; }, 4000);
 }

@@ -1,8 +1,8 @@
 import "./toast.css";
 
 /**
- * Lightweight bottom-left toast notifications for transient action feedback.
- * Slides in from the bottom-left, pauses auto-dismiss on hover/focus, and cleans up after exit.
+ * Unified bottom-right toast notification system for transient action feedback across Brinfolio.
+ * Slides in from the bottom-right, pauses auto-dismiss on hover/focus, and cleans up after exit.
  */
 
 export type ToastTone = "ok" | "info" | "error";
@@ -17,6 +17,7 @@ export interface ToastOptions {
 const STACK_ID = "brinfolio-toast-stack";
 const MAX_TOASTS = 3;
 const SVG_NS = "http://www.w3.org/2000/svg";
+const ERROR_HINT = /^(?:Échec|Erreur|Impossible)\b|impossible\s*:|illisibles?\s*:|non gardé|n’a pas pu|refusé/i;
 
 function toastIcon(tone: ToastTone): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -55,15 +56,23 @@ function getStack(doc: Document): HTMLElement {
   return stack;
 }
 
+export function inferToastTone(message: string): ToastTone {
+  const text = message.trim();
+  if (ERROR_HINT.test(text)) return "error";
+  if (text.endsWith("…") || text.endsWith("...")) return "info";
+  return "ok";
+}
+
 export function showToast(message: string, options: ToastOptions = {}): void {
   const doc = options.doc ?? globalThis.document;
-  if (!doc?.body || !message.trim()) return;
+  const textContent = message.trim();
+  if (!doc?.body || !textContent) return;
 
-  const tone: ToastTone = options.tone ?? "ok";
+  const tone: ToastTone = options.tone ?? inferToastTone(textContent);
   const duration = options.duration ?? (tone === "error" ? 5000 : 2800);
   const stack = getStack(doc);
 
-  // Cap stack height so rapid toggles never pile up.
+  // Cap stack height so rapid actions never pile up.
   while (stack.children.length >= MAX_TOASTS) {
     stack.firstElementChild?.remove();
   }
@@ -79,7 +88,7 @@ export function showToast(message: string, options: ToastOptions = {}): void {
 
   const text = doc.createElement("span");
   text.className = "bf-toast-text";
-  text.textContent = message;
+  text.textContent = textContent;
 
   const close = doc.createElement("button");
   close.type = "button";
@@ -124,4 +133,35 @@ export function showToast(message: string, options: ToastOptions = {}): void {
   toast.addEventListener("focusout", arm);
 
   arm();
+}
+
+const mirrored = new WeakSet<HTMLElement>();
+
+/**
+ * Mirrors writes to a `role="status"` element into bottom-right toasts while keeping the
+ * underlying element in the DOM as a visually-hidden screen-reader live region.
+ */
+export function mirrorStatusToToasts(element: HTMLElement | null | undefined): void {
+  if (!element || mirrored.has(element)) return;
+  mirrored.add(element);
+  element.classList.add("bf-toast-source");
+
+  let lastShown = "";
+  const doc = element.ownerDocument;
+  const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
+  if (!Observer) return;
+
+  const observer = new Observer(() => {
+    const next = element.textContent?.trim() ?? "";
+    if (!next) {
+      lastShown = "";
+      return;
+    }
+    if (next === lastShown) return;
+    lastShown = next;
+    const explicit = element.dataset.toastTone as ToastTone | undefined;
+    delete element.dataset.toastTone;
+    showToast(next, { tone: explicit ?? inferToastTone(next), doc });
+  });
+  observer.observe(element, { childList: true, characterData: true, subtree: true });
 }
