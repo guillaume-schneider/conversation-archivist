@@ -383,7 +383,7 @@ export function checkArchive(archive: StoredArchive): void {
   if (archive.key === undefined && Array.isArray(archive.messages)) {
     throw new Error("export simple, sans suivi : ouvrez la conversation et cliquez « Enregistrer dans les archives »");
   }
-  if (!/^[\w-]+:[\w-]+$/.test(archive.key) || (!isSite(archive.key.split(":")[0]!) && !/^(claude-code|brinfolio):/.test(archive.key)) || !Array.isArray(archive.messages) || !Array.isArray(archive.attachments)) {
+  if (!/^[\w-]+:[\w-]+$/.test(archive.key) || (!isSite(archive.key.split(":")[0]!) && !/^(claude-code|codex|brinfolio):/.test(archive.key)) || !Array.isArray(archive.messages) || !Array.isArray(archive.attachments)) {
     throw new Error("conversation.json illisible");
   }
   // A moteur's name is shown: one that does not read as one is dropped, the reply kept.

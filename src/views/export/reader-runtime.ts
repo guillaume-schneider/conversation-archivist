@@ -272,6 +272,40 @@ export function readerControls(main: HTMLElement, thread: HTMLElement, viewport?
     const position = next === -1 ? matches.length - 1 : Math.max(0, next - 1);
     if (current !== position) select(position, false);
   };
+  // Agent sessions: « Masquer le travail » hides folded tool calls, thinking and compactions.
+  let hideWork = stored("hide-work") === "true";
+  function syncWorkToggle() {
+    const meta = thread.querySelector<HTMLElement>(".heading .meta");
+    const hasWork = Boolean(thread.querySelector(".agent-tool, .agent-thinking, .agent-compacted"));
+    let button = meta?.querySelector<HTMLButtonElement>(".toggle-work") ?? null;
+    if (!hasWork || !meta) {
+      button?.remove();
+      thread.classList.remove("hide-agent-work");
+      return;
+    }
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "toggle-work";
+      const widths = meta.querySelector(".reading-width");
+      if (widths) meta.insertBefore(button, widths);
+      else meta.append(button);
+    }
+    const paint = () => {
+      thread.classList.toggle("hide-agent-work", hideWork);
+      button!.setAttribute("aria-pressed", String(hideWork));
+      button!.textContent = hideWork ? "Afficher le travail" : "Masquer le travail";
+      button!.title = hideWork ? "Afficher les appels d’outils et la réflexion de l’agent" : "Ne lire que les questions et les réponses de l’agent";
+    };
+    button.onclick = () => {
+      hideWork = !hideWork;
+      store("hide-work", String(hideWork));
+      paint();
+    };
+    paint();
+  }
+  syncWorkToggle();
+
   return {
     bindWidths,
     refresh(items: Entry[]) {
@@ -279,6 +313,7 @@ export function readerControls(main: HTMLElement, thread: HTMLElement, viewport?
       index = entries.map(entry => normalize(entry.text));
       if (!items.length) search.value = "";
       filter();
+      syncWorkToggle();
     },
     current: () => active?.node
   };

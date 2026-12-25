@@ -12,6 +12,7 @@ const paths: Record<Provider, string> = {
   mistral: "M17.143 3.429v3.428h-3.429v3.429h-3.428V6.857H6.857V3.43H3.43v13.714H0v3.428h10.286v-3.428H6.857v-3.429h3.429v3.429h3.429v-3.429h3.428v3.429h-3.428v3.428H24v-3.428h-3.43V3.429z",
   // A terminal's prompt, in Claude's color: Claude Code's sessions, imported from their files.
   "claude-code": "M4 7l5 5-5 5M12 18h8",
+  codex: "M4 7l5 5-5 5M12 18h8",
   // Two strands twisted together: a conversation held in Brinfolio.
   brinfolio: "M4 19C8 5 16 19 20 5M4 5c4 14 12 0 16 14",
   gemini: "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
@@ -26,6 +27,7 @@ export function providerIcon(provider: Provider): string {
   const open = '<svg class="provider-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">';
   if (provider === "claude") return open + '<path fill="#D97757" d="' + path + '"/></svg>';
   if (provider === "claude-code") return open + '<path fill="none" stroke="#D97757" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="' + path + '"/></svg>';
+  if (provider === "codex") return open + '<path fill="none" stroke="#10A37F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="' + path + '"/></svg>';
   if (provider === "brinfolio") return open + '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="' + path + '"/></svg>';
   if (provider === "chatgpt") return open + '<path fill="currentColor" d="' + path + '"/></svg>';
   if (provider === "deepseek") return open + '<path fill="#4D6BFE" d="' + path + '"/></svg>';

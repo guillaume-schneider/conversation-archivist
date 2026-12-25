@@ -1,4 +1,5 @@
 import { readClaudeCodeSession } from "../capture/agents/claude-code";
+import { readCodexSession } from "../capture/agents/codex";
 import type { StoredArchive } from "../data/schema";
 import { readArchive, saveArchive } from "../data/store";
 
@@ -34,9 +35,11 @@ export async function importSessions(files: SessionFile[], now = () => new Date(
   for (const file of files) {
     if (!isSessionFile(file.path ?? file.name)) continue;
     try {
-      const read = readClaudeCodeSession(await file.text(), document, now());
+      const raw = await file.text();
+      const stamp = now();
+      const read = readClaudeCodeSession(raw, document, stamp) ?? readCodexSession(raw, document, stamp);
       if (!read) {
-        report.failures.push(file.name + " — aucune question ni réponse : ce n’est pas une session Claude Code");
+        report.failures.push(file.name + " — aucune question ni réponse : ce n’est pas une session Claude Code ni Codex CLI");
         continue;
       }
       const existing = await readArchive(read.key);

@@ -20,3 +20,24 @@
 .bf-catch-up > div { max-height: 24em; margin-top: .5em; overflow: auto; white-space: pre-wrap; }
 
 :where(.thread, .compare-question, .compare-body) blockquote { border-left: 3px solid var(--accent-line); margin-left: 0; padding-left: 18px; }
+
+/* Agent sessions (Claude Code, Codex CLI): folded tool calls, thinking and « Masquer le travail ». */
+.agent-tool { margin: 10px 0; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in oklab, var(--text) 3%, transparent); overflow: hidden; }
+.agent-tool > summary { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; cursor: pointer; font-size: .88em; line-height: 1.4; color: var(--muted, var(--text-muted)); list-style: none; }
+.agent-tool > summary::-webkit-details-marker { display: none; }
+.agent-tool > summary::before { content: "▸"; font-size: .82em; color: var(--muted, var(--text-muted)); transition: transform .15s ease; flex-shrink: 0; }
+.agent-tool[open] > summary::before { transform: rotate(90deg); }
+.agent-tool > summary strong { display: inline-block; padding: 1px 8px; border-radius: 999px; font: 600 .86em/1.45 Consolas, ui-monospace, monospace; background: color-mix(in oklab, var(--accent, #2d6a4f) 14%, transparent); color: var(--accent, #2d6a4f); flex-shrink: 0; }
+.agent-tool > summary em { font-style: normal; font-weight: 600; color: var(--warning-line, #b45309); }
+.agent-tool.failed { border-color: color-mix(in oklab, var(--warning-line, #b45309) 55%, var(--border)); }
+.agent-tool.failed > summary strong { background: color-mix(in oklab, var(--warning-line, #b45309) 16%, transparent); color: var(--warning-line, #b45309); }
+.agent-tool[open] > summary { border-bottom: 1px solid var(--border); }
+.agent-tool > pre { margin: 0; border-radius: 0; padding: 12px 14px; font-size: .86em; max-height: 22em; overflow: auto; }
+.agent-tool > pre.agent-output { border-top: 1px solid color-mix(in oklab, #fff 12%, transparent); background: light-dark(oklch(0.22 0.02 165), oklch(0.12 0.01 165)); max-height: 26em; }
+.agent-thinking { margin: 10px 0; padding: 6px 12px; border-left: 2px solid var(--border); font-size: .9em; color: var(--muted, var(--text-muted)); }
+.agent-thinking > summary { cursor: pointer; font-weight: 500; }
+.agent-compacted { margin: 14px 0; font-size: .84em; color: var(--muted, var(--text-muted)); text-align: center; }
+.thread.hide-agent-work :is(.agent-tool, .agent-thinking, .agent-compacted) { display: none; }
+.thread .meta .toggle-work { margin-left: auto; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text); font: 500 12.5px/1.4 inherit; cursor: pointer; }
+.thread .meta .toggle-work:hover { border-color: var(--accent-line); }
+.thread .meta .toggle-work[aria-pressed="true"] { background: var(--accent-wash); border-color: var(--accent-line); color: var(--accent, var(--text)); }

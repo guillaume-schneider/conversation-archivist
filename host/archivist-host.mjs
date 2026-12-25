@@ -13,8 +13,8 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** 2: places, setRoot, browse and copies. 3: agentSessions and agentRead. 4: chatModels, chatStart, chatRead and chatStop. 6: chatStart's reasoningEffort. 7: chatStart's numCtx, Ollama asked by its own API. */
-export const VERSION = 7;
+/** 2: places, setRoot, browse and copies. 3: agentSessions and agentRead. 4: chatModels, chatStart, chatRead and chatStop. 6: chatStart's reasoningEffort. 7: chatStart's numCtx, Ollama asked by its own API. 8: Codex CLI in agentSessions and agentRead. */
+export const VERSION = 8;
 export const FOLDER_NAME = "Conversation Archivist";
 const CHUNK = 600 * 1024; // 800 KB once in base64: under the 1 MB reply limit.
 
@@ -201,21 +201,69 @@ export function claudeProjects(env = process.env, home = homedir()) {
   return join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects");
 }
 
-/** The first "cwd" in the first lines of a session: the project's real path. */
-async function projectPath(file) {
+/** Where Codex CLI keeps its sessions: ~/.codex/sessions/<year>/<month>/<day>/rollout-*.jsonl. */
+export function codexSessionsDir(env = process.env, home = homedir()) {
+  return join(env.CODEX_HOME || join(home, ".codex"), "sessions");
+}
+
+/** The first "cwd" and optional "id" in the first lines of a session. */
+async function sessionMeta(file) {
   const handle = await open(file, "r").catch(() => undefined);
-  if (!handle) return "";
+  if (!handle) return { cwd: "", id: "" };
   try {
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    let cwd = "";
+    let id = "";
     for (const line of buffer.subarray(0, bytesRead).toString("utf8").split("\n")) {
-      const found = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(line);
-      if (found) return JSON.parse('"' + found[1] + '"');
+      if (!cwd) {
+        const foundCwd = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(line);
+        if (foundCwd) cwd = JSON.parse('"' + foundCwd[1] + '"');
+      }
+      if (!id && line.includes("session_meta")) {
+        const foundId = /"id":"([\w-]{1,80})"/.exec(line);
+        if (foundId) id = foundId[1];
+      }
+      if (cwd && id) break;
     }
-    return "";
+    return { cwd, id };
   } finally {
     await handle.close();
   }
+}
+
+/** The first "cwd" in the first lines of a session: the project's real path. */
+async function projectPath(file) {
+  return (await sessionMeta(file)).cwd;
+}
+
+/** Codex CLI's sessions on this computer (recursively under ~/.codex/sessions). */
+export async function codexSessions(folder = codexSessionsDir()) {
+  const sessions = [];
+  async function walk(dir, prefix) {
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const full = join(dir, entry.name);
+      const rel = prefix ? prefix + "/" + entry.name : entry.name;
+      if (entry.isDirectory()) {
+        await walk(full, rel);
+      } else if (entry.isFile() && entry.name.endsWith(".jsonl") && entry.name.startsWith("rollout-")) {
+        const info = await stat(full).catch(() => undefined);
+        if (!info?.size) continue;
+        const meta = await sessionMeta(full);
+        const project = meta.cwd ? meta.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "codex" : "codex";
+        sessions.push({
+          path: rel,
+          project,
+          cwd: meta.cwd,
+          ...(meta.id ? { id: meta.id } : {}),
+          size: info.size,
+          modified: info.mtimeMs
+        });
+      }
+    }
+  }
+  await walk(folder, "");
+  return { folder, sessions };
 }
 
 /**
@@ -429,11 +477,13 @@ export async function handle(root, request, config = CONFIG) {
     case "read":
       return readPart(inside(root, request.path), Number(request.offset) || 0);
     case "agentSessions":
-      return agentSessions();
-    case "agentRead":
-      // Only a session file of Claude Code's folder: nothing else of the disk.
+      return request.agent === "codex" ? codexSessions() : agentSessions();
+    case "agentRead": {
+      // Only a session file of Claude Code's or Codex's folder: nothing else of the disk.
       if (typeof request.path !== "string" || !request.path.endsWith(".jsonl")) throw new Error("Chemin refusé");
-      return readPart(inside(claudeProjects(), request.path), Number(request.offset) || 0);
+      const baseDir = request.agent === "codex" ? codexSessionsDir() : claudeProjects();
+      return readPart(inside(baseDir, request.path), Number(request.offset) || 0);
+    }
     case "write": {
       // Parts accumulate in a .part file, renamed over the target by the last one.
       const path = inside(root, request.path);

@@ -6,8 +6,8 @@ Les agents en ligne de commande gardent leurs sessions sur le disque, en JSONL :
 |---|---|---|
 | 1 | Claude Code : importer une session (fichier `.jsonl` ou dossier), la réimporter quand elle a avancé | Fait |
 | 2 | « Connecter Claude Code » une fois : le programme local liste et lit les sessions, chaque synchronisation prend celles qui ont changé | Fait |
-| 3 | Codex CLI | À faire |
-| 4 | Lecteur : les outils repliés mis en forme, « Masquer le travail » pour ne lire que l’échange | À faire |
+| 3 | Codex CLI | Fait |
+| 4 | Lecteur : les outils repliés mis en forme, « Masquer le travail » pour ne lire que l’échange | Fait |
 
 ## Étape 1 — Claude Code
 
@@ -59,8 +59,8 @@ Activé, l’interrupteur archive tout de suite, puis montre :
 
 ## Étape 3 — Codex CLI
 
-Même chemin pour `~/.codex/sessions` : un lecteur de plus à côté de celui de Claude Code, et la provenance `codex`.
+Même chemin pour `~/.codex/sessions` (`CODEX_HOME` s’il est défini) : le lecteur ([codex.ts](../src/capture/agents/codex.ts)) lit les fichiers `rollout-*.jsonl` (`session_meta`, `response_item`, `event_msg`, `turn_context`), ignore les préambules système/environnement (`<environment_context>`, `# AGENTS.md instructions`), et produit une archive de provenance `codex` (`codex:<id de la session>`). Le programme local ([archivist-host.mjs](../host/archivist-host.mjs), version 8) liste et lit ces sessions via `agentSessions` / `agentRead` (`agent: "codex"`), et les paramètres proposent une section « Sessions Codex CLI » à côté de Claude Code.
 
 ## Étape 4 — Lecteur
 
-Les outils repliés ont aujourd’hui l’allure par défaut du navigateur. Le lecteur les mettrait en forme (le nom de l’outil en pastille, la sortie en code), et « Masquer le travail » ne laisserait voir que les questions et les mots de l’agent.
+Les outils repliés (`.agent-tool`) sont mis en forme dans [reader-messages.css](../src/views/export/reader-messages.css) (nom de l’outil en pastille, sortie en bloc code distinct, bordure d’alerte en cas d’erreur). Lorsqu’une conversation contient des appels d’outils, une réflexion ou un compactage, le bouton « Masquer le travail » apparaît dans l’en-tête ([reader-runtime.ts](../src/views/export/reader-runtime.ts)) pour ne laisser voir que les questions et les mots de l’agent (choix retenu dans `localStorage`).

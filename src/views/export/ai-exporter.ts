@@ -10,7 +10,7 @@ import { sites } from "../../shared/web-providers";
  * only by name (their addresses expire and their bytes would cost thousands of tokens).
  */
 
-export const providerNames: Record<Provider, string> = { ...sites, "claude-code": "Claude Code", brinfolio: "Brinfolio" };
+export const providerNames: Record<Provider, string> = { ...sites, "claude-code": "Claude Code", codex: "Codex", brinfolio: "Brinfolio" };
 const roleNames: Record<ArchivedMessage["role"], string> = {
   user: "utilisateur", assistant: "assistant", system: "système", tool: "outil", unknown: "inconnu"
 };

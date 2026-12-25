@@ -42,6 +42,7 @@ const CHANGES: Record<Provider, Array<{ version: number; concerns: (message: Arc
   mistral: [],
   // Read from its session files (capture/agents), never from a page: nothing to capture again.
   "claude-code": [],
+  codex: [],
   // Written here from what the moteurs answered: nothing to capture.
   brinfolio: [],
   gemini: [
