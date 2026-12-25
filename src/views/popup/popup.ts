@@ -1,8 +1,9 @@
 import { providerNames } from "../export/ai-exporter";
 import "./popup.css";
+import { DEFAULT_LOCAL_APP_URL } from "../../platform/bridge";
 import { syncBackup } from "../../sync/backup";
 import { folderOf, listFolders, moveArchive, type ArchiveFolder } from "../../data/folders";
-import { getSummary } from "../../data/store";
+import { getSummary, readArchive } from "../../data/store";
 import { formatBytes, formatDate, plural } from "../../shared/format";
 import { providerIcon } from "../../shared/provider-icons";
 import { followTheme } from "../../shared/theme";
@@ -65,8 +66,33 @@ async function fileIn(key: string, folderId: string): Promise<void> {
   showFeedback(folder ? "Rangée dans « " + folder.name + " »." : "Retirée de son dossier.");
   void syncBackup(false, [key]).catch(() => undefined);
 }
+let localAppUrl: string | undefined;
+async function detectLocalApp(): Promise<string | undefined> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 400);
+  try {
+    const response = await fetch(DEFAULT_LOCAL_APP_URL + "/api/health", { signal: controller.signal });
+    if (!response.ok) return undefined;
+    const data = await response.json() as { ok?: boolean; name?: string };
+    if (data?.ok && data.name === "brinfolio") {
+      localAppUrl = DEFAULT_LOCAL_APP_URL;
+      const btn = byId("library");
+      btn.textContent = "App locale";
+      btn.title = "Ouvrir l’app locale Brinfolio (" + localAppUrl + ")";
+      return localAppUrl;
+    }
+  } catch {
+    // Local app not running: keep standard extension library button.
+  } finally {
+    clearTimeout(timer);
+  }
+  return undefined;
+}
+void detectLocalApp();
+
 byId("library").addEventListener("click", () => {
-  void chrome.tabs.create({ url: chrome.runtime.getURL("src/views/library/library.html") });
+  const url = localAppUrl ?? chrome.runtime.getURL("src/views/library/library.html");
+  void chrome.tabs.create({ url });
   window.close();
 });
 stopButton.addEventListener("click", async () => {
@@ -188,6 +214,17 @@ async function watchExport(tabId: number, initial: ExportJob, token: number): Pr
         // the central base, the service worker has already started: this waits for it.
         const copy = await syncBackup(false, [library.summary.key]).catch(() => undefined);
         if (token !== view) return;
+        if (localAppUrl && !copy?.done) {
+          const full = await readArchive(library.summary.key).catch(() => undefined);
+          if (full) {
+            const pushed = await fetch(localAppUrl + "/api/ingest", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ archive: full })
+            }).then(res => res.ok, () => false);
+            if (pushed) appendDetail("Envoyée vers l’app locale Brinfolio.");
+          }
+        }
         if (copy?.folder) {
           appendDetail(copy.done ? (copy.pulled === undefined ? "Copie à jour dans « " : "Base centrale à jour : « ") + copy.folder + " »."
             : copy.failures.length ? "Copie incomplète dans « " + copy.folder + " » : voir Archives."

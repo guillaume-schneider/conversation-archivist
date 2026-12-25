@@ -41,12 +41,12 @@ export function syncCancelled(): boolean {
 /** Stops the pass running here, and the one the offscreen document runs. */
 export function cancelSync(): void {
   cancelled = true;
-  void chrome.runtime?.sendMessage?.({ type: SYNC_CANCEL })?.catch(() => undefined);
+  if (typeof chrome !== "undefined") void chrome.runtime?.sendMessage?.({ type: SYNC_CANCEL })?.catch(() => undefined);
 }
 
 export function reportProgress(progress: SyncProgress): void {
   watchers.forEach(watch => watch(progress));
-  void chrome.runtime?.sendMessage?.({ type: SYNC_PROGRESS, progress })?.catch(() => undefined);
+  if (typeof chrome !== "undefined") void chrome.runtime?.sendMessage?.({ type: SYNC_PROGRESS, progress })?.catch(() => undefined);
 }
 
 export function onSyncProgress(watch: (progress: SyncProgress) => void): void {

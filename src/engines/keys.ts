@@ -15,10 +15,34 @@ const PROVIDER_KEYS = "providerKeys";
 
 type Keys = Record<string, string>;
 
-function area(): chrome.storage.StorageArea {
+const LOCAL_PREFIX = "brinfolio.device.";
+
+interface KeyStore {
+  get(key: string): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+}
+
+function area(): KeyStore {
   const local = globalThis.chrome?.storage?.local;
-  if (!local) throw new Error("Le rangement des clés n’est pas disponible ici.");
-  return local;
+  if (local) return local;
+  if (typeof localStorage !== "undefined") {
+    return {
+      async get(key: string) {
+        try {
+          const raw = localStorage.getItem(LOCAL_PREFIX + key);
+          return raw ? { [key]: JSON.parse(raw) } : {};
+        } catch {
+          return {};
+        }
+      },
+      async set(items: Record<string, unknown>) {
+        for (const [key, value] of Object.entries(items)) {
+          localStorage.setItem(LOCAL_PREFIX + key, JSON.stringify(value));
+        }
+      }
+    };
+  }
+  throw new Error("Le rangement des clés n’est pas disponible ici.");
 }
 
 async function readMap(storageKey: string): Promise<Keys> {

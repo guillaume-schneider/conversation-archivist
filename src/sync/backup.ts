@@ -23,8 +23,9 @@ export function syncBackup(interactive: boolean, keys?: string[]): Promise<SyncR
     // A click may open Google's window: the service worker can only sign in silently.
     if (interactive && await remoteBase() === "gdrive") await driveToken().catch(() => driveToken("interactive"));
     const sync = async () => {
-      const reply = await chrome.runtime.sendMessage({ type: "ARCHIVIST_SYNC", ...(keys ? { keys } : {}) })
-        .catch(() => undefined) as { report?: SyncReport } | undefined;
+      const reply = (typeof chrome !== "undefined" && chrome.runtime?.sendMessage
+        ? await chrome.runtime.sendMessage({ type: "ARCHIVIST_SYNC", ...(keys ? { keys } : {}) }).catch(() => undefined)
+        : undefined) as { report?: SyncReport } | undefined;
       return reply?.report ?? await runCentralSync(keys) ?? syncFolder(interactive);
     };
     const report = await sync();

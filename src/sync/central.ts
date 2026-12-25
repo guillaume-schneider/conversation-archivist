@@ -1,4 +1,5 @@
 import { bytesToBase64 } from "../shared/utils";
+import { localAppConfig, type LocalAppConfig } from "../platform/bridge";
 import type { FolderHandle } from "./folder";
 import { getSetting, setSetting } from "../data/store";
 
@@ -29,6 +30,13 @@ export interface CentralEntry {
   provider: string;
 }
 
+interface HostPort {
+  onMessage: { addListener(fn: (reply: { id: number; error?: string; closed?: string }) => void): void };
+  onDisconnect: { addListener(fn: () => void): void };
+  postMessage(message: Record<string, unknown>): void;
+  disconnect(): void;
+}
+
 export class HostConnection {
   private next = 1;
   private readonly pending = new Map<number, { resolve(value: any): void; reject(error: Error): void }>();
@@ -38,7 +46,7 @@ export class HostConnection {
   root = "";
   version = 0;
 
-  constructor(private readonly port: chrome.runtime.Port) {
+  constructor(private readonly port: HostPort) {
     port.onMessage.addListener((reply: { id: number; error?: string; closed?: string }) => {
       if (reply.closed !== undefined) {
         this.reason = reply.closed;
@@ -50,7 +58,8 @@ export class HostConnection {
       else waiting?.resolve(reply);
     });
     port.onDisconnect.addListener(() => {
-      this.closed = new Error(this.reason ?? chrome.runtime.lastError?.message ?? "Base centrale déconnectée");
+      const lastError = typeof chrome !== "undefined" ? chrome.runtime?.lastError?.message : undefined;
+      this.closed = new Error(this.reason ?? lastError ?? "Base centrale déconnectée");
       for (const waiting of this.pending.values()) waiting.reject(this.closed);
       this.pending.clear();
       if (connection && current === this) connection = undefined;
@@ -86,7 +95,42 @@ export function runsInServiceWorker(): void {
   worker = true;
 }
 
-function openPort(): chrome.runtime.Port | undefined {
+/** HTTP transport used when Brinfolio runs as a standalone local web app (host/brinfolio-server.mjs). */
+function httpHostPort(app: LocalAppConfig): HostPort {
+  const messageListeners: ((reply: { id: number; error?: string; closed?: string }) => void)[] = [];
+  const disconnectListeners: (() => void)[] = [];
+  const base = (app.url ?? (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/$/, "");
+  let disconnected = false;
+  return {
+    onMessage: { addListener: fn => messageListeners.push(fn) },
+    onDisconnect: { addListener: fn => disconnectListeners.push(fn) },
+    postMessage(message) {
+      if (disconnected) return;
+      const id = Number(message.id);
+      void fetch(`${base}/api/host`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${app.token}` },
+        body: JSON.stringify(message)
+      }).then(async response => {
+        const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+        const reply = response.ok ? { ...payload, id } : { id, error: String(payload.error ?? `Erreur serveur (${response.status})`) };
+        messageListeners.forEach(fn => fn(reply as { id: number; error?: string }));
+      }).catch(error => {
+        const msg = error instanceof Error ? error.message : String(error);
+        messageListeners.forEach(fn => fn({ id, error: "Serveur local inaccessible : " + msg }));
+      });
+    },
+    disconnect() {
+      if (disconnected) return;
+      disconnected = true;
+      disconnectListeners.forEach(fn => fn());
+    }
+  };
+}
+
+function openPort(): HostPort | undefined {
+  const app = localAppConfig();
+  if (app) return httpHostPort(app);
   if (typeof chrome === "undefined") return undefined;
   if (worker) return chrome.runtime.connectNative?.(HOST_NAME);
   return chrome.runtime?.connect ? chrome.runtime.connect({ name: BRIDGE_PORT }) : undefined;
