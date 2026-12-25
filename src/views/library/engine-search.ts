@@ -9,7 +9,7 @@ import { choiceLabel, engineGroup, engineIcon, engineSub, groupTitles, recentCho
  * moteur by where it answers; the search also finds the models known here. Arrows and Enter.
  */
 
-const order: EngineGroup[] = ["site", "local", "api"];
+const order: EngineGroup[] = ["site", "local", "agent", "api"];
 
 /** « Opus · Haute » for a site set with a model, « claude.ai · votre compte » for a site as it is. */
 export function engineLine(engine: Engine): string {

@@ -1,6 +1,7 @@
 import type { RelayChoices } from "../../capture/relay";
 import type { Answer } from "../../data/consultations";
 import type { Engine } from "../../engines/engine";
+import { AgentSession } from "./agent-session";
 import { AnthropicSession } from "./anthropic-session";
 import { OpenAiSession, type ChatMessage, type ChatOutcome } from "./openai-session";
 import { RelaySession, type RelayOutcome, type RelayProgress, type RelayTarget } from "./relay";
@@ -30,12 +31,15 @@ export interface EngineSession {
  * Anthropic's API. One whose key is not on this device can: it says so when asked.
  */
 export function canAnswer(engine: Engine): boolean {
-  return engine.kind === "relay" ? !!engine.site : !!engine.url;
+  if (engine.kind === "relay") return !!engine.site;
+  if (engine.kind === "agent") return !!engine.agentCli;
+  return !!engine.url;
 }
 
 /** A session with this engine: in the answer's conversation when there is one, otherwise a new one. */
 export function openEngine(engine: Engine, source?: Answer["source"]): EngineSession {
   if (!canAnswer(engine)) throw new Error("« " + engine.name + " » ne peut pas encore répondre d’ici.");
+  if (engine.kind === "agent") return new AgentSession(engine);
   if (engine.kind === "openai") return new OpenAiSession(engine);
   if (engine.kind === "anthropic") return new AnthropicSession(engine);
   return source ? new RelaySession({ ...source, provider: engine.site! }) : RelaySession.fresh(engine.site!);
@@ -43,6 +47,7 @@ export function openEngine(engine: Engine, source?: Answer["source"]): EngineSes
 
 /** A session with an engine being set up, its key as typed in the form rather than kept here. */
 export function openDraft(engine: Engine, key: () => Promise<string | undefined>): EngineSession {
+  if (engine.kind === "agent") return new AgentSession(engine);
   if (engine.kind === "openai") return new OpenAiSession(engine, undefined, undefined, key);
   if (engine.kind === "anthropic") return new AnthropicSession(engine, undefined, key);
   return openEngine(engine);

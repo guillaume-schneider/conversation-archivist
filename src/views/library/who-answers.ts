@@ -1,5 +1,6 @@
-import { apiPowers, isLocalUrl, type Engine } from "../../engines/engine";
+import { agentClis, apiPowers, isLocalUrl, type Engine } from "../../engines/engine";
 import { providerIcon } from "../../shared/provider-icons";
+import type { Provider } from "../../data/schema";
 import { webSites, siteHomes, type Site } from "../../shared/web-providers";
 import { drawContextTab, type ContextView, type WhoContext } from "./engine-context";
 import { providerIndicator, providerStatusLabel } from "./provider-status";
@@ -21,13 +22,14 @@ export interface WhoChoice {
   context?: string[];
 }
 
-export type EngineGroup = "local" | "api" | "site";
+export type EngineGroup = "local" | "agent" | "api" | "site";
 
-export const groupTitles: Record<EngineGroup, string> = { local: "Sur cette machine", api: "Avec une clé d’API", site: "Sur vos comptes" };
+export const groupTitles: Record<EngineGroup, string> = { local: "Sur cette machine", agent: "Agents CLI", api: "Avec une clé d’API", site: "Sur vos comptes" };
 const siteHosts: Record<string, string> = Object.fromEntries(webSites.map(site => [site, new URL(siteHomes[site]).host]));
 
 export function engineGroup(engine: Engine): EngineGroup {
   if (engine.kind === "relay") return "site";
+  if (engine.kind === "agent") return "agent";
   return engine.kind === "openai" && isLocalUrl(engine.url) ? "local" : "api";
 }
 
@@ -39,6 +41,7 @@ export function engineTone(engine: Engine): string {
 /** Stroked icons, 24 units square, in the current colour. */
 const strokes = {
   local: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  agent: '<path d="M4 7l5 5-5 5M12 18h8"/>',
   api: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8.5-8.5M16 7l3 3M14 9l2 2"/>',
   site: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>',
   reread: '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>',
@@ -70,13 +73,14 @@ export function strokeIcon(name: StrokeName, size = 16): Element {
 
 /** A moteur at a glance: its site's or its service's logo, else a screen (this machine) or a key (an API). */
 export function engineIcon(engine: Engine, size = 16): Element {
-  const logo = (provider: Site) => {
+  const logo = (provider: Provider) => {
     const icon = svg(providerIcon(provider));
     icon.setAttribute("width", String(size));
     icon.setAttribute("height", String(size));
     return icon;
   };
   if (engine.kind === "relay" && engine.site) return providerIndicator(engine.site, logo(engine.site));
+  if (engine.kind === "agent") return logo(engine.agentCli === "codex" ? "codex" : "claude-code");
   if (engine.kind === "anthropic") return logo("claude");
   if (engine.kind === "openai" && /(^|\.)openai\.com$/.test(hostOf(engine.url))) return logo("chatgpt");
   if (engine.kind === "openai" && /(^|\.)googleapis\.com$/.test(hostOf(engine.url))) return logo("gemini");
@@ -94,6 +98,7 @@ function hostOf(url: string | undefined): string {
 export function engineSub(engine: Engine): string {
   const group = engineGroup(engine);
   if (group === "site") return (siteHosts[engine.site ?? ""] ?? engine.site ?? "") + " · votre compte";
+  if (group === "agent") return (engine.agentCli ? agentClis[engine.agentCli] : "Agent CLI") + (engine.agentWrite ? " · écriture" : " · lecture seule");
   if (group === "local") return (engine.model ? engine.model + " · " : "") + "rien ne sort";
   return hostOf(engine.url) + (engine.usesKey ? " · clé" : "");
 }
@@ -101,6 +106,7 @@ export function engineSub(engine: Engine): string {
 function engineWhere(engine: Engine): string {
   const group = engineGroup(engine);
   if (group === "site") return "Répond dans sa propre conversation sur " + (siteHosts[engine.site ?? ""] ?? engine.site) + ", ouverte en arrière-plan.";
+  if (group === "agent") return "Exécute " + (engine.agentCli ? agentClis[engine.agentCli] : "l’agent CLI") + " en local (" + (engine.agentWrite ? "mode écriture" : "lecture seule / plan") + ").";
   if (group === "local") return "Répond sur cet ordinateur, à " + hostOf(engine.url) + ". Rien ne quitte la machine.";
   return "Répond par " + hostOf(engine.url) + (engine.usesKey ? ", avec votre clé. Les tokens sont comptés." : ".");
 }
@@ -347,7 +353,7 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
     const list = make("div", "who-engines");
     list.setAttribute("role", "radiogroup");
     list.setAttribute("aria-label", "Moteurs");
-    for (const group of ["local", "api", "site"] as EngineGroup[]) {
+    for (const group of ["local", "agent", "api", "site"] as EngineGroup[]) {
       const members = panel.engines.filter(each => engineGroup(each) === group);
       if (!members.length) continue;
       const title = make("span", "who-label who-group");
