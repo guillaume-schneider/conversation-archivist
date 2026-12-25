@@ -142,9 +142,9 @@ Au plus 12 fils. Chaque citation est cherchée dans la conversation, d’abord d
 
 Chaque fil arrive « Proposé », dans le dossier de la conversation, avec ses brins et ses relations aux fils numérotés : il est dans « À revoir », et s’il contredit un fil validé, il le dit. Une proposition ne remplace rien tant qu’elle est proposée : son « remplace » prend effet quand la personne la valide ou la passe « À vérifier ». La fenêtre dit combien de fils, de brins et de citations manquées, et « Voir dans « À revoir » » y mène. Une réponse sans la forme demandée est montrée telle quelle, et le texte peut être renvoyé.
 
-## Étape 5 — Fils lisibles par d’autres outils
+## Étape 5 — Fils lisibles et kit d’outils appelables (MCP)
 
-Un serveur MCP, [brinfolio-mcp.mjs](../host/brinfolio-mcp.mjs), à côté du programme local de la base centrale : Claude Code ou un autre agent lit le contexte d’un projet sans copier-coller. Il lit le dossier de la base (celui de `config.json`, ou `--root <dossier>`, qui peut être le dossier de sauvegarde, de même forme) et n’écrit rien. Il n’a pas de dépendance : MCP sur stdio, en JSON-RPC 2.0, un message par ligne.
+Un serveur MCP, [brinfolio-mcp.mjs](../host/brinfolio-mcp.mjs) (appuyé sur les contrôles déterministes de [mcp-checks.mjs](../host/mcp-checks.mjs)), à côté du programme local de la base centrale : Claude Code, Codex ou un autre agent lit le contexte d’un projet, explore les conversations par passages numérotés `[n.k]` et peut proposer des brins, des deltas de fils ou des propositions mémoire sans jamais modifier directement un fil validé ni un élément mémoire épinglé. Il lit le dossier de la base (celui de `config.json`, ou `--root <dossier>`) et n’a aucune dépendance : MCP sur stdio, en JSON-RPC 2.0, un message par ligne. L’option `--read-only` limite le serveur aux seuls outils de lecture.
 
 `install.ps1` le copie avec le programme local et affiche la commande qui le branche :
 
@@ -152,11 +152,19 @@ Un serveur MCP, [brinfolio-mcp.mjs](../host/brinfolio-mcp.mjs), à côté du pro
 claude mcp add --scope user brinfolio -- node "$env:LOCALAPPDATA\ConversationArchivist\host\brinfolio-mcp.mjs"
 ```
 
-| Outil | Ce qu’il donne |
-|---|---|
-| `list_folders` | Les dossiers, avec leurs fils comptés par statut. |
-| `folder_context` | Le contexte d’un dossier, nommé par son nom ou son id : ses fils validés et à vérifier (`include_to_check: false` pour les seuls validés), dans la forme du « Contexte du dossier » pour une IA, chaque fil avec son `id`, ses passages et ses relations. |
-| `search_fils` | Les fils trouvés par mots, dans l’énoncé, les étiquettes, les passages et leurs notes ; dans un dossier ou partout ; d’un statut ou en cours. 100 au plus. |
-| `get_fil` | Un fil en entier : énoncé, statut, étiquettes, dossier, dates, chaque passage avec sa conversation, son adresse et sa note, et ses relations dans les deux sens. |
+| Outil | Rôle | Ce qu’il fait |
+|---|---|---|
+| `list_folders` | Lecture | Les dossiers, avec leurs fils comptés par statut. |
+| `folder_context` | Lecture | Le contexte d’un dossier (`Validé` et `À vérifier`, `include_to_check: false` pour les seuls validés), avec ses passages et relations. |
+| `search_fils` | Lecture | Cherche des fils par mots, dossier et statut. |
+| `get_fil` | Lecture | Un fil en entier : énoncé, statut, étiquettes, sources, relations dans les deux sens et livrables liés. |
+| `search_sources` | Exploration | Cherche des conversations et sessions d’agents par mots, dossier ou provenance. |
+| `read_passages` | Exploration | Découpe une conversation en passages numérotés `[n.k]` avec faits repérés et brins déjà retenus. |
+| `list_review_items` | Revue | Liste ce qui attend un arbitrage humain (« À revoir » / « À examiner ») : fils proposés, à vérifier, alertes et propositions mémoire ouvertes. |
+| `list_folios` / `get_folio` | Sortie | Liste et lit un folio complet (Markdown ou format balisé `context`). |
+| `propose_brin` | Proposition | Retient un brin à partir d’un repère `[n.k]` ou d’une citation vérifiée mot pour mot (dédupliqué). |
+| `propose_fil_delta` | Proposition | Propose un delta (`add`, `refine`, `contradict`, `replace`, `close`) toujours au statut « Proposé », avec contrôle mot pour mot des sources et vérification des faits (`lostFacts` / `ungroundedFacts`). |
+| `update_memory_delta` | Proposition | Enregistre une proposition mémoire ouverte dans « À examiner », citations vérifiées mot pour mot ; un élément épinglé n’est jamais modifié directement. |
+| `link_deliverable` | Traçabilité | Lie un livrable externe (doc Markdown, PR, spec) aux fils et folios qui l’alimentent (`deliverables.json`). |
 
-Les données sont relues à chaque appel : ce que les navigateurs écrivent entre deux appels est vu. Comme l’extension, le serveur fusionne `fils.json` et `folders.json` avec les copies qu’une application de synchronisation fait à côté (« fils (1).json ») : la version la plus récente de chaque fil gagne, une suppression en cas d’égalité. Il ne lit, des conversations, que celles que citent les fils, par `index.json`. À l’initialisation, il dit à l’agent de lire le contexte du projet avant d’y travailler et de ne pas tenir pour acquis un fil à vérifier ou proposé.
+Les données sont relues à chaque appel : ce que les navigateurs écrivent entre deux appels est vu, et chaque écriture passe par des fichiers atomiques (`.part` + renommage + verrou) et met à jour `index.json` pour la synchronisation. Comme l’extension, le serveur fusionne `fils.json`, `folders.json`, `folios.json` et `index.json` avec les copies qu’une application de synchronisation fait à côté (« fils (1).json »). À l’initialisation, il dit à l’agent de lire le contexte du projet avant d’y travailler et de ne pas tenir pour acquis un fil à vérifier ou proposé.
