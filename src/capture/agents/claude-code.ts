@@ -47,11 +47,13 @@ interface Row {
   message?: { id?: string; role?: string; model?: string; content?: string | Block[] };
 }
 
-type Part =
+export type AgentPart =
   | { kind: "text"; markdown: string }
   | { kind: "thinking"; markdown: string }
   | { kind: "tool"; id: string; name: string; input: Record<string, unknown>; output?: string; error?: boolean }
-  | { kind: "compacted" };
+  | { kind: "compacted"; agentName?: string };
+
+type Part = AgentPart;
 
 interface Turn {
   id: string;
@@ -271,11 +273,11 @@ function fence(text: string, language = ""): string {
   return ticks + language + "\n" + text + "\n" + ticks;
 }
 
-function partMarkdown(part: Part): string {
+export function partMarkdown(part: Part): string {
   switch (part.kind) {
     case "text": return part.markdown;
     case "thinking": return "<details><summary>Réflexion</summary>\n\n" + part.markdown + "\n\n</details>";
-    case "compacted": return "*— Contexte compacté par Claude Code —*";
+    case "compacted": return `*— Contexte compacté par ${part.agentName ?? "Claude Code"} —*`;
     case "tool": {
       const input = toolInput(part.name, part.input);
       const summary = toolSummary(part.name, part.input);
@@ -288,7 +290,7 @@ function partMarkdown(part: Part): string {
 }
 
 /** The text searched and quoted: the words, and one line per tool. */
-function partText(part: Part): string {
+export function partText(part: Part): string {
   switch (part.kind) {
     case "text": return part.markdown;
     case "thinking": return "";
@@ -300,7 +302,7 @@ function partText(part: Part): string {
   }
 }
 
-function partHtml(part: Part, doc: Document): string {
+export function partHtml(part: Part, doc: Document): string {
   const markdown = (markdown: string) => {
     const box = doc.createElement("div");
     box.append(renderMarkdown(markdown, doc));
@@ -309,7 +311,7 @@ function partHtml(part: Part, doc: Document): string {
   switch (part.kind) {
     case "text": return markdown(part.markdown);
     case "thinking": return `<details class="agent-thinking"><summary>Réflexion</summary>${markdown(part.markdown)}</details>`;
-    case "compacted": return `<p class="agent-compacted"><em>— Contexte compacté par Claude Code —</em></p>`;
+    case "compacted": return `<p class="agent-compacted"><em>— Contexte compacté par ${escapeHtml(part.agentName ?? "Claude Code")} —</em></p>`;
     case "tool": {
       const input = toolInput(part.name, part.input);
       const summary = toolSummary(part.name, part.input);

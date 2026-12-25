@@ -29,7 +29,7 @@ export const EMPTY_FILTERS: ListFilters = {
   period: ""
 };
 
-export const SOURCE_ORDER: SourceFilter[] = [...webSites, "claude-code", "brinfolio", "consultation"];
+export const SOURCE_ORDER: SourceFilter[] = [...webSites, "claude-code", "codex", "brinfolio", "consultation"];
 
 export const SOURCE_LABELS: Record<SourceFilter, string> = {
   ...providerNames,

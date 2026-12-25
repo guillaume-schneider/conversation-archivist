@@ -1,21 +1,23 @@
 import "./agent-settings.css";
-import { connectHost } from "../../sync/central";
+import { connectHost, type HostConnection } from "../../sync/central";
 import { settingRow, settingSwitch } from "./settings-rows";
 import {
   agentPrefs,
   HOST_AGENTS,
+  HOST_CODEX,
   lastAgentImport,
   listAgentSessions,
   setAgentPrefs,
-  syncAgentSessions,
+  syncOneAgent,
+  type AgentKind,
   type AgentResult,
   type AgentSession
 } from "../../sync/agent-sessions";
 
 /**
- * « Sessions Claude Code » in the settings: connected once with a switch, then each sync
- * archives the new sessions and those that went on. The central base's program finds them;
- * without it, or too old, the section says the one thing to do.
+ * « Sessions d’agents » (Claude Code & Codex CLI) in the settings: connected once with a
+ * switch, then each sync archives the new sessions and those that went on. The central base's
+ * program finds them; without it, or too old, the section says the one thing to do.
  */
 
 export interface AgentSettingsHooks {
@@ -26,6 +28,11 @@ export interface AgentSettingsHooks {
   /** The list of archives drawn again, once sessions came in. */
   changed(): Promise<void>;
 }
+
+const AGENTS: { kind: AgentKind; title: string; label: string; minVersion: number }[] = [
+  { kind: "claude-code", title: "Sessions Claude Code", label: "Archiver mes sessions Claude Code", minVersion: HOST_AGENTS },
+  { kind: "codex", title: "Sessions Codex CLI", label: "Archiver mes sessions Codex CLI", minVersion: HOST_CODEX }
+];
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -52,49 +59,74 @@ function resultText(result: AgentResult | undefined): string {
   return "Dernière lecture le " + when + " : " + (parts.length ? parts.join(", ") : "rien de nouveau") + ".";
 }
 
-let drawing: Promise<void> | undefined;
+const drawing = new Map<AgentKind, Promise<void>>();
 
-/** Draws the section again, adding it to the page the first time. */
-export function renderAgentSettings(hooks: AgentSettingsHooks): Promise<void> {
-  drawing ??= draw(hooks).finally(() => { drawing = undefined; });
-  return drawing;
+/** Draws the sections again, adding them to the page the first time. */
+export async function renderAgentSettings(hooks: AgentSettingsHooks, only?: AgentKind): Promise<void> {
+  const host = await connectHost();
+  const list = only ? AGENTS.filter(spec => spec.kind === only) : AGENTS;
+  await Promise.all(list.map(spec => {
+    const active = drawing.get(spec.kind);
+    if (active) return active;
+    const job = drawAgent(hooks, host, spec).finally(() => { drawing.delete(spec.kind); });
+    drawing.set(spec.kind, job);
+    return job;
+  }));
 }
 
-async function draw(hooks: AgentSettingsHooks): Promise<void> {
-  let section = hooks.view.querySelector<HTMLElement>("#agent-settings");
+async function drawAgent(
+  hooks: AgentSettingsHooks,
+  host: HostConnection | undefined,
+  spec: { kind: AgentKind; title: string; label: string; minVersion: number }
+): Promise<void> {
+  const sectionId = spec.kind === "claude-code" ? "agent-settings" : "agent-settings-" + spec.kind;
+  let section = hooks.view.querySelector<HTMLElement>("#" + sectionId);
   if (!section) {
     section = make("section", "agent-settings");
-    section.id = "agent-settings";
-    section.setAttribute("aria-labelledby", "agent-settings-title");
-    const title = make("h4", "pane-sub", "Sessions Claude Code");
-    title.id = "agent-settings-title";
+    section.id = sectionId;
+    section.setAttribute("aria-labelledby", sectionId + "-title");
+    const title = make("h4", "pane-sub", spec.title);
+    title.id = sectionId + "-title";
     section.append(title, make("div", "setting-list agent-card"));
     hooks.view.append(section);
   }
   const card = section.querySelector<HTMLElement>(".agent-card")!;
-  const label = "Archiver mes sessions Claude Code";
-  const host = await connectHost();
   if (!host) {
-    card.replaceChildren(settingRow({ label, className: "agent-intro",
+    card.replaceChildren(settingRow({
+      label: spec.label,
+      className: "agent-intro",
       hint: "Brinfolio peut les archiver tout seul, à chaque synchronisation. Il lui faut la base centrale : installez-la depuis « Changer de base », plus haut. " +
-        "En attendant, « Importer une archive » prend un fichier .jsonl." }));
+        "En attendant, « Importer une archive » prend un fichier .jsonl."
+    }));
     return;
   }
-  if (host.version < HOST_AGENTS) {
+  if (host.version < spec.minVersion) {
     const command = make("code", "", hooks.installCommand());
     const copy = make("button", "", "Copier la commande");
     copy.type = "button";
     copy.addEventListener("click", () => void navigator.clipboard.writeText(hooks.installCommand()).then(() => { copy.textContent = "Copiée"; }));
     const pre = make("pre");
     pre.append(command);
-    const row = settingRow({ label, className: "agent-intro", hint: "Le programme de la base centrale doit d’abord être mis à jour, une seule fois. Dans le dossier du projet, ouvrez PowerShell, collez cette commande, puis rechargez cette page :" });
+    const row = settingRow({
+      label: spec.label,
+      className: "agent-intro",
+      hint: "Le programme de la base centrale doit d’abord être mis à jour, une seule fois. Dans le dossier du projet, ouvrez PowerShell, collez cette commande, puis rechargez cette page :"
+    });
     row.querySelector(".setting-text")!.append(pre, copy);
     card.replaceChildren(row);
     return;
   }
-  const [{ folder, sessions }, prefs, last] = await Promise.all([listAgentSessions(host), agentPrefs(), lastAgentImport()]);
+  const [{ folder, sessions }, prefs, last] = await Promise.all([
+    listAgentSessions(host, spec.kind),
+    agentPrefs(spec.kind),
+    lastAgentImport(spec.kind)
+  ]);
   if (!sessions.length) {
-    card.replaceChildren(settingRow({ label, className: "agent-intro", hint: "Aucune session trouvée sur cet ordinateur (" + folder + "). Elles apparaîtront ici dès la première." }));
+    card.replaceChildren(settingRow({
+      label: spec.label,
+      className: "agent-intro",
+      hint: "Aucune session trouvée sur cet ordinateur (" + folder + "). Elles apparaîtront ici dès la première."
+    }));
     return;
   }
   const projects = new Map<string, AgentSession[]>();
@@ -127,7 +159,7 @@ async function draw(hooks: AgentSettingsHooks): Promise<void> {
     now.disabled = true;
     state.textContent = "Lecture des sessions…";
     try {
-      const result = await syncAgentSessions((done, total) => { state.textContent = "Lecture des sessions… " + done + " / " + total; });
+      const result = await syncOneAgent(spec.kind, (done, total) => { state.textContent = "Lecture des sessions… " + done + " / " + total; });
       state.textContent = resultText(result);
       fillFailures(result);
       if (result?.imported) await hooks.changed();
@@ -154,9 +186,9 @@ async function draw(hooks: AgentSettingsHooks): Promise<void> {
     box.type = "checkbox";
     box.checked = !prefs.skipped.includes(project);
     box.addEventListener("change", () => void (async () => {
-      const current = await agentPrefs();
+      const current = await agentPrefs(spec.kind);
       const skipped = box.checked ? current.skipped.filter(name => name !== project) : [...new Set([...current.skipped, project])];
-      await setAgentPrefs({ skipped });
+      await setAgentPrefs({ skipped }, spec.kind);
       if (box.checked) await run();
     })());
     label.title = items[0]!.cwd || project;
@@ -166,9 +198,9 @@ async function draw(hooks: AgentSettingsHooks): Promise<void> {
   }
 
   input.addEventListener("change", () => void (async () => {
-    await setAgentPrefs({ on: input.checked });
+    await setAgentPrefs({ on: input.checked }, spec.kind);
     if (input.checked) await run();
-    await renderAgentSettings(hooks);
+    await renderAgentSettings(hooks, spec.kind);
   })());
 
   const projectsRow = settingRow({ label: "Projets suivis", hint: "Décochez un projet pour ne plus archiver ses sessions.", className: "agent-projects-row" });
@@ -176,5 +208,5 @@ async function draw(hooks: AgentSettingsHooks): Promise<void> {
   projectsRow.querySelector(".setting-text")!.append(list);
   const actions = settingRow({ label: "Dernière lecture", control: now, className: "agent-actions" });
   actions.querySelector(".setting-text")!.append(state, failures);
-  card.replaceChildren(settingRow({ label, hint: found, control: toggle }), projectsRow, actions);
+  card.replaceChildren(settingRow({ label: spec.label, hint: found, control: toggle }), projectsRow, actions);
 }

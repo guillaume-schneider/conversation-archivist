@@ -37,7 +37,7 @@ const BEAT = 40;
 const JOB_TIMEOUT = 10 * 60_000;
 
 /** Read from a file (a Claude Code session), not from a page: no site to open. */
-const imported = (summary: ArchiveSummary) => summary.provider === "claude-code";
+const imported = (summary: ArchiveSummary) => summary.provider === "claude-code" || summary.provider === "codex";
 const IMPORTED = "session Claude Code, lue dans son fichier : « Mettre à jour » la relit";
 /** Held here (docs/moteurs.md, step 4): no site, no file, nothing to bring up to date. */
 export const held = (summary: Pick<ArchiveSummary, "provider">) => summary.provider === "brinfolio";
