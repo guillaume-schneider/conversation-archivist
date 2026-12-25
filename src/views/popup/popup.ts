@@ -7,9 +7,11 @@ import { getSummary, readArchive } from "../../data/store";
 import { formatBytes, formatDate, plural } from "../../shared/format";
 import { providerIcon } from "../../shared/provider-icons";
 import { followTheme } from "../../shared/theme";
+import { followLanguage } from "../../shared/i18n";
 import type { AnalyzeResult, ArchiveSummary, ExportFormat, ExportJob, ExportOptions, LibraryUpdate } from "../../data/schema";
 
 followTheme();
+followLanguage();
 const providerEl = byId("provider");
 const titleEl = byId("title");
 const messagesEl = byId("messages");
@@ -339,6 +341,7 @@ function libraryReport(update: LibraryUpdate): string {
   }
   const count = (n: number, one: string, many: string) => n ? n + " " + (n > 1 ? many : one) : "";
   const changes = [
+    count(update.restored ?? 0, "message récupéré", "messages récupérés"),
     count(update.added, "nouveau message", "nouveaux messages"),
     count(update.edited, "message modifié", "messages modifiés"),
     count(update.superseded, "message remplacé", "messages remplacés"),

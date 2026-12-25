@@ -12,6 +12,7 @@
   white-space: nowrap;
 }
 .filter-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.filter-toggle:focus:not(:focus-visible) { outline: none; }
 .filter-toggle:hover { background: var(--hover); }
 .filter-toggle[aria-expanded="true"],
 .filter-toggle[data-active="true"] {
@@ -57,7 +58,68 @@
   text-transform: uppercase;
   color: var(--text-muted);
 }
+.filter-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.filter-more-link {
+  padding: 0;
+  font-size: 12px;
+  color: var(--accent);
+  background: none;
+  border: 0;
+}
+.filter-more-link:hover { text-decoration: underline; }
+.filter-more-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--accent);
+  background: none;
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+}
+.filter-more-btn:hover { background: var(--hover); border-color: var(--accent-line); }
 .filter-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.filter-source-search {
+  width: 100%;
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-strong);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+.filter-source-search:focus { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+.filter-source-list {
+  display: grid;
+  gap: 2px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+.filter-source-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 13px;
+  color: var(--text);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+.filter-source-row[hidden] { display: none; }
+.filter-source-row:hover { background: var(--hover); color: var(--text-strong); }
+.filter-source-row[aria-pressed="true"] { background: var(--accent-wash); color: var(--accent); font-weight: 600; }
+.filter-source-row .provider-icon { flex: none; width: 14px; height: 14px; }
+.filter-source-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filter-source-row .count { font-size: 12px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.filter-source-row[aria-pressed="true"] .count { color: inherit; opacity: .8; }
+.filter-source-check { font-size: 13px; color: var(--accent); }
 .filter-chip {
   display: inline-flex;
   align-items: center;

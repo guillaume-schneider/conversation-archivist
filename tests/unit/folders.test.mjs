@@ -116,9 +116,9 @@ test("archives are filed in colored folders from the list, by menu or by drag, a
   assert.ok(folderId);
   assert.ok(stored.updatedAt > first.updatedAt, "the move reaches the backup");
 
-  // The folder shown: its archives only, its name above them, the search within it.
-  doc.querySelector(`.folder-link[data-folder="${folderId}"]`).click();
-  await until(() => doc.querySelectorAll(".archive").length === 1, "filtered");
+  // Clicking the row's folder chip opens that folder without opening the reader.
+  chip.click();
+  await until(() => doc.querySelectorAll(".archive").length === 1 && doc.getElementById("reader").hidden, "filtered by chip click");
   assert.equal(page.location.search, "?folder=" + folderId);
   assert.equal(doc.getElementById("folder-head").hidden, false);
   assert.equal(doc.getElementById("folder-title").textContent, "Projet YAML");

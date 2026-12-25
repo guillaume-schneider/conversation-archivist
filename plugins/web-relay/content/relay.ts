@@ -1,7 +1,11 @@
-import { sleep } from "../shared/clock";
+import { sleep } from "@brinfolio/core/shared/clock";
 import { extraRelayControls } from "./web-relay-controls";
-import type { ArchivedMessage, Provider } from "../data/schema";
-import { connectionRedirect, type ConnectionResult } from "../shared/provider-connection";
+import type { ArchivedMessage, Provider } from "@brinfolio/core/data/schema";
+import { connectionRedirect, type ConnectionResult } from "@brinfolio/core/shared/provider-connection";
+import type { RelayChoices, RelayModel } from "@brinfolio/core/plugins/contracts";
+import { base64ToBytes, type MediaAttachment } from "@brinfolio/core/shared/media-attachments";
+
+export type { RelayChoices, RelayModel };
 
 /**
  * The site's half of « Répondre » in the archives page: types a message into the real
@@ -40,13 +44,7 @@ export interface SiteControls {
   model: string[];
 }
 
-/** A model as the site's menu lists it. */
-export interface RelayModel {
-  label: string;
-  /** The line under the name, when the menu has one (Gemini puts the model's name there). */
-  detail?: string;
-  selected: boolean;
-}
+/** A model as the site's menu lists it (see @brinfolio/core/plugins/contracts). */
 
 const controls: Partial<Record<Provider, SiteControls>> = {
   ...extraRelayControls,
@@ -244,55 +242,112 @@ export async function relayState(provider: Provider, messages: () => Promise<Arc
 }
 
 /**
- * Puts `text` in the composer and sends it. Pasted, as a person would: the editor then makes
- * paragraphs of its lines (and Claude a file of a very long text). Typed instead where the
- * paste left the composer empty.
+ * Reconstructs browser File instances from serialized MediaAttachments and attaches them to the
+ * site's composer via its `<input type="file">` when present, falling back to paste/drop events.
  */
-export async function relaySend(provider: Provider, text: string, count: () => Promise<number>): Promise<RelaySent> {
+export async function relayAttachFiles(
+  composer: HTMLElement,
+  attachments: readonly MediaAttachment[]
+): Promise<boolean> {
+  if (!attachments.length) return false;
+  const transfer = new DataTransfer();
+  for (const att of attachments) {
+    const bytes = base64ToBytes(att.base64);
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    transfer.items.add(new File([buffer], att.name, { type: att.mimeType }));
+  }
+  const container = composer.closest("form, fieldset, [class*='composer' i], [class*='input' i], main") ?? document.body;
+  const candidates = [
+    ...Array.from(container.querySelectorAll<HTMLInputElement>("input[type='file']")),
+    ...Array.from(document.querySelectorAll<HTMLInputElement>("input[type='file']"))
+  ];
+  const fileInput = candidates.find(input => !input.disabled);
+  if (fileInput) {
+    try {
+      fileInput.files = transfer.files;
+    } catch {
+      Object.defineProperty(fileInput, "files", { value: transfer.files, configurable: true });
+    }
+    fileInput.dispatchEvent(new Event("input", { bubbles: true }));
+    fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    return true;
+  }
+  // Fallback: paste or drop onto the composer (works on ProseMirror/Quill editors when no file input is mounted).
+  composer.focus();
+  composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
+  await settle();
+  if (typeof DragEvent === "function") {
+    composer.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer, bubbles: true, cancelable: true }));
+    await settle();
+  }
+  return true;
+}
+
+/**
+ * Puts `text` (and optional `attachments`) in the composer and sends it. Pasted, as a person would:
+ * the editor then makes paragraphs of its lines (and Claude a file of a very long text). Typed
+ * instead where the paste left the composer empty.
+ */
+export async function relaySend(
+  provider: Provider,
+  text: string,
+  count: () => Promise<number>,
+  attachments?: readonly MediaAttachment[]
+): Promise<RelaySent> {
   const site = relayControls(provider);
   if (isStreaming(site)) throw new RelayError("Le site écrit encore sa réponse précédente.");
   const composer = first<HTMLElement>(site.composer);
   if (!composer) throw new RelayError("Zone de saisie introuvable sur la page (connexion requise, ou le site a changé).");
   const before = await count();
+  const hasAttachments = Boolean(attachments?.length);
+  const hasText = Boolean(text.trim());
   const value = () => composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement ? composer.value.trim() : composer.textContent?.trim();
   composer.focus();
   if (value()) {
     if (composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement) composer.select();
     else selectAll(composer);
   } // A draft left there: replaced.
-  // DeepSeek converts a large paste into an attachment. Insert into its controlled field once.
-  const nativeDeepSeek = provider === "deepseek" && composer instanceof HTMLTextAreaElement;
-  if (nativeDeepSeek) {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(composer, text);
-    composer.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
-  } else {
-    const data = new DataTransfer();
-    data.setData("text/plain", text);
-    composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  if (hasAttachments && attachments) {
+    await relayAttachFiles(composer, attachments);
+    await sleep(450);
   }
-  await settle();
-  // A long text takes the editor a while to lay out: typing it again then would send it twice.
-  const slow = Math.min(25_000, Math.round(text.length / 3));
-  if (!value() && slow > 1000) await waitFor(() => value() || sendButton(site), slow);
-  const extra = Object.hasOwn(extraRelayControls, provider);
-  const field = composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement;
-  if ((!value() && (provider === "gemini" || field || extra || !sendButton(site))) || (extra && field && value() !== text.trim())) {
-    if (composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement) {
-      const prototype = composer instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(composer, text);
+  const slow = Math.min(25_000, Math.round(text.length / 3)) + (hasAttachments ? 4_000 : 0);
+  if (hasText) {
+    // DeepSeek converts a large paste into an attachment. Insert into its controlled field once.
+    const nativeDeepSeek = provider === "deepseek" && composer instanceof HTMLTextAreaElement;
+    if (nativeDeepSeek) {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(composer, text);
       composer.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
-    } else document.execCommand("insertText", false, text);
+    } else {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }
     await settle();
+    // A long text takes the editor a while to lay out: typing it again then would send it twice.
+    if (!value() && slow > 1000) await waitFor(() => value() || sendButton(site), slow);
+    const extra = Object.hasOwn(extraRelayControls, provider);
+    const field = composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement;
+    if ((!value() && (provider === "gemini" || field || extra || !sendButton(site))) || (extra && field && value() !== text.trim())) {
+      if (composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement) {
+        const prototype = composer instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(composer, text);
+        composer.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+      } else document.execCommand("insertText", false, text);
+      await settle();
+    }
+    if ((provider === "gemini" || extra) && !value()) {
+      throw new RelayError("Le site n’a pas inséré la question dans la zone de saisie.");
+    }
+    if (extra && field && value() !== text.trim()) throw new RelayError("Le contenu saisi ne correspond pas à la question.");
   }
-  if ((provider === "gemini" || extra) && !value()) {
-    throw new RelayError("Le site n’a pas inséré la question dans la zone de saisie.");
-  }
-  if (extra && field && value() !== text.trim()) throw new RelayError("Le contenu saisi ne correspond pas à la question.");
+  const extra = Object.hasOwn(extraRelayControls, provider);
   const button = await waitFor(() => sendButton(site, extra ? composer : undefined), 5000 + slow);
   if (button) button.click();
   else composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
   // Sent once the site has taken it: a reply under way, a new message, or the composer emptied.
-  const taken = await waitFor(async () => isStreaming(site) || await count() > before || !value(), 8000 + slow);
+  const taken = await waitFor(async () => isStreaming(site) || await count() > before || (hasText && !value()), 8000 + slow);
   if (!taken && provider !== "deepseek") throw new RelayError("Le message n’est pas parti : le bouton d’envoi est introuvable ou inactif" +
     (text.length > 20_000 ? " (" + Math.round(text.length / 1000) + " 000 caractères : le site les refuse peut-être)." : "."));
   return { before };
@@ -317,16 +372,6 @@ export function visibleText(element: Element): string {
     if (node.textContent?.trim()) words.push(node.textContent);
   }
   return words.join(" ");
-}
-
-/** What the site's menu offers: its models, and how hard they think when the site lets you say. */
-export interface RelayChoices {
-  defaultOnly?: boolean;
-  current?: string;
-  models: RelayModel[];
-  power?: { current?: string; levels: RelayModel[] };
-  /** When no menu listed models: each picker tried, and what its menu held. */
-  seen?: string[];
 }
 
 /** The models and power levels the site offers: its menu opened, read, and closed again. */

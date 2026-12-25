@@ -501,7 +501,7 @@ test("the Analyste opens beside the conversation, takes a passage, and can be sw
   box.checked = true;
   box.dispatchEvent(new page.Event("change"));
   const click = id => doc.getElementById(id).dispatchEvent(new page.MouseEvent("click", { bubbles: true, cancelable: true }));
-  click("settings-back");
+  click("space-conversations");
   await until(() => doc.getElementById("settings-view").hidden, "back to the list");
   click("open-settings");
   await until(() => !doc.getElementById("settings-view").hidden && box.checked, "kept on");

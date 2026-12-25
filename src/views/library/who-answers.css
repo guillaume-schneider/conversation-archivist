@@ -8,6 +8,7 @@
 [data-tone="gemini"] { --tone: oklch(0.58 0.14 260); }
 /* The panel sits on the composer: as wide as it, its bottom just above its top, the same size whatever is chosen. */
 .who-panel { position: absolute; bottom: calc(100% + 10px); left: 0; right: 0; z-index: 10; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: min(620px, 72dvh, var(--who-room, 620px)); overflow: hidden; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 18px; box-shadow: 0 20px 48px color-mix(in oklch, var(--text) 18%, transparent); font-size: 14px; color: var(--text); text-align: left; }
+.who-panel.below { top: calc(100% + 10px); bottom: auto; transform-origin: 24px 0; }
 /* It rises from the composer as it opens, and sinks back into it as it closes. */
 .who-panel { transform-origin: 24px 100%; transition: opacity .16s ease, transform .22s cubic-bezier(.2, .8, .2, 1), display .22s allow-discrete; }
 .who-panel[hidden] { display: none; opacity: 0; transform: translateY(10px) scale(.98); transition-duration: .12s, .14s, .14s; transition-timing-function: ease-in; }

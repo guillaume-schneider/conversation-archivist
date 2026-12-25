@@ -1,3 +1,4 @@
+import "../../plugins/library-host";
 import { isLocalApp, onLibraryChanged, sendExtensionMessage } from "../../platform/bridge";
 import { answerName, engineRef, implicitEngines, isLocalUrl, relayEngine, type Engine } from "../../engines/engine";
 import { listEngines } from "../../data/engines";
@@ -6,14 +7,24 @@ import { knownChoices } from "./site-models";
 import { addEngineLink, drawEngineSearch, knownModels } from "./engine-search";
 import { choiceLabel, drawWho, engineGroup, engineIcon, engineTone, recentChoices, rememberRecent, type SiteMenu, type WhoChoice, type WhoPreview } from "./who-answers";
 import { costOf, monthOf, usageOf } from "../../data/engine-usage";
-import { catchUpMessage, CATCH_UP_LIMIT, conversationLine, HELD, lastEngineId, newHeldConversation, siteThread, unseen, withExchange } from "../../data/held-conversations";
+import { catchUpMessage, CATCH_UP_LIMIT, conversationLine, HELD, lastEngineId, newHeldConversation, siteThread, storedFilesForMedia, unseen, withExchange } from "../../data/held-conversations";
+import { createMediaPicker } from "./media-picker";
+import { attachmentsSummary, fileExtension, formatMediaSize, mediaDataUrl, mediaMeta, type MediaAttachment } from "../../shared/media-attachments";
 import { CONSULTATIONS_FILE, serializeConsultations } from "../../sync/consultations";
 import { readerControls } from "../export/reader-runtime";
 import liveMotion from "./live-motion.css?raw";
 import "./library.css";
+import "./toolbar-menu.css";
+import "./list-polish.css";
+import "./reader-bar.css";
+import "./panel-resize.css";
+import { attachPanelResize } from "./panel-resize";
 import { renderAgentSettings } from "./agent-settings";
 import { renderEngineSettings } from "./engine-settings";
+import { renderPluginSettings } from "./plugin-settings";
 import { renderReviewSettings } from "./review-settings";
+import { hydratePlugins } from "../../data/plugins";
+import { mirrorStatusToToasts, showToast } from "./toast";
 import { settingRow, settingSwitch } from "./settings-rows";
 import { openConsultations, type ConsultationStart } from "./consultation-dialog";
 import { consultationRow, openOnRow, groupMatches, libraryItems, type Group } from "./consultation-list";
@@ -35,6 +46,8 @@ import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
 import { exportJson } from "../export/json-exporter";
 import { exportMarkdown } from "../export/markdown-exporter";
 import { estimateTokens, exportForAi, exportManyForAi, providerNames } from "../export/ai-exporter";
+import { excerptFilenameSuffix, excerptLabel, sliceArchive } from "../export/partial-export";
+import { attachExportPicker } from "./export-picker";
 import { folioForAi, folioMarkdown, folioSections } from "../export/folio-exporter";
 import { offlineHtml, type Asset } from "../export/offline-assets";
 import { exportZip, textEntry, writeStoredZip, zipEntries, type ZipEntry } from "../export/zip-exporter";
@@ -42,6 +55,7 @@ import { formatBytes, formatDate, plural } from "../../shared/format";
 import { providerIcon } from "../../shared/provider-icons";
 import type { ArchiveSummary, StoredArchive } from "../../data/schema";
 import { followTheme, saveTheme, savedTheme, themeLabels, type Theme } from "../../shared/theme";
+import { applyTranslations, followLanguage, observeTranslations, saveLanguage, savedLanguage, type LanguagePref } from "../../shared/i18n";
 import { bytesToBase64 } from "../../shared/utils";
 import {
   chooseFolder, folderState, forgetFolder, importFiles, importFolder, importZip, removeArchive,
@@ -60,17 +74,18 @@ import {
   colorLabels, createFolder, deleteFolder, editFolder, folderColors, folderOf, listFolders, moveArchive, serializeFolders,
   type ArchiveFolder, type FolderColor
 } from "../../data/folders";
-import { checkText, held, RefreshSession, refreshText } from "./refresh";
+import { canRefreshArchive, checkText, held, RefreshSession, refreshText } from "./refresh";
 import { liveResponse, markArchived } from "./live-writer";
 import { sortSummaries, type ListPrefs } from "./list-prefs";
 import { initListPrefsUi } from "./list-prefs-ui";
-import { newConversationUrls, RelaySession, relayProviders, type RelayOutcome, type RelayProgress } from "./relay";
-import type { RelayChoices } from "../../capture/relay";
+import { freshRelaySession, hasRelayPlugin, isRelaySession, newConversationUrls, openRelaySession, relayProviders, type RelayOutcome, type RelayProgress, type RelaySession } from "./relay";
+import type { RelayChoices } from "../../plugins/contracts";
 import { readerStyles } from "../export/reader-styles";
 import replyBoxStyles from "./reply-box.css?raw";
 import relayStyles from "./relay.css?raw";
 import whoStyles from "./who-answers.css?raw";
 import searchStyles from "./engine-search.css?raw";
+import mediaPickerStyles from "./media-picker.css?raw";
 import { endBrins, flashBrin, prepareReader, setPassageActions, showBrins, type PassagePart } from "./brin-reader";
 import { setUpPicker } from "./brin-picker";
 import { openGather } from "./gather-dialog";
@@ -82,9 +97,11 @@ import { filsOf, listFils, type Fil } from "../../data/fils";
 import { inFolder, isFilFilter, renderFils } from "./fil-view";
 import { openFilProposals } from "./fil-proposals-dialog";
 import { brinCountText, brinItem, cleanLabel, collectBrins, filterBrins, labelBar, type BrinRow } from "./brin-list";
-import { EMPTY_FILTERS, filterListItems, filtersFromParams, hasActiveFilters, renderListFilters, toggleSourceFilter, writeFiltersToParams, type ListFilters } from "./list-filters";
+import { EMPTY_FILTERS, filterListItems, filtersFromParams, hasActiveFilters, renderListFilters, summaryBadge, toggleSourceFilter, writeFiltersToParams, type ListFilters } from "./list-filters";
+import { groupListNodes } from "./list-groups";
+import { openIntegrityDialog } from "./integrity-dialog";
 import { searchArchive, searchTerms, type ArchiveMatch } from "../../data/search";
-import { getSetting, getSummary, setSetting, listArchives, readArchive, readFiles, refreshCache, renameArchive, saveArchive, type StoredFile } from "../../data/store";
+import { getSetting, getSummary, setSetting, listArchives, putFile, readArchive, readFiles, refreshCache, renameArchive, saveArchive, type StoredFile } from "../../data/store";
 import { refreshDerived } from "../../render/derived";
 import { RENDER_VERSION } from "../../render/version";
 import { cleanTag, deleteTag, hasTag, MAX_TAGS, renameTag, sameTag, setConsultationTags, setTags, tagCounts } from "../../data/tags";
@@ -113,6 +130,17 @@ function showTheme(theme: Theme): void {
 }
 followTheme(showTheme);
 showTheme(savedTheme());
+followLanguage();
+const languageSelect = document.getElementById("app-language") as HTMLSelectElement | null;
+if (languageSelect) {
+  languageSelect.value = savedLanguage();
+  languageSelect.addEventListener("change", () => {
+    const pref = languageSelect.value as LanguagePref;
+    saveLanguage(pref);
+    const label = pref === "en" ? "Langue : English." : pref === "auto" ? "Langue : Automatique." : "Langue : Français.";
+    showToast(label, { tone: "ok" });
+  });
+}
 themeButton.addEventListener("click", () => {
   const next = themeOrder[(themeOrder.indexOf(savedTheme()) + 1) % themeOrder.length]!;
   saveTheme(next);
@@ -123,14 +151,19 @@ const analystPreference = byId("consultation-analyst-enabled") as HTMLInputEleme
 const analystBackup = byId(ANALYST_BACKUP) as HTMLInputElement;
 const settingsView = byId("settings-view");
 const settingsStatus = byId("settings-status");
+mirrorStatusToToasts(status);
+mirrorStatusToToasts(settingsStatus);
 const syncAuto = byId("sync-auto") as HTMLInputElement;
 const syncEvery = byId("sync-every") as HTMLSelectElement;
+
 /** Shows a confirmation that goes away by itself, unless another message took its place. */
-function confirmation(text: string): void {
+function confirmation(text: string, error = false): void {
+  status.dataset.toastTone = error ? "error" : "ok";
   status.textContent = text;
-  setTimeout(() => { if (status.textContent === text) status.textContent = ""; }, 4000);
+  if (!error) setTimeout(() => { if (status.textContent === text) status.textContent = ""; }, 4000);
 }
 const reader = byId("reader");
+attachPanelResize(reader);
 let readerUrls: string[] = [];
 /* « Répondre » in the reader: see sendRelay. */
 let relay: RelaySession | undefined;
@@ -171,10 +204,14 @@ interface Talk {
   cutAgreed?: true;
   /** The blocks joined to the next message (« Contexte »), by id and as sent: gone once it is answered. */
   context?: { ids: string[]; blocks: { label: string; text: string }[] };
+  /** Attached media ids excluded for this moteur on the next message. */
+  excludedMedia?: string[];
 }
 let talk: Talk | undefined;
 /** In a site's own conversation: the blocks joined to the next message there (« Contexte »). */
 let siteJoined: { session: RelaySession; ids: string[]; blocks: { label: string; text: string }[] } | undefined;
+/** In a site's own conversation: attached media ids excluded for the next message there (« Contexte »). */
+let siteExcludedMedia: { session: RelaySession; ids: string[] } | undefined;
 /** The blocks chosen in a « Contexte », as read: kept by id and as sent, or none. */
 function chosenBlocks(view: ContextView | undefined, ids: string[] | undefined): { ids: string[]; blocks: { label: string; text: string }[] } | undefined {
   const found = (ids ?? []).flatMap(id => (view?.offers ?? []).filter(offer => offer.id === id));
@@ -207,6 +244,13 @@ const RELAY_OPEN = "archivist.relay.open";
 let relayExpanded: boolean | undefined;
 const relayForm = byId("relay") as HTMLFormElement;
 const relayText = byId("relay-text") as HTMLTextAreaElement;
+const relayMedia = createMediaPicker({
+  box: relayForm.querySelector<HTMLElement>(".relay-box")!,
+  textarea: relayText,
+  tools: relayForm.querySelector<HTMLElement>(".relay-tools")!,
+  insertBefore: relayForm.querySelector("#relay-send"),
+  onError: message => showRelayState(message, { failed: true })
+});
 /** The folder of the archive the relay answers in; for a new conversation, the one chosen on its page. */
 let relayFolder = "";
 const brinPicker = setUpPicker(byId("relay-brins-open") as HTMLButtonElement, byId("relay-brins"), relayText, {
@@ -218,6 +262,25 @@ const relayStatus = byId("relay-status");
 /** The list's address (its folder), to come back to from the reader. */
 let listAddress = "";
 let consultationPage: AbortController | undefined;
+function openIntegrityFor(targets: ArchiveSummary[]): void {
+  void openIntegrityDialog(byId("integrity-dialog") as HTMLDialogElement, {
+    summaries: targets,
+    readArchive,
+    saveArchive,
+    onRepaired: async count => {
+      if (!count) return;
+      searchCache.clear();
+      await renderList();
+      void backgroundSync();
+      status.textContent = count + (count > 1 ? " archives réparées depuis le site." : " archive réparée depuis le site.");
+    }
+  });
+}
+
+byId("check-integrity").addEventListener("click", () => {
+  openIntegrityFor(shownSummaries.length ? shownSummaries : allArchives);
+});
+
 byId("back").addEventListener("click", () => {
   history.pushState(null, "", location.pathname + listAddress);
   void route();
@@ -264,7 +327,7 @@ document.addEventListener("keydown", event => {
   if (document.querySelector("dialog[open]")) return;
   const target = event.target as HTMLElement | null;
   if (target?.closest("input, textarea, select, [contenteditable]")) return;
-  if (search.parentElement?.hidden) return;
+  if (search.hidden) return;
   event.preventDefault();
   search.focus();
   search.select();
@@ -301,10 +364,23 @@ async function refreshAllDerived(): Promise<void> {
   }
 }
 // Archived from a conversation, or received from another browser: the list follows.
+let localChangeSyncing = false;
+let lastLocalChangeSyncAt = 0;
 onLibraryChanged(() => {
   if (!reader.hidden) return;
-  if (isLocalApp()) void syncBackup(false).then(renderList).then(renderBackup);
-  else void renderList().then(renderBackup);
+  if (isLocalApp()) {
+    if (localChangeSyncing || Date.now() - lastLocalChangeSyncAt < 3000) return;
+    localChangeSyncing = true;
+    void syncBackup(false)
+      .then(renderList)
+      .then(renderBackup)
+      .finally(() => {
+        localChangeSyncing = false;
+        lastLocalChangeSyncAt = Date.now();
+      });
+  } else {
+    void renderList().then(renderBackup);
+  }
 });
 
 // « Changer de base »: every place the archives can be copied to, in one window.
@@ -431,11 +507,6 @@ for (const link of ["open-settings", "sync-indicator", "space-settings"]) {
     void route();
   });
 }
-byId("settings-back").addEventListener("click", event => {
-  event.preventDefault();
-  history.pushState(null, "", location.pathname + listAddress);
-  void route();
-});
 syncAuto.addEventListener("change", () => void changeSyncPrefs({ auto: syncAuto.checked }));
 syncEvery.addEventListener("change", () => void changeSyncPrefs({ every: Number(syncEvery.value) }));
 // A sync under way, wherever it runs: its progress in the masthead and the settings, and « Annuler ».
@@ -514,7 +585,7 @@ function showAnalystOff(): void {
 }
 
 /** The settings' sections, one shown at a time; the address says which (?settings#sauvegarde). */
-const SETTINGS_PANES = ["moteurs", "sauvegarde", "analyste", "affichage"] as const;
+const SETTINGS_PANES = ["moteurs", "sauvegarde", "analyste", "affichage", "plugins"] as const;
 type SettingsPane = typeof SETTINGS_PANES[number];
 const LAST_PANE = "archivist.settings.pane";
 function paneNamed(name: string | null | undefined): SettingsPane | undefined {
@@ -552,6 +623,11 @@ async function openSettings(): Promise<void> {
   showSpace("parametres");
   settingsStatus.textContent = "";
   void renderEngineSettings(byId("engine-settings"));
+  void renderPluginSettings(byId("plugin-settings"), () => {
+    void listEngines().then(list => { engineList = list; }).catch(() => {});
+    void renderEngineSettings(byId("engine-settings"));
+    showRunButtons();
+  });
   void renderReviewSettings(byId("review-settings"));
   void renderAgentSettings({ view: byId("pane-sauvegarde"), installCommand, changed: renderList });
   await renderBackup();
@@ -980,6 +1056,7 @@ async function route(): Promise<void> {
     return;
   }
   const key = params.get("key");
+  await hydratePlugins().catch(() => undefined);
   engineList = await listEngines().catch(() => engineList);
   if (params.has("settings")) await openSettings();
   else if (key) {
@@ -1082,7 +1159,8 @@ async function renderList(): Promise<void> {
     : folder ? "Rechercher dans « " + folder.name + " »" : shown === "none" ? "Rechercher dans les archives sans dossier" : "Rechercher dans toutes les archives";
   search.placeholder = placeholder;
   search.setAttribute("aria-label", placeholder);
-  search.parentElement!.hidden = scoped.length === 0;
+  search.parentElement!.hidden = false;
+  search.hidden = scoped.length === 0;
   const folderEmpty = byId("folder-empty");
   folderEmpty.hidden = !items.length || scoped.length > 0 || pending.length > 0;
   folderEmpty.textContent = tag
@@ -1125,7 +1203,8 @@ async function renderList(): Promise<void> {
   renderListFilters(
     { toggle: filterToggle, badge: filterBadge, popover: filterPopover, activeBar: activeFiltersBar },
     scoped, activeFilters, dialogues, setActiveFilters,
-    { current: shownPrefs().sort, onChange: sort => listPrefsUi.set({ ...shownPrefs(), sort }) }
+    { current: shownPrefs().sort, onChange: sort => listPrefsUi.set({ ...shownPrefs(), sort }) },
+    engineList
   );
   const filtering = hasActiveFilters(activeFilters);
   const filtered = filterListItems(scoped, activeFilters, dialogues);
@@ -1152,12 +1231,13 @@ async function renderList(): Promise<void> {
         ? plural(filtered.length, groups.length ? "archive" : "conversation") + " sur " + scoped.length
         : "Aucune archive ne correspond aux filtres.")
       : "";
-    list.replaceChildren(...(filtering ? [] : pending), ...filtered.map(item => display(item)));
+    list.replaceChildren(...(filtering ? [] : pending), ...groupListNodes(filtered, shownPrefs().sort, item => display(item)));
     if (filtering) {
       shownSummaries = filteredSummaries();
       showGather();
     }
     showSelection();
+    showRunButtons();
     return;
   }
   const query = search.value;
@@ -1179,6 +1259,7 @@ async function renderList(): Promise<void> {
   shownSummaries = matches.map(match => byKey.get(match.key)!).filter(Boolean);
   showGather();
   showSelection();
+  showRunButtons();
 }
 
 /* « Format IA » of the conversations shown (with the folder's exports), « Composer un folio » of
@@ -1624,13 +1705,26 @@ function openArchive(key: string, messageId?: string, { analyst = false } = {}):
   void route();
 }
 
-// A row's « ⋯ » closes as one clicks elsewhere, or with Échap.
+// A row's « ⋯ » and the toolbar's menus close on outside click, item click, or Échap.
 document.addEventListener("click", event => {
-  for (const more of document.querySelectorAll<HTMLDetailsElement>("details.more[open]")) if (!more.contains(event.target as Node)) more.open = false;
+  const target = event.target as Node;
+  for (const menu of document.querySelectorAll<HTMLDetailsElement>("details.more[open], details.toolbar-menu[open]")) {
+    if (!menu.contains(target) || (menu.classList.contains("toolbar-menu") && (target as Element).closest?.(".toolbar-dropdown button"))) {
+      menu.open = false;
+    }
+  }
 });
+document.addEventListener("toggle", event => {
+  const opened = event.target as HTMLElement;
+  if (!opened.matches?.("details.toolbar-menu[open]")) return;
+  for (const other of document.querySelectorAll<HTMLDetailsElement>("details.toolbar-menu[open]")) {
+    if (other !== opened) other.open = false;
+  }
+  setFilterPopoverOpen(false);
+}, true);
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
-  const more = document.querySelector<HTMLDetailsElement>("details.more[open]");
+  const more = document.querySelector<HTMLDetailsElement>("details.more[open], details.toolbar-menu[open]");
   if (!more) return;
   more.open = false;
   more.querySelector("summary")?.focus();
@@ -1641,18 +1735,28 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   const item = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
   const find = <T extends Element>(selector: string) => item.querySelector(selector) as T;
   const providerBadge = find<HTMLElement>(".provider");
-  providerBadge.innerHTML = providerIcon(summary.provider);
-  providerBadge.append(providers[summary.provider]);
-  providerBadge.title = "Filtrer sur " + providers[summary.provider];
+  const badge = summaryBadge(summary);
+  providerBadge.innerHTML = badge.icon;
+  providerBadge.append(badge.label);
+  providerBadge.title = "Filtrer sur " + badge.label;
   providerBadge.addEventListener("click", event => {
     if (selecting) return;
     event.stopPropagation();
-    setActiveFilters(toggleSourceFilter(activeFilters, summary.provider));
+    setActiveFilters(toggleSourceFilter(activeFilters, badge.filter));
   });
   const folder = folderOf(summary, folders);
   const prefs = shownPrefs();
-  showChip(find(".folder-chip"), shownFolder() === folder?.id || !prefs.folder ? undefined : folder);
-  if (folder) item.dataset.color = folder.color;
+  const chip = find<HTMLElement>(".folder-chip");
+  showChip(chip, shownFolder() === folder?.id || !prefs.folder ? undefined : folder);
+  if (folder) {
+    item.dataset.color = folder.color;
+    chip.title = "Ouvrir le dossier « " + folder.name + " »";
+    chip.addEventListener("click", event => {
+      if (selecting) return;
+      event.stopPropagation();
+      showFolder(folder.id);
+    });
+  }
   find<HTMLElement>(".provider").hidden = !prefs.provider;
   find<HTMLElement>(".tags").hidden = !prefs.tags;
   find<HTMLElement>(".source").hidden = !prefs.source;
@@ -1701,24 +1805,28 @@ function row(summary: ArchiveSummary, match?: ArchiveMatch): HTMLElement {
   find(".open").addEventListener("click", open);
   wireExporter(find(".export"), summary.key);
   find(".delete").addEventListener("click", () => void remove(summary));
-  const dialogue = dialogues.get(summary.key);
-  if (dialogue?.turns.length) {
-    const analyst = document.createElement("button");
-    analyst.type = "button";
-    analyst.className = "analyst-thread";
-    analyst.textContent = "✧ Analyste · " + plural(dialogue.turns.length, "question");
-    analyst.title = "Ouvre cette conversation avec le dialogue de l’Analyste";
-    analyst.disabled = false;
-    analyst.addEventListener("click", () => openArchive(summary.key, undefined, { analyst: true }));
-    find(".figures").after(analyst);
-  }
   find<HTMLElement>(".figures").hidden = !find(".figures").textContent;
   find<HTMLElement>(".dates").hidden = !find(".dates").textContent;
   item.dataset.key = summary.key;
   wirePick(item, find<HTMLInputElement>(".pick input"), summary);
-  find(".refresh").addEventListener("click", () => void runSession("update", [summary]));
-  // Held here: no site to bring it up to date from.
-  if (held(summary)) find<HTMLElement>(".refresh").hidden = true;
+  const refreshBtn = find<HTMLButtonElement>(".refresh");
+  refreshBtn.addEventListener("click", event => {
+    if (event.detail > 0) refreshBtn.blur();
+    if (session && refreshLines.get(summary.key)?.running) {
+      session.stop();
+      const label = item.querySelector<HTMLElement>(".refresh-label");
+      if (label) label.textContent = "Arrêt…";
+      return;
+    }
+    void runSession("update", [summary]);
+  });
+  find(".check-integrity").addEventListener("click", () => {
+    const more = item.querySelector<HTMLDetailsElement>("details.more");
+    if (more) more.open = false;
+    openIntegrityFor([summary]);
+  });
+  // Only show « Mettre à jour » when this archive has a native refresher or an active refresh plugin.
+  if (!canRefreshArchive(summary)) find<HTMLElement>(".refresh").hidden = true;
   showRefresh(item);
   return item;
 }
@@ -1735,6 +1843,7 @@ function phrase(count: number, one: string, many: string): string {
 }
 
 let selecting = false;
+const expandedBeforeSelection = new Set<string>();
 const selectMode = byId("select-mode") as HTMLButtonElement;
 const picked = new Set<string>();
 let lastPicked: string | undefined;
@@ -1767,7 +1876,7 @@ function showSelection(): void {
     const box = row.querySelector<HTMLInputElement>(".pick input");
     if (box) box.checked = on;
   }
-  if (!listed.length && selecting) selecting = false;
+  if (!listed.length && selecting) return setSelecting(false);
   const count = picked.size;
   list.classList.toggle("selecting", selecting);
   selectMode.textContent = selecting ? "Terminer" : "Sélectionner";
@@ -1780,14 +1889,23 @@ function showSelection(): void {
   all.hidden = count >= listed.length;
   byId("select-none").hidden = count === 0;
   for (const button of selectionBar.querySelectorAll<HTMLButtonElement>(".selection-actions button")) button.disabled = count === 0;
-  (byId("picked-refresh") as HTMLButtonElement).disabled ||= Boolean(session);
+  const pickedRefresh = byId("picked-refresh") as HTMLButtonElement;
+  pickedRefresh.hidden = !listed.some(canRefreshArchive);
+  pickedRefresh.disabled ||= Boolean(session);
 }
 
 /** Into the selection, or out of it, nothing ticked then. */
 function setSelecting(on: boolean): void {
   selecting = on;
-  if (on) for (const button of list.querySelectorAll<HTMLButtonElement>('.show-sources[aria-expanded="false"]:not([hidden])')) button.click();
+  for (const button of list.querySelectorAll<HTMLButtonElement>(".show-sources:not([hidden])")) {
+    const id = button.closest<HTMLElement>(".consultation-row")!.dataset.consultation!;
+    const expanded = button.getAttribute("aria-expanded") === "true";
+    if (on && expanded) expandedBeforeSelection.add(id);
+    const show = on || expandedBeforeSelection.has(id);
+    if (expanded !== show) button.click();
+  }
   if (!on) {
+    expandedBeforeSelection.clear();
     picked.clear();
     lastPicked = undefined;
   }
@@ -2134,15 +2252,24 @@ function wireConsultation(item: HTMLElement, group: Group): HTMLElement {
   const { consultation } = group;
   const find = <T extends Element>(selector: string) => item.querySelector(selector) as T;
   const folder = folderOf(consultation, folders);
-  showChip(find(".folder-chip"), shownFolder() === folder?.id || !shownPrefs().folder ? undefined : folder);
-  if (folder) item.dataset.color = folder.color;
-  const providerBadge = find<HTMLElement>(":scope > .archive-main > .provider");
+  const chip = find<HTMLElement>(":scope > .archive-main > .row-labels > .folder-chip");
+  showChip(chip, shownFolder() === folder?.id || !shownPrefs().folder ? undefined : folder);
+  if (folder) {
+    item.dataset.color = folder.color;
+    chip.title = "Ouvrir le dossier « " + folder.name + " »";
+    chip.addEventListener("click", event => {
+      if (selecting) return;
+      event.stopPropagation();
+      showFolder(folder.id);
+    });
+  }
+  const providerBadge = find<HTMLElement>(":scope > .archive-main > .row-labels > .provider");
   if (providerBadge) {
-    providerBadge.title = "Filtrer sur Consultation";
+    providerBadge.title = "Filtrer sur les consultations";
     providerBadge.addEventListener("click", event => {
       if (selecting) return;
       event.stopPropagation();
-      setActiveFilters(toggleSourceFilter(activeFilters, "consultation"));
+      setActiveFilters({ ...activeFilters, type: activeFilters.type === "consultations" ? "" : "consultations" });
     });
   }
   const title = find<HTMLElement>(".title");
@@ -2551,7 +2678,7 @@ function popMenu(button: HTMLButtonElement, id: string, choices: HTMLElement[]):
   (options().find(option => option.getAttribute("aria-checked") === "true") ?? options()[0])?.focus();
 
   const outside = (event: Event) => {
-    if (!moveMenu.contains(event.target as Node) && event.target !== button) closeMoveMenu?.();
+    if (!moveMenu.contains(event.target as Node) && !event.composedPath().includes(button)) closeMoveMenu?.();
   };
   const keys = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
@@ -2737,11 +2864,12 @@ async function exportArchives(archives: ArchiveSummary[], filedIn: ArchiveFolder
 }
 
 /* Checking and updating archives from here: see refresh.ts. */
-type Line = { text: string; failed?: boolean; running?: boolean; behind?: boolean };
+type Line = { text: string; failed?: boolean; running?: boolean; behind?: boolean; startedAt?: number };
 type Run = "check" | "update";
 let session: RefreshSession | undefined;
 /** Each archive's last check or update line; kept across renders of the list, which saves trigger. */
 const refreshLines = new Map<string, Line>();
+const refreshDismissTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Archives the last check found behind their conversation. */
 const behind = new Set<string>();
 const runButtons: Record<Run | "behind", HTMLButtonElement> = {
@@ -2760,7 +2888,7 @@ function startOrStop(kind: Run, button: HTMLButtonElement, pick: (archives: Arch
     return;
   }
   void listArchives().then(async archives => {
-    const chosen = pick(archives.filter(inScope).filter(summary => !held(summary)));
+    const chosen = pick(archives.filter(inScope).filter(canRefreshArchive));
     if (!chosen.length || !await askUser({ title: ask(chosen.length), text: [WINDOW_NOTE], ok: kind === "check" ? "Vérifier" : "Mettre à jour" })) return;
     if (!session) void runSession(kind, chosen, button);
   });
@@ -2774,49 +2902,95 @@ runButtons.behind.addEventListener("click", () => startOrStop("update", runButto
   count => "Mettre à jour " + plural(count, "conversation") + (count > 1 ? " qui ont" : " qui a") + " du nouveau ?"));
 
 function showRefresh(item: HTMLElement): void {
+  const text = item.querySelector<HTMLElement>(":scope > .archive-main > .refresh-status");
+  const button = item.querySelector<HTMLButtonElement>(":scope > .actions > .refresh");
+  if (!text || !button) return;
   const line = refreshLines.get(item.dataset.key ?? "");
-  const text = item.querySelector<HTMLElement>(".refresh-status")!;
+  const isRunning = Boolean(line?.running);
   text.hidden = !line;
-  text.textContent = line?.text ?? "";
   text.classList.toggle("failed", Boolean(line?.failed));
-  text.classList.toggle("running", Boolean(line?.running));
+  text.classList.toggle("running", isRunning);
   text.classList.toggle("behind", Boolean(line?.behind));
-  const button = item.querySelector<HTMLButtonElement>(".refresh")!;
-  button.disabled = Boolean(session);
-  button.classList.toggle("wanted", behind.has(item.dataset.key ?? ""));
+  item.classList.toggle("refreshing", isRunning);
+  if (isRunning && line) {
+    const label = Object.assign(document.createElement("span"), { className: "refresh-label", textContent: line.text });
+    const secs = line.startedAt ? Math.floor((Date.now() - line.startedAt) / 1000) : 0;
+    const elapsed = Object.assign(document.createElement("span"), { className: "refresh-elapsed", textContent: secs >= 2 ? "· " + secs + " s" : "" });
+    text.replaceChildren(label, elapsed);
+    button.textContent = "Arrêter";
+    button.disabled = false;
+    button.classList.add("stopping");
+  } else {
+    text.textContent = line?.text ?? "";
+    button.textContent = "Mettre à jour";
+    button.disabled = Boolean(session);
+    button.classList.remove("stopping");
+  }
+  button.classList.toggle("wanted", !isRunning && behind.has(item.dataset.key ?? ""));
 }
 
 function showRunButtons(): void {
+  const relayActive = hasRelayPlugin();
+  const anyRefreshable = relayActive || shownSummaries.some(canRefreshArchive);
+  const menu = byId("refresh-menu");
+  menu.hidden = !anyRefreshable;
+  runButtons.check.hidden = !relayActive;
+  runButtons.update.hidden = !anyRefreshable;
   const labels = { check: "Vérifier les nouveaux messages", update: "Tout mettre à jour", behind: "Mettre à jour celles qui ont du nouveau (" + behind.size + ")" };
   for (const [name, button] of Object.entries(runButtons) as [keyof typeof runButtons, HTMLButtonElement][]) {
     if (button.dataset.running) continue;
     button.textContent = labels[name];
     button.disabled = Boolean(session);
   }
-  runButtons.behind.hidden = !behind.size;
+  runButtons.behind.hidden = !relayActive || !behind.size;
 }
 
 async function runSession(kind: Run, archives: ArchiveSummary[], button?: HTMLButtonElement): Promise<void> {
   if (session) return;
   const current = session = new RefreshSession();
-  if (button) {
-    button.dataset.running = "true";
-    button.textContent = kind === "check" ? "Arrêter la vérification" : "Arrêter la mise à jour";
-  }
-  showRunButtons();
-  if (button) button.disabled = false;
-  list.querySelectorAll<HTMLElement>(".archive").forEach(showRefresh);
+  let activeKey = "";
+  const ticker = setInterval(() => {
+    if (!activeKey) return;
+    const line = refreshLines.get(activeKey);
+    if (!line?.running || !line.startedAt) return;
+    const elapsed = list.querySelector<HTMLElement>(`.archive[data-key="${CSS.escape(activeKey)}"] .refresh-elapsed`);
+    const secs = Math.floor((Date.now() - line.startedAt) / 1000);
+    if (elapsed && secs >= 2) elapsed.textContent = "· " + secs + " s";
+  }, 1000);
   let done = 0;
   let changed = 0;
   let failed = 0;
   try {
+    if (button) {
+      button.dataset.running = "true";
+      button.textContent = kind === "check" ? "Arrêter la vérification" : "Arrêter la mise à jour";
+    }
+    showRunButtons();
+    if (button) button.disabled = false;
+    list.querySelectorAll<HTMLElement>(".archive[data-key]").forEach(showRefresh);
     for (const [position, summary] of archives.entries()) {
       const prefix = archives.length > 1 ? position + 1 + "/" + archives.length + " · " : "";
+      const rowStartedAt = Date.now();
+      activeKey = summary.key;
       const show = (line: Line) => {
-        refreshLines.set(summary.key, line);
+        const prevTimer = refreshDismissTimers.get(summary.key);
+        if (prevTimer) {
+          clearTimeout(prevTimer);
+          refreshDismissTimers.delete(summary.key);
+        }
+        const next: Line = line.running ? { ...line, startedAt: rowStartedAt } : line;
+        refreshLines.set(summary.key, next);
         const item = list.querySelector<HTMLElement>(`.archive[data-key="${CSS.escape(summary.key)}"]`);
         if (item) showRefresh(item);
-        status.textContent = prefix + "« " + summary.title + " » : " + line.text;
+        if (!line.running && !line.failed && !line.behind && (line.text === "Déjà à jour." || line.text === "Aucun nouveau message.")) {
+          refreshDismissTimers.set(summary.key, setTimeout(() => {
+            refreshDismissTimers.delete(summary.key);
+            if (refreshLines.get(summary.key) !== next) return;
+            refreshLines.delete(summary.key);
+            const rowEl = list.querySelector<HTMLElement>(`.archive[data-key="${CSS.escape(summary.key)}"]`);
+            if (rowEl) showRefresh(rowEl);
+          }, 5000));
+        }
       };
       show({ text: "En attente…", running: true });
       const progress = (text: string) => show({ text, running: true });
@@ -2835,12 +3009,14 @@ async function runSession(kind: Run, archives: ArchiveSummary[], button?: HTMLBu
         if (outcome.status === "failed") failed++;
         else {
           behind.delete(summary.key);
-          if (outcome.update.added + outcome.update.edited + outcome.update.superseded + (outcome.update.refreshed ?? 0)) changed++;
+          if (outcome.update.added + outcome.update.edited + outcome.update.superseded + (outcome.update.refreshed ?? 0) + (outcome.update.restored ?? 0)) changed++;
         }
         show({ text: refreshText(outcome), failed: outcome.status === "failed" });
       }
     }
   } finally {
+    clearInterval(ticker);
+    activeKey = "";
     await current.close();
     session = undefined;
     if (button) delete button.dataset.running;
@@ -2935,15 +3111,17 @@ function analystAppendix(dialogue: Analysis): string {
 
 const tokenCount = (text: string) => "≈ " + estimateTokens(text).toLocaleString("fr-FR") + " tokens";
 
-async function runExport(key: string, format: Format, button: HTMLButtonElement, withAnalyst = false): Promise<void> {
+async function runExport(key: string, format: Format, button: HTMLButtonElement, withAnalyst = false, numbers?: number[]): Promise<void> {
   button.disabled = true;
   const label = button.textContent;
   button.textContent = "Préparation…";
   try {
-    const { archive, files } = await load(key);
-    const base = archiveBaseName(new Date(archive.updatedAt), archive.provider, archive.conversation.title);
+    const { archive: full, files } = await load(key);
+    const { archive, excerpt, partial } = numbers?.length ? sliceArchive(full, numbers) : { archive: full, excerpt: undefined, partial: false };
+    const base = archiveBaseName(new Date(archive.updatedAt), archive.provider, archive.conversation.title) + (excerpt ? excerptFilenameSuffix(excerpt) : "");
     const dialogue = withAnalyst ? (await analysisRecords()).find(row => row.key === key && !row.deleted) : undefined;
     const appendix = dialogue ? analystAppendix(dialogue) : "";
+    const scopeText = excerpt ? " (" + excerptLabel(excerpt).replace(/^Extrait : /, "") + ")" : "";
     if (format === "zip") {
       // Its folder goes with it, so that importing it elsewhere files it in the same one.
       const folder = folderOf(archive, await listFolders());
@@ -2956,27 +3134,36 @@ async function runExport(key: string, format: Format, button: HTMLButtonElement,
           if (held) extra.push(...await zipEntries(held.archive, base + "-analyste" + (n ? "-" + (n + 1) : ""), true, assets(held.archive, held.files)));
         }
       }
-      save(base + ".zip", "application/zip", await exportZip(archive, base, true, assets(archive, files), false, extra));
+      save(base + ".zip", "application/zip", await exportZip(archive, base, true, assets(archive, files), false, extra, excerpt));
+      confirmation((partial ? "Extrait ZIP enregistré" : "ZIP complet enregistré") + scopeText + ".");
     }
-    if (format === "markdown") save(base + ".md", "text/markdown", exportMarkdown(archive) + appendix);
+    if (format === "markdown") {
+      save(base + ".md", "text/markdown", exportMarkdown(archive, excerpt) + appendix);
+      confirmation((partial ? "Extrait Markdown enregistré" : "Markdown enregistré") + scopeText + ".");
+    }
     if (format === "ai") {
-      const text = exportForAi(archive) + appendix;
+      const text = exportForAi(full, excerpt ? { numbers: excerpt.numbers } : undefined) + appendix;
       save(base + ".ia.md", "text/markdown", text);
-      confirmation("Format IA enregistré · " + tokenCount(text) + ".");
+      confirmation((partial ? "Extrait au format IA enregistré" : "Format IA enregistré") + scopeText + " · " + tokenCount(text) + ".");
     }
     if (format === "ai-copy") {
-      const text = exportForAi(archive) + appendix;
+      const text = exportForAi(full, excerpt ? { numbers: excerpt.numbers } : undefined) + appendix;
       await navigator.clipboard.writeText(text);
-      confirmation("Conversation copiée au format IA · " + tokenCount(text) + ". Collez-la dans une conversation avec une IA.");
+      confirmation((partial ? "Extrait copié au format IA" : "Conversation copiée au format IA") + scopeText + " · " + tokenCount(text) + ". Collez-la dans une conversation avec une IA.");
     }
-    if (format === "json") save(base + ".json", "application/json", exportJson(archive));
+    if (format === "json") {
+      save(base + ".json", "application/json", exportJson(archive, excerpt));
+      confirmation((partial ? "Extrait JSON enregistré" : "JSON enregistré") + scopeText + ".");
+    }
     if (format === "html") {
       // One self-contained file: images travel inside it as data URLs.
-      const page = offlineHtml(relinked(archive, files, file => "data:" + file.mime + ";base64," + bytesToBase64(new Uint8Array(file.bytes))));
+      const page = offlineHtml(relinked(archive, files, file => "data:" + file.mime + ";base64," + bytesToBase64(new Uint8Array(file.bytes))), excerpt);
       save(base + ".html", "text/html", page);
+      confirmation((partial ? "Extrait HTML enregistré" : "HTML autonome enregistré") + scopeText + ".");
     }
   } catch (error) {
-    status.textContent = "Export impossible : " + (error instanceof Error ? error.message : String(error));
+    const prefix = format === "ai-copy" ? "Copie impossible : " : "Export impossible : ";
+    confirmation(prefix + (error instanceof Error ? error.message : String(error)), true);
   } finally {
     button.disabled = false;
     button.textContent = label;
@@ -2991,7 +3178,11 @@ let composePlace = { folder: "", tag: "" };
 /** The reader's shadow root: the archive's page, the « Répondre » field at the end of its column. */
 function readerRoot(): ShadowRoot {
   const content = byId("reader-content");
-  return content.shadowRoot ?? content.attachShadow({ mode: "open" });
+  if (content.shadowRoot) return content.shadowRoot;
+  const shadow = content.attachShadow({ mode: "open" });
+  applyTranslations(shadow);
+  observeTranslations(shadow);
+  return shadow;
 }
 
 /**
@@ -3002,7 +3193,7 @@ function readerRoot(): ShadowRoot {
  * Who the first question goes to, on its page: a moteur each, with the model and power asked of it.
  * One makes a conversation; two or more, a consultation (the same moteur may come twice, set otherwise).
  */
-interface Pick { engineId: string; model?: string; power?: string }
+interface Pick { engineId: string; model?: string; power?: string; excludedMedia?: string[] }
 
 /** « Claude · Opus · Haute » when set, else « Claude »; « Claude (2) » for a second one set alike. */
 function pickLabel(pick: Pick): string {
@@ -3098,7 +3289,8 @@ async function openComposer(wanted: string, folder: string, tag: string): Promis
     const where = isLocalUrl(engine.url) ? "sur cette machine" : "depuis " + (URL.parse(engine.url ?? "")?.host ?? engine.url);
     intro.textContent = "La conversation est tenue ici, dans Brinfolio : " + name + " répond " + where +
       (model ? " avec " + model : "") + ", et chaque réponse est gardée telle qu’il l’a écrite.";
-    talk ??= { key: undefined, engineId: engine.id };
+    if (talk) talk.engineId = engine.id;
+    else talk = { key: undefined, engineId: engine.id };
     if (only?.model) talk.model = only.model;
     else delete talk.model;
     if (only?.power) talk.power = only.power;
@@ -3113,7 +3305,7 @@ async function openComposer(wanted: string, folder: string, tag: string): Promis
     localStorage.removeItem(LAST_PICKS);
   }
   if (!multi && !local) {
-    relay ??= RelaySession.fresh(provider);
+    relay ??= freshRelaySession(provider);
     composerSetup = { session: relay, engineId: engine.id, ...(model ? { model } : {}), ...(power ? { power } : {}) };
   }
   mountRelay(root, multi ? "Écrire à tous…" : "Écrire à " + name + "…", "", "Écrire à " + name, true);
@@ -3134,13 +3326,9 @@ async function openComposer(wanted: string, folder: string, tag: string): Promis
     void openComposer(next, chosen.folder, chosen.tag);
   };
   relayForm.querySelector(".compose-voices")?.remove();
+  relayForm.querySelector(".compose-place")?.remove();
   relayForm.querySelector(".relay-model-wrap")!.before(voicesRow(recompose));
-  const hint = document.createElement("p");
-  hint.className = "compose-hint compose-only";
-  hint.textContent = multi ? "Chaque pastille se règle à part ; à une seule, la question redevient une conversation."
-    : "« ＋ Ajouter » un autre moteur, ou le même réglé autrement, en fait une consultation.";
-  relayForm.after(hint);
-  thread.append(composePlaceRow(folder, tag));
+  relayForm.querySelector(".relay-box")!.append(composePlaceRow(folder, tag));
   relayText.value = draft;
   relayText.focus();
   // A gathered text (a folio, …) waits under its first line: the question goes there.
@@ -3276,8 +3464,16 @@ function openPickWho(index: number, chip: HTMLElement, recompose: (picks: Pick[]
     once: false,
     noOnce: true,
     footLinks: links,
-    // A first question: nothing received yet, nothing of a conversation to join.
-    context: { chosen: [], load: each => each.kind === "relay" ? siteOwnContext(undefined) : talkContext(each, undefined, undefined) },
+    // A first question: nothing received yet, nothing of a conversation to join (media may be toggled per voice).
+    context: {
+      chosen: [],
+      excludedMedia: pick.excludedMedia ?? [],
+      load: async each => {
+        const base = await (each.kind === "relay" ? siteOwnContext(undefined) : talkContext(each, undefined, undefined));
+        const media = relayMedia.getAttachments().map(mediaMeta);
+        return { ...base, ...(media.length ? { media } : {}) };
+      }
+    },
     models: async each => (await openEngine(each).models()).models.map(({ label, detail }) => ({ label, ...(detail ? { detail } : {}) })),
     siteMenu: knownMenu,
     reread: rereadSiteModels,
@@ -3286,11 +3482,16 @@ function openPickWho(index: number, chip: HTMLElement, recompose: (picks: Pick[]
       : each.kind === "relay"
         ? { title: "Une nouvelle conversation.", text: "Sur " + (providers[each.site!] ?? each.name) + ", avec le modèle et la puissance choisis ici, réglés sur le site avant l’envoi." }
         : { title: "Une conversation tenue ici.", text: each.name + " répond avec le modèle et la puissance choisis ici." },
-    diagnose: each => void diagnoseSite(RelaySession.fresh(each.site!)),
+    diagnose: each => void diagnoseSite(freshRelaySession(each.site!)),
     use: choice => {
       closeModels();
       const picks = [...composePicks];
-      picks[index] = { engineId: choice.engineId, ...(choice.model ? { model: choice.model } : {}), ...(choice.power ? { power: choice.power } : {}) };
+      picks[index] = {
+        engineId: choice.engineId,
+        ...(choice.model ? { model: choice.model } : {}),
+        ...(choice.power ? { power: choice.power } : {}),
+        ...(choice.excludedMedia?.length ? { excludedMedia: choice.excludedMedia } : {})
+      };
       recompose(picks);
     },
     cancel: () => {
@@ -3303,13 +3504,15 @@ function openPickWho(index: number, chip: HTMLElement, recompose: (picks: Pick[]
 /** The first question to several voices: the consultation's page, where it is sent at once. */
 function startConsultation(): void {
   const question = relayText.value.trim();
-  if (!question || composePicks.length < 2) return;
+  const attachments = relayMedia.getAttachments();
+  if ((!question && !attachments.length) || composePicks.length < 2) return;
   const place = { folder: composeControls?.folder.value ?? "", tag: cleanTag(composeControls?.tag.value ?? "") };
-  pendingConsultation = { question, recipients: composePicks.map(each => ({ ...each })),
+  pendingConsultation = { question, ...(attachments.length ? { attachments } : {}), recipients: composePicks.map(each => ({ ...each })),
     ...(place.folder ? { folder: place.folder } : {}), ...(place.tag ? { tag: place.tag } : {}) };
   localStorage.setItem(LAST_PICKS, JSON.stringify(composePicks));
   for (const each of composePicks) if (each.model || each.power) rememberRecent(each);
   relayText.value = "";
+  relayMedia.clear();
   composeControls = undefined;
   navigateConsultation();
 }
@@ -3321,24 +3524,104 @@ let composeCaret: number | undefined;
 function composePlaceRow(folder: string, tag: string): HTMLElement {
   const row = document.createElement("div");
   row.className = "compose-place compose-only";
-  const folderLabel = document.createElement("label");
-  folderLabel.textContent = "Ranger dans";
+
   const select = document.createElement("select");
-  select.append(new Option("Sans dossier", ""), ...folders.map(item => new Option(item.name, item.id)));
+  select.hidden = true;
+  select.tabIndex = -1;
+  select.setAttribute("aria-hidden", "true");
+  const rebuildOptions = () => {
+    const current = select.value;
+    select.replaceChildren(new Option("Sans dossier", ""), ...folders.map(item => new Option(item.name, item.id)));
+    select.value = folders.some(item => item.id === current) ? current : "";
+  };
+  rebuildOptions();
   select.value = folders.some(item => item.id === folder) ? folder : "";
-  folderLabel.append(select);
+
+  const folderBtn = document.createElement("button");
+  folderBtn.type = "button";
+  folderBtn.id = "compose-folder-btn";
+  folderBtn.className = "compose-place-pill compose-place-folder";
+  folderBtn.title = "Dossier de rangement";
+  folderBtn.setAttribute("aria-haspopup", "menu");
+  folderBtn.setAttribute("aria-expanded", "false");
+  const folderIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  folderIcon.setAttribute("viewBox", "0 0 24 24");
+  folderIcon.setAttribute("width", "14");
+  folderIcon.setAttribute("height", "14");
+  folderIcon.setAttribute("aria-hidden", "true");
+  folderIcon.classList.add("compose-place-icon");
+  const folderPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  folderPath.setAttribute("d", "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z");
+  folderIcon.append(folderPath);
+  const folderText = document.createElement("span");
+  folderText.className = "compose-place-label";
+  const folderChevron = document.createElement("span");
+  folderChevron.className = "compose-place-chevron";
+  folderChevron.setAttribute("aria-hidden", "true");
+  folderChevron.textContent = "▾";
+  folderBtn.append(folderIcon, folderText, folderChevron);
+
+  const syncFolderState = () => {
+    const chosen = folders.find(item => item.id === select.value);
+    folderText.textContent = chosen ? chosen.name : "Sans dossier";
+    folderBtn.classList.toggle("is-set", Boolean(chosen));
+    if (chosen) folderBtn.dataset.color = chosen.color;
+    else delete folderBtn.dataset.color;
+  };
+  select.addEventListener("change", syncFolderState);
+  syncFolderState();
+
+  const pickFolder = (id: string) => {
+    closeMoveMenu?.();
+    if (select.value !== id) {
+      select.value = id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    syncFolderState();
+    folderBtn.focus();
+  };
+
+  folderBtn.addEventListener("click", () => {
+    const create = document.createElement("button");
+    create.type = "button";
+    create.className = "create";
+    create.textContent = "+ Nouveau dossier…";
+    create.addEventListener("click", () => {
+      closeMoveMenu?.();
+      openEditor(undefined, created => {
+        rebuildOptions();
+        pickFolder(created.id);
+      });
+    });
+    popMenu(folderBtn, "compose-folder", [
+      menuItem("Sans dossier", !select.value, () => pickFolder("")),
+      ...folders.map(item => menuItem(item.name, item.id === select.value, () => pickFolder(item.id), item.color)),
+      create
+    ]);
+  });
+
   const tagLabel = document.createElement("label");
-  tagLabel.textContent = "Tag";
+  tagLabel.className = "compose-place-pill compose-place-tag";
+  tagLabel.title = "Tag à associer";
+  const hash = document.createElement("span");
+  hash.className = "compose-place-hash";
+  hash.setAttribute("aria-hidden", "true");
+  hash.textContent = "#";
   const input = document.createElement("input");
+  input.setAttribute("aria-label", "Tag");
   input.value = cleanTag(tag);
-  input.placeholder = "aucun";
+  input.placeholder = "Ajouter un tag…";
   input.maxLength = 40;
   input.setAttribute("list", "compose-tags");
+  const syncTagState = () => tagLabel.classList.toggle("is-set", Boolean(input.value.trim()));
+  input.addEventListener("input", syncTagState);
+  syncTagState();
   const known = document.createElement("datalist");
   known.id = "compose-tags";
   known.append(...knownTags().map(name => new Option(name)));
-  tagLabel.append(input, known);
-  row.append(folderLabel, tagLabel);
+  tagLabel.append(hash, input, known);
+
+  row.append(select, folderBtn, tagLabel);
   composeControls = { folder: select, tag: input };
   return row;
 }
@@ -3377,7 +3660,7 @@ function setUpRelay(archive: StoredArchive): void {
     relayForm.hidden = true;
     return;
   }
-  relay ??= new RelaySession({ key: archive.key, url: archive.conversation.url, provider: archive.provider });
+  relay ??= openRelaySession({ key: archive.key, url: archive.conversation.url, provider: archive.provider });
   relayOrigin = archive;
   relayFolder = archive.folderId ?? "";
   const name = providers[archive.provider];
@@ -3411,7 +3694,7 @@ function mountRelay(root: ShadowRoot, placeholder: string, hint: string, label: 
   if (!root.querySelector("style.relay")) {
     const style = document.createElement("style");
     style.className = "relay";
-    style.textContent = replyBoxStyles + "\n" + liveMotion + "\n" + whoStyles + "\n" + searchStyles + "\n" + relayStyles;
+    style.textContent = replyBoxStyles + "\n" + liveMotion + "\n" + whoStyles + "\n" + searchStyles + "\n" + relayStyles + "\n" + mediaPickerStyles;
     root.append(style);
   }
   thread.append(relayForm);
@@ -3499,6 +3782,7 @@ function endRelay(): void {
 function leaveComposer(): void {
   relayForm.classList.remove("multi", "picks");
   relayForm.querySelector(".compose-voices")?.remove();
+  relayForm.querySelector(".compose-place")?.remove();
   const search = relayForm.querySelector<HTMLElement>("#engine-search");
   if (search) search.hidden = true;
 }
@@ -3509,6 +3793,7 @@ function showRelayState(text: string, { busy = false, failed = false } = {}): vo
   relayForm.classList.toggle("busy", busy);
   relayForm.querySelector<HTMLButtonElement>("#relay-send")!.disabled = busy;
   relayForm.querySelector<HTMLButtonElement>("#relay-model")!.disabled = busy;
+  relayMedia.setDisabled(busy);
   relayForm.querySelector<HTMLElement>("#relay-stop")!.hidden = !busy;
   // Neither a window to show nor a site to diagnose for a conversation held here, unless a site failed in it.
   relayForm.querySelector<HTMLElement>("#relay-show")!.hidden = !failed || (!!talk && !talkWindow);
@@ -3520,7 +3805,7 @@ function showRelayState(text: string, { busy = false, failed = false } = {}): vo
  * The turn under way, written into the thread like the archived ones: the question as typed,
  * then the reply as the site writes it. The archive replaces both once saved.
  */
-function liveTurn(root: ShadowRoot, question: string, name: string) {
+function liveTurn(root: ShadowRoot, question: string, name: string, attachments?: readonly MediaAttachment[]) {
   const thread = root.querySelector(".thread")!;
   const archived = thread.querySelectorAll("article.message");
   const article = (role: string, label: string, number: number) => {
@@ -3539,7 +3824,41 @@ function liveTurn(root: ShadowRoot, question: string, name: string) {
     return { element, section, state };
   };
   const asked = article("user", "Vous", archived.length + 1);
-  asked.section.textContent = question;
+  if (attachments?.length) {
+    const tray = document.createElement("div");
+    tray.className = "bf-attachments";
+    for (const att of attachments) {
+      if (att.kind === "image") {
+        const fig = document.createElement("figure");
+        fig.className = "bf-attachment-image";
+        const img = document.createElement("img");
+        img.src = mediaDataUrl(att);
+        img.alt = att.name;
+        fig.append(img);
+        tray.append(fig);
+      } else {
+        const docChip = document.createElement("span");
+        docChip.className = "bf-attachment-doc";
+        const badge = document.createElement("span");
+        badge.className = "bf-attachment-badge";
+        badge.textContent = fileExtension(att.name).replace(/^\./, "").toUpperCase() || (att.kind === "pdf" ? "PDF" : "DOC");
+        const docName = document.createElement("span");
+        docName.className = "bf-attachment-name";
+        docName.textContent = att.name;
+        const size = document.createElement("span");
+        size.className = "bf-attachment-size";
+        size.textContent = formatMediaSize(att.sizeBytes);
+        docChip.append(badge, docName, size);
+        tray.append(docChip);
+      }
+    }
+    asked.section.append(tray);
+  }
+  if (question.trim()) {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = question;
+    asked.section.append(paragraph);
+  }
   const answer = article("assistant", name, archived.length + 2);
   (archived[archived.length - 1] ?? thread.querySelector(".heading")!).after(asked.element, answer.element);
   // The reply at a steady pace, its end kept above the composer.
@@ -3568,21 +3887,30 @@ async function sendRelay(): Promise<void> {
   if (talk) return sendTalk();
   const session = relay;
   const text = relayText.value.trim();
-  if (!session || !text || session.sending) return;
+  const allAttachments = relayMedia.getAttachments();
+  const excludedIds = new Set(
+    (siteExcludedMedia && siteExcludedMedia.session === session ? siteExcludedMedia.ids : undefined)
+    ?? (composePicks.length === 1 ? composePicks[0]?.excludedMedia : undefined)
+    ?? []
+  );
+  const attachments = allAttachments.filter(att => !excludedIds.has(att.id));
+  if (!session || (!text && !attachments.length) || session.sending) return;
   relayExpanded ??= true; // Talking: it stays open for this conversation, whatever the default.
   const name = providers[session.archive.provider];
   const started = !session.archive.key;
-  const place = started ? startThread(text) : undefined;
+  const displayTitle = text || attachmentsSummary(attachments);
+  const place = started ? startThread(displayTitle) : undefined;
   if (place) {
-    const title = text.split("\n").find(line => line.trim())?.trim() ?? text;
+    const title = displayTitle.split("\n").find(line => line.trim())?.trim() ?? displayTitle;
     starting.set(session, { provider: session.archive.provider, title: title.length > 90 ? title.slice(0, 89) + "…" : title, place, state: "Ouverture de la conversation…" });
   }
   closeModels();
   // The blocks joined in « Contexte », before the question: the site keeps them in its conversation.
   const joinedNow = siteJoined?.session === session ? siteJoined : undefined;
-  const turn = liveTurn(readerRoot(), text, name);
+  const turn = liveTurn(readerRoot(), text, name, attachments);
   turn.answer.element.scrollIntoView?.({ block: "end" });
   relayText.value = "";
+  relayMedia.clear();
   const steps: Record<Exclude<RelayProgress["phase"], "writing">, string> = {
     opening: "Ouverture de la conversation…",
     sending: "Envoi…",
@@ -3601,6 +3929,7 @@ async function sendRelay(): Promise<void> {
       if (relay !== session) return;
       turn.remove();
       relayText.value ||= text;
+      if (attachments.length && !relayMedia.hasAttachments()) relayMedia.setAttachments(attachments);
       showRelayState("Échec : " + (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".", { failed: true });
       return;
     }
@@ -3621,12 +3950,15 @@ async function sendRelay(): Promise<void> {
       turn.finish();
     }
     showRelayState(steps[step.phase], { busy: true });
-  });
+  }, undefined, attachments);
   starting.delete(session);
   // Gone with the message: the next one starts with none.
   if (joinedNow && siteJoined === joinedNow && (outcome.status === "done" || written)) {
     siteJoined = undefined;
     if (relay === session) showModelLabel();
+  }
+  if (siteExcludedMedia?.session === session && (outcome.status === "done" || written)) {
+    siteExcludedMedia = undefined;
   }
   if (relay !== session) return finishLeft(session, outcome, place); // Reader left meanwhile.
   if (outcome.status === "done") {
@@ -3652,6 +3984,7 @@ async function sendRelay(): Promise<void> {
     // Nothing came back: the message is put back to be sent again.
     turn.remove();
     relayText.value ||= text;
+    if (attachments.length && !relayMedia.hasAttachments()) relayMedia.setAttachments(attachments);
   } else {
     turn.finish();
     turn.state(outcome.status === "stopped" ? "suivi arrêté" : "interrompue", outcome.status === "failed");
@@ -3672,7 +4005,14 @@ async function sendRelay(): Promise<void> {
 async function sendTalk(): Promise<void> {
   const state = talk;
   const text = relayText.value.trim();
-  if (!state || !text || state.session) return;
+  const allAttachments = relayMedia.getAttachments();
+  const excludedIds = new Set(
+    state?.excludedMedia
+    ?? (composePicks.length === 1 ? composePicks[0]?.excludedMedia : undefined)
+    ?? []
+  );
+  const attachments = allAttachments.filter(att => !excludedIds.has(att.id));
+  if (!state || (!text && !attachments.length) || state.session) return;
   const engine = talkEngines().find(each => each.id === state.engineId);
   if (!engine) {
     showRelayState("Choisissez d’abord un moteur, dans le menu à côté d’« Envoyer ».", { failed: true });
@@ -3681,17 +4021,23 @@ async function sendTalk(): Promise<void> {
   relayExpanded ??= true;
   const started = !state.key;
   const origin = state.origin;
-  const place = !started ? undefined : origin ? { folder: origin.folderId ?? "", tag: "" } : startThread(text);
+  const displayTitle = text || attachmentsSummary(attachments);
+  const place = !started ? undefined : origin ? { folder: origin.folderId ?? "", tag: "" } : startThread(displayTitle);
   closeModels();
   const here = () => talk === state;
   const show = (line: string, options?: { busy?: boolean; failed?: boolean }) => { if (here()) showRelayState(line, options); };
+  const restoreDraft = () => {
+    relayText.value ||= text;
+    if (attachments.length && !relayMedia.hasAttachments()) relayMedia.setAttachments(attachments);
+  };
   // The blocks joined in « Contexte », before the question; the archive keeps the question alone.
   const joinedNow = state.context;
   const blocks = joinedNow?.blocks ?? [];
   const withJoined = withBlocks(blocks, text);
-  const turn = liveTurn(readerRoot(), text, engine.name);
+  const turn = liveTurn(readerRoot(), text, engine.name, attachments);
   turn.answer.element.scrollIntoView?.({ block: "end" });
   relayText.value = "";
+  relayMedia.clear();
   const askedAt = new Date().toISOString();
   closeTalkWindow();
   const session = openEngine(engine);
@@ -3703,7 +4049,7 @@ async function sendTalk(): Promise<void> {
   let written = false;
   try {
     const known = state.key ? await readArchive(state.key)
-      : newHeldConversation(origin ? "Suite : " + origin.conversation.title : text, askedAt, state.continues);
+      : newHeldConversation(origin ? "Suite : " + origin.conversation.title : displayTitle, askedAt, state.continues);
     if (!known) throw new Error("cette conversation n’est plus dans les archives");
     // A suite: the archived conversation it goes on from, as it stands now.
     const from = known.conversation.continues;
@@ -3713,7 +4059,7 @@ async function sendTalk(): Promise<void> {
     const thread = site ? siteThread(known, engine.id, site, before) : undefined;
     let sent = withJoined;
     let sendHistory: { role: "system" | "user" | "assistant"; content: string }[] | undefined;
-    if (site && session instanceof RelaySession) {
+    if (site && isRelaySession(session)) {
       if (thread) Object.assign(session.archive, { url: thread.url, ...(thread.key ? { key: thread.key } : {}) });
       sent = catchUpMessage(unseen(conversationLine(known, before), thread), withJoined, !thread);
       if (sent.length > CATCH_UP_LIMIT && !await askUser({ title: "Un long contexte pour " + engine.name,
@@ -3721,7 +4067,7 @@ async function sendTalk(): Promise<void> {
           "Il part en un seul message, avant votre question."], ok: "Envoyer quand même" })) {
         if (here()) {
           turn.remove();
-          relayText.value ||= text;
+          restoreDraft();
           showRelayState("Envoi annulé.");
         }
         return;
@@ -3736,7 +4082,7 @@ async function sendTalk(): Promise<void> {
       const giveUp = (line: string) => {
         if (!here()) return;
         turn.remove();
-        relayText.value ||= text;
+        restoreDraft();
         showRelayState(line, { failed: true });
       };
       if (!plan.fits) {
@@ -3769,7 +4115,7 @@ async function sendTalk(): Promise<void> {
         turn.state("réfléchit…");
         showRelayState(engine.name + " réfléchit…", { busy: true });
       }
-    }, sendHistory);
+    }, sendHistory, attachments);
     if (outcome.status === "done") {
       if (here()) {
         turn.state("");
@@ -3779,23 +4125,32 @@ async function sendTalk(): Promise<void> {
       const model = ("model" in outcome ? outcome.model : undefined) ?? state.model ?? engine.model;
       // The site's conversation, archived as its own (in this one's folder, the first time), and how far it has read.
       const saved = "update" in outcome && outcome.update.status === "updated" ? outcome.update.update.summary : undefined;
-      const siteKey = saved?.key ?? (session instanceof RelaySession ? session.archive.key : undefined);
-      const siteUrl = saved?.url ?? (session instanceof RelaySession ? session.archive.url : "");
+      const siteKey = saved?.key ?? (isRelaySession(session) ? session.archive.key : undefined);
+      const siteUrl = saved?.url ?? (isRelaySession(session) ? session.archive.url : "");
       const power = state.power ?? (site ? engine.power : undefined);
-      const exchange = { question: text, askedAt, answer: { markdown: outcome.markdown, engine: engineRef(engine), ...(model ? { model } : {}), ...(power ? { power } : {}),
-        ...("usage" in outcome && outcome.usage ? { usage: outcome.usage } : {}),
-        ...(blocks.length ? { context: blocks.map(block => ({ label: block.label, chars: block.text.length })) } : {}), answeredAt: new Date().toISOString() } };
+      const exchange = {
+        question: text,
+        ...(attachments.length ? { attachments } : {}),
+        askedAt,
+        answer: { markdown: outcome.markdown, engine: engineRef(engine), ...(model ? { model } : {}), ...(power ? { power } : {}),
+          ...("usage" in outcome && outcome.usage ? { usage: outcome.usage } : {}),
+          ...(blocks.length ? { context: blocks.map(block => ({ label: block.label, chars: block.text.length })) } : {}), answeredAt: new Date().toISOString() }
+      };
       // Read again: the folder, tags or brins may have changed while the engine wrote.
       const current = state.key ? await readArchive(state.key) : known;
       if (!current) throw new Error("cette conversation n’est plus dans les archives");
       const { key, title } = await saveArchive(withExchange(current, exchange, document,
         site && siteKey ? { engineId: engine.id, key: siteKey, url: siteUrl } : undefined));
+      if (attachments.length) {
+        await Promise.all(storedFilesForMedia(key, attachments).map(file => putFile(file)));
+      }
       state.key = key;
       // The blocks went with this message: the next one starts with none.
       if (joinedNow && state.context === joinedNow) {
         delete state.context;
         if (here()) showModelLabel();
       }
+      delete state.excludedMedia;
       rememberRecent({ engineId: engine.id, ...(state.model ? { model: state.model } : {}), ...(state.power ? { power: state.power } : {}) });
       // « Pour ce message seulement »: back to the moteur chosen before.
       if (state.back) {
@@ -3829,15 +4184,15 @@ async function sendTalk(): Promise<void> {
       return;
     }
     const reason = outcome.status === "failed" ? outcome.reason : "";
-    keepWindow = outcome.status === "failed" && session instanceof RelaySession && here();
-    if (keepWindow) talkWindow = session as RelaySession;
+    keepWindow = outcome.status === "failed" && isRelaySession(session) && here();
+    if (keepWindow && isRelaySession(session)) talkWindow = session;
     if (!here()) {
       if (reason) status.textContent = "La réponse de " + engine.name + " n’a pas pu être gardée : " + reason + ".";
       return;
     }
     if (!written) {
       turn.remove();
-      relayText.value ||= text;
+      restoreDraft();
     } else {
       turn.finish();
       turn.state(outcome.status === "stopped" ? "arrêtée" : "interrompue", outcome.status !== "stopped");
@@ -3852,7 +4207,7 @@ async function sendTalk(): Promise<void> {
     }
     if (!written) {
       turn.remove();
-      relayText.value ||= text;
+      restoreDraft();
     } else turn.state("pas gardée", true);
     showRelayState("Échec : " + reason + ".", { failed: true });
   } finally {
@@ -3883,11 +4238,14 @@ function openWho(state: Talk): void {
     once: !!state.back,
     context: {
       chosen: state.context?.ids ?? [],
+      excludedMedia: state.excludedMedia ?? [],
       load: async engine => {
         const known = state.key ? await readArchive(state.key) : undefined;
         const from = known?.conversation.continues ?? state.continues;
         const origin = from ? (state.origin?.key === from.key ? state.origin : await readArchive(from.key)) : undefined;
-        const view = await talkContext(engine, known, origin, state.continues ? { continues: state.continues } : {});
+        const base = await talkContext(engine, known, origin, state.continues ? { continues: state.continues } : {});
+        const media = relayMedia.getAttachments().map(mediaMeta);
+        const view: ContextView = { ...base, ...(media.length ? { media } : {}) };
         views.set(engine.id, view);
         return view;
       }
@@ -3896,7 +4254,7 @@ function openWho(state: Talk): void {
     siteMenu: knownMenu,
     reread: rereadSiteModels,
     preview: (engine, choice) => talkPreview(state, engine, choice),
-    diagnose: engine => void diagnoseSite(RelaySession.fresh(engine.site!)),
+    diagnose: engine => void diagnoseSite(freshRelaySession(engine.site!)),
     use: (choice, once) => {
       if (talk !== state) return closeModels();
       const before = { engineId: state.engineId, ...(state.model ? { model: state.model } : {}), ...(state.power ? { power: state.power } : {}) };
@@ -3913,7 +4271,12 @@ function openWho(state: Talk): void {
         const chosen = chosenBlocks(view, choice.context);
         if (chosen) state.context = chosen;
         else delete state.context;
-      } else if (choice.engineId !== before.engineId) delete state.context;
+        if (choice.excludedMedia?.length) state.excludedMedia = choice.excludedMedia;
+        else delete state.excludedMedia;
+      } else if (choice.engineId !== before.engineId) {
+        delete state.context;
+        delete state.excludedMedia;
+      }
       const engine = talkEngines().find(each => each.id === choice.engineId);
       if (engine && !once) localStorage.setItem(LAST_SITE, engineParam(engine));
       if (unstarted && state.origin && engine) mountSuite(state.origin, engine);
@@ -3939,29 +4302,38 @@ function knownMenu(engine: Engine): SiteMenu | undefined {
 }
 
 async function rereadSiteModels(engine: Engine): Promise<void> {
-  const session = RelaySession.fresh(engine.site!);
+  const session = freshRelaySession(engine.site!);
   try { await session.models(); }
   finally { void session.end(); }
 }
 
 /**
- * The panel sits on the composer while there is room above it. A long text leaves none: it then
- * covers the text instead, above the composer's own buttons, never past the top of the window.
+ * The panel sits on the composer while there is room above it (within #reader-content). When the
+ * composer sits near the top of the scroll area with more room below, it flips downward; a tall
+ * draft instead opens over the text above the tools, never past the scroll ceiling.
  */
 function placeWho(box: HTMLElement): void {
   const composer = box.parentElement!.getBoundingClientRect();
-  const above = composer.top - 12;
-  const buttons = relayForm.querySelector<HTMLElement>("#relay-model")!.getBoundingClientRect();
-  // Too little room above for the whole panel, and more over the text: it goes there.
-  const inside = above < 540 && buttons.top - 20 > above;
+  const host = byId("reader-content").getBoundingClientRect();
+  const ceiling = host.height > 0 ? host.top : 0;
+  const floor = host.height > 0 ? host.bottom : innerHeight;
+  const above = composer.top - ceiling - 12;
+  const below = floor - composer.bottom - 12;
+  const tools = relayForm.querySelector<HTMLElement>(".relay-tools")?.getBoundingClientRect();
+  const flipBelow = above < 260 && below > above + 40;
+  const inside = !flipBelow && above < 540 && !!tools && (tools.top - ceiling - 20) > above;
+  box.classList.toggle("below", flipBelow);
   box.classList.toggle("inside", inside);
-  box.style.bottom = inside ? Math.max(8, composer.bottom - buttons.top + 8) + "px" : "";
-  box.style.setProperty("--who-room", Math.max(240, inside ? buttons.top - 20 : above) + "px");
+  box.style.bottom = inside && tools ? Math.max(8, composer.bottom - tools.top + 8) + "px" : "";
+  const room = flipBelow ? below : inside && tools ? tools.top - ceiling - 20 : above;
+  box.style.setProperty("--who-room", Math.max(180, Math.floor(room)) + "px");
 }
 
 addEventListener("resize", () => {
-  const box = relayForm.querySelector<HTMLElement>("#relay-who");
-  if (box && !box.hidden) placeWho(box);
+  for (const selector of ["#relay-who", "#engine-search"]) {
+    const box = relayForm.querySelector<HTMLElement>(selector);
+    if (box && !box.hidden) placeWho(box);
+  }
 });
 
 /** The moteur a site's conversation answers with: the one chosen for it, else the site's own. */
@@ -3990,12 +4362,15 @@ function openSiteWho(session: RelaySession): void {
     engines: [site, ...suites],
     context: {
       chosen: siteJoined?.session === session ? siteJoined.ids : [],
+      excludedMedia: siteExcludedMedia?.session === session ? siteExcludedMedia.ids : [],
       load: async engine => {
         // The site has its own conversation; another moteur would begin a suite of it, held here.
         const known = session.archive.key ? origin ?? await readArchive(session.archive.key) : undefined;
         const last = known?.messages.at(-1);
-        const view = engine.id === site.id ? await siteOwnContext(known)
+        const base = engine.id === site.id ? await siteOwnContext(known)
           : await talkContext(engine, undefined, known, known ? { continues: { key: known.key, ...(last ? { messageId: last.id } : {}) } } : {});
+        const media = relayMedia.getAttachments().map(mediaMeta);
+        const view: ContextView = { ...base, ...(media.length ? { media } : {}) };
         views.set(engine.id, view);
         return view;
       }
@@ -4051,6 +4426,7 @@ function openSiteWho(session: RelaySession): void {
       if (views.has(site.id)) {
         const chosen = chosenBlocks(views.get(site.id), choice.context);
         siteJoined = chosen ? { session, ...chosen } : undefined;
+        siteExcludedMedia = choice.excludedMedia?.length ? { session, ids: choice.excludedMedia } : undefined;
         showModelLabel();
       }
       void (async () => {
@@ -4065,7 +4441,7 @@ function openSiteWho(session: RelaySession): void {
       closeModels();
       relayForm.querySelector<HTMLElement>("#relay-model")!.focus();
     },
-    diagnose: engine => void diagnoseSite(engine.id === site.id ? undefined : RelaySession.fresh(engine.site!))
+    diagnose: engine => void diagnoseSite(engine.id === site.id ? undefined : freshRelaySession(engine.site!))
   });
 }
 
@@ -4466,8 +4842,8 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
   if (!keepPlace) root.textContent = "Chargement…";
   try {
     const { archive, files } = await load(key);
-    // The Analyste, unless switched off or no site is connected: ✧ under each message, and in the bar.
-    const withAnalyst = relayProviders.size > 0 && await analystEnabled();
+    // The Analyste works with any engine (local, API or relay), unless switched off in settings.
+    const withAnalyst = await analystEnabled();
     document.title = archive.conversation.title + " · Mes archives";
     byId("reader-title").textContent = providers[archive.provider] + " · " + formatDate(archive.updatedAt);
     const page = offlineHtml(relinked(archive, files, file => {
@@ -4496,8 +4872,12 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       ? (article, passage) => askAnalyst((article.classList.contains("user") ? "Question" : "Réponse") + "\n" + passage) : undefined;
     activateReader(root, readerControls, activateContent, evaluateDilExpression);
     showBrins(root, archive);
-    // A selection, over one message or several: « ✧ Joindre » beside « Retenir ».
-    setPassageActions(withAnalyst ? { join: parts => askAnalyst(undefined, parts) } : undefined);
+    // A selection, over one message or several: « ✧ Joindre » and « Exporter » beside « Retenir ».
+    let openExportForIds: ((ids: string[]) => void) | undefined;
+    setPassageActions({
+      ...(withAnalyst ? { join: parts => askAnalyst(undefined, parts) } : {}),
+      export: parts => openExportForIds?.(parts.map(part => part.messageId))
+    });
     setUpRelay(archive); // At once: on a refresh in place, the field must not blink out.
     previousUrls.forEach(url => URL.revokeObjectURL(url));
     const heading = root.querySelector<HTMLElement>(".heading h1");
@@ -4543,34 +4923,33 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
     wireExporter(exporter, key);
     folders = await listFolders();
     let filed: { key: string; folderId?: string } = archive;
-    showChip(byId("reader-folder"), folderOf(filed, folders));
-    const move = template.querySelector(".move")!.cloneNode(true) as HTMLButtonElement;
-    move.addEventListener("click", () => openMoveMenu(move, filed, summary => {
+    const readerFolder = byId("reader-folder");
+    showChip(readerFolder, folderOf(filed, folders));
+    const openFolderChoice = (anchor: HTMLElement) => openMoveMenu(anchor as HTMLButtonElement, filed, summary => {
       if (!summary) return;
       filed = summary;
-      showChip(byId("reader-folder"), folderOf(summary, folders));
-    }));
+      showChip(readerFolder, folderOf(summary, folders));
+    });
+    readerFolder.title = "Changer de dossier";
+    readerFolder.onclick = () => openFolderChoice(readerFolder);
+
+    const move = template.querySelector(".move")!.cloneNode(true) as HTMLButtonElement;
+    move.textContent = "Ranger dans un dossier…";
     const resume = document.createElement("button");
     resume.type = "button";
     resume.className = "resume";
     resume.textContent = "Reprendre ailleurs";
     resume.title = "Ouvre une nouvelle conversation, sur un autre site, avec celle-ci au format IA comme premier message, pour la continuer avec tout son contexte";
-    resume.hidden = relayProviders.size === 0;
-    resume.addEventListener("click", () => void resumeElsewhere(key, filed.folderId));
+    const hasAnsweringEngine = composable().length > 0;
+    resume.hidden = !hasAnsweringEngine;
     const propose = document.createElement("button");
     propose.type = "button";
     propose.className = "propose-fils";
     propose.textContent = "Tirer les fils";
     propose.title = "Demande à une IA ce que cette conversation établit : ses propositions deviennent des fils « Proposé », avec leurs passages, à valider dans « À revoir »";
-    propose.hidden = relayProviders.size === 0;
-    propose.addEventListener("click", () => void readArchive(key).then(current => current && openFilProposals({
-      archive: current,
-      showReview: () => {
-        history.pushState(null, "", "?" + new URLSearchParams({ view: "fils", folder: current.folderId ?? "none", status: "review" }).toString());
-        void route();
-      },
-      refresh: () => void renderList()
-    })).catch(error => { status.textContent = "Propositions impossibles : " + (error instanceof Error ? error.message : String(error)); }));
+    propose.hidden = !hasAnsweringEngine;
+
+    // Segmented group for the side drawers (Analyste & Mémoire).
     const analystButton = document.createElement("button");
     analystButton.type = "button";
     analystButton.className = "reader-analyst-open";
@@ -4600,7 +4979,109 @@ async function openReader(key: string, query = "", messageId = "", { keepPlace =
       closeReaderAnalyst();
       void openMemoryPanel(byId("reader-memory"), memoryContext);
     });
-    actions.replaceChildren(analystButton, memoryButton, propose, resume, move, exporter);
+    const panelsGroup = document.createElement("span");
+    panelsGroup.className = "reader-bar-panels";
+    panelsGroup.setAttribute("role", "group");
+    panelsGroup.setAttribute("aria-label", "Panneaux latéraux");
+    panelsGroup.append(analystButton, memoryButton);
+
+    // Compact popovers for Export and secondary actions (⋯).
+    let closeReaderPopovers: (() => void) | undefined;
+    const wirePopover = (trigger: HTMLButtonElement, panel: HTMLElement) => {
+      const close = () => {
+        panel.hidden = true;
+        trigger.setAttribute("aria-expanded", "false");
+        document.removeEventListener("pointerdown", outside, true);
+        document.removeEventListener("keydown", onKey);
+        if (closeReaderPopovers === close) closeReaderPopovers = undefined;
+      };
+      const outside = (event: Event) => {
+        if (!panel.contains(event.target as Node) && !trigger.contains(event.target as Node)) close();
+      };
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        close();
+        trigger.focus();
+      };
+      trigger.addEventListener("click", () => {
+        const wasOpen = !panel.hidden;
+        closeReaderPopovers?.();
+        if (wasOpen) return;
+        panel.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+        closeReaderPopovers = close;
+        document.addEventListener("pointerdown", outside, true);
+        document.addEventListener("keydown", onKey);
+      });
+      return close;
+    };
+
+    const exportWrap = document.createElement("span");
+    exportWrap.className = "reader-popover-wrap";
+    const exportTrigger = document.createElement("button");
+    exportTrigger.type = "button";
+    exportTrigger.className = "reader-export-trigger";
+    exportTrigger.setAttribute("aria-haspopup", "dialog");
+    exportTrigger.setAttribute("aria-expanded", "false");
+    exportTrigger.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 19h14"/></svg><span>Exporter</span><span class="reader-export-caret" aria-hidden="true">▾</span>`;
+    const exportPopover = document.createElement("div");
+    exportPopover.className = "reader-popover reader-export-popover";
+    exportPopover.hidden = true;
+    exportPopover.append(exporter);
+    exportWrap.append(exportTrigger, exportPopover);
+    const closeExportPopover = wirePopover(exportTrigger, exportPopover);
+    endExportPick?.();
+    const exportPicker = attachExportPicker(exporter, {
+      root, archive,
+      onStart: closeExportPopover,
+      onExport: (format, numbers, button, withAnalyst) => runExport(key, format as Format, button, withAnalyst, numbers)
+    });
+    openExportForIds = exportPicker.openForIds;
+    endExportPick = exportPicker.stop;
+
+    const moreWrap = document.createElement("span");
+    moreWrap.className = "reader-popover-wrap";
+    const moreTrigger = document.createElement("button");
+    moreTrigger.type = "button";
+    moreTrigger.className = "reader-more-trigger";
+    moreTrigger.textContent = "⋯";
+    moreTrigger.title = "Plus d’actions";
+    moreTrigger.setAttribute("aria-label", "Plus d’actions");
+    moreTrigger.setAttribute("aria-haspopup", "menu");
+    moreTrigger.setAttribute("aria-expanded", "false");
+    const morePopover = document.createElement("div");
+    morePopover.className = "reader-popover reader-more-popover";
+    morePopover.setAttribute("role", "menu");
+    morePopover.hidden = true;
+    const moreSep = document.createElement("div");
+    moreSep.className = "reader-more-sep";
+    moreSep.hidden = !hasAnsweringEngine;
+    morePopover.append(propose, resume, moreSep, move);
+    moreWrap.append(moreTrigger, morePopover);
+    const closeMore = wirePopover(moreTrigger, morePopover);
+
+    propose.addEventListener("click", () => {
+      closeMore();
+      void readArchive(key).then(current => current && openFilProposals({
+        archive: current,
+        showReview: () => {
+          history.pushState(null, "", "?" + new URLSearchParams({ view: "fils", folder: current.folderId ?? "none", status: "review" }).toString());
+          void route();
+        },
+        refresh: () => void renderList()
+      })).catch(error => { status.textContent = "Propositions impossibles : " + (error instanceof Error ? error.message : String(error)); });
+    });
+    resume.addEventListener("click", () => {
+      closeMore();
+      void resumeElsewhere(key, filed.folderId);
+    });
+    move.addEventListener("click", () => {
+      closeMore();
+      openFolderChoice(moreTrigger);
+    });
+
+    actions.replaceChildren(panelsGroup, exportWrap, moreWrap);
     markMemoryButton(key, openProposals(archive.memory).length);
     // Opened on this conversation, it follows its changes (a new answer, a brin kept).
     if (memoryPanelOpen(key)) void drawMemory(byId("reader-memory"), memoryContext);
@@ -4668,7 +5149,12 @@ function analystMemory(key: string): AnalystMemoryContext {
   };
 }
 
+/** Active partial-export message picker in the reader, if any. */
+let endExportPick: (() => void) | undefined;
+
 function closeReader(): void {
+  endExportPick?.();
+  endExportPick = undefined;
   closeReaderAnalyst();
   closeMemoryPanel();
   endBrins();

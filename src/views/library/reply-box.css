@@ -1,4 +1,4 @@
 .relay-box { display: grid; gap: 6px; padding: 10px 10px 8px 14px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 18px; box-shadow: 0 8px 28px color-mix(in oklch, var(--text) 12%, transparent); }
 .relay-box:focus-within { border-color: var(--accent-line); }
-.relay-tools { display: flex; align-items: center; gap: 8px; }
+.relay-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .relay-foot { display: flex; align-items: center; gap: 10px; min-height: 22px; padding: 0 6px; }

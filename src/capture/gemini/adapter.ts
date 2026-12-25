@@ -115,7 +115,9 @@ export class GeminiAdapter extends BaseDomAdapter {
         : warning === "FULL_SCROLL_LIMIT_REACHED" ? "Limite de quatre minutes atteinte."
         : "Aucun échange plus ancien chargé après huit secondes d’attente.";
       const warnings = control.signal.aborted || !warning ? [] : [warning];
-      return { completed: !warning, warnings, reason, messages: geminiMessages(capture.messages()) };
+      // Nothing older loaded at the top: its start, if the page was drawn (content-script.ts).
+      const startReached = warning === "FULL_HISTORY_UNCONFIRMED" && !control.signal.aborted;
+      return { completed: !warning, ...(startReached ? { startReached } : {}), warnings, reason, messages: geminiMessages(capture.messages()) };
     } finally {
       if (location.href === url && scroller.isConnected) {
         scroller.scrollTo({ top: scroller.scrollHeight - originalDistance, behavior: "instant" });

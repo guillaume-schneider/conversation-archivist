@@ -1,9 +1,10 @@
 import { typedQuestionHtml } from "../../render/typed-markdown";
 import { bindAnswerBrins } from "./brin-reader";
-import { readArchive } from "../../data/store";
+import { readArchive, type StoredFile } from "../../data/store";
 import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
 import { sanitizeHtml } from "../../render/html-sanitizer";
 import { renderMarkdown, WHOLE } from "../../shared/markdown-render";
+import { fileExtension, formatMediaSize, type MediaAttachmentMeta } from "../../shared/media-attachments";
 import { messageHtml } from "../export/html-exporter";
 import { activateContent } from "../export/reader";
 import { liveResponse, markArchived } from "./live-writer";
@@ -18,12 +19,68 @@ function mountContent(message: HTMLElement) {
   activateContent(message, dialog, evaluateDilExpression);
 }
 
-export function mountQuestion(question: HTMLElement, text: string) {
+export function mountQuestion(
+  question: HTMLElement,
+  text: string,
+  attachments?: readonly MediaAttachmentMeta[],
+  loadFiles?: () => Promise<Map<string, StoredFile>>
+) {
   question.classList.add("user", "message");
   const section = question.querySelector("section")!;
-  const formatted = typedQuestionHtml(text, "");
-  if (formatted) section.innerHTML = formatted;
-  else section.append(renderMarkdown(text));
+  if (attachments?.length) {
+    const tray = document.createElement("div");
+    tray.className = "bf-attachments";
+    const imgNodes = new Map<string, HTMLImageElement>();
+    const docLinks = new Map<string, HTMLAnchorElement>();
+    for (const att of attachments) {
+      if (att.kind === "image") {
+        const fig = document.createElement("figure");
+        fig.className = "bf-attachment-image";
+        const img = document.createElement("img");
+        img.alt = att.name;
+        img.loading = "lazy";
+        fig.append(img);
+        tray.append(fig);
+        imgNodes.set(att.id, img);
+      } else {
+        const link = document.createElement("a");
+        link.className = "bf-attachment-doc";
+        link.download = att.name;
+        const badge = document.createElement("span");
+        badge.className = "bf-attachment-badge";
+        badge.textContent = fileExtension(att.name).replace(/^\./, "").toUpperCase() || (att.kind === "pdf" ? "PDF" : "DOC");
+        const name = document.createElement("span");
+        name.className = "bf-attachment-name";
+        name.textContent = att.name;
+        const size = document.createElement("span");
+        size.className = "bf-attachment-size";
+        size.textContent = formatMediaSize(att.sizeBytes);
+        link.append(badge, name, size);
+        tray.append(link);
+        docLinks.set(att.id, link);
+      }
+    }
+    section.append(tray);
+    if (loadFiles) {
+      void loadFiles().then(files => {
+        for (const [id, img] of imgNodes) {
+          const file = files.get(id);
+          if (!file) continue;
+          img.src = URL.createObjectURL(new Blob([file.bytes], { type: file.mime }));
+        }
+        for (const [id, link] of docLinks) {
+          const file = files.get(id);
+          if (!file) continue;
+          link.href = URL.createObjectURL(new Blob([file.bytes], { type: file.mime }));
+        }
+      }).catch(() => {});
+    }
+  }
+  if (text.trim()) {
+    const formatted = typedQuestionHtml(text, "");
+    if (formatted) section.insertAdjacentHTML("beforeend", formatted);
+    else section.append(renderMarkdown(text));
+  }
   mountContent(question);
 }
 

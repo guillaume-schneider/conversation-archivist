@@ -3,19 +3,24 @@ import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
 import { build } from "vite";
 import { JSDOM } from "jsdom";
+import { brinfolioPlugins } from "../../scripts/brinfolio-plugins.mjs";
 
 const bundle = await build({
   configFile: false, logLevel: "silent",
-  plugins: [{
-    name: "engine-store",
-    resolveId(id) { if (id === "fixture") return id; },
-    load(id) { if (id === "fixture") return [
-      'export * from "/src/data/engines.ts";',
-      'export {getSetting,setSetting} from "/src/data/store.ts";',
-      'export {MemoryFolder} from "/src/sync/memory-folder.ts";',
-      'export * from "/src/data/engine-usage.ts";'
-    ].join("\n"); }
-  }],
+  plugins: [
+    brinfolioPlugins({ plugins: "web-relay" }),
+    {
+      name: "engine-store",
+      resolveId(id) { if (id === "fixture") return id; },
+      load(id) { if (id === "fixture") return [
+        'import "/src/plugins/library-host.ts";',
+        'export * from "/src/data/engines.ts";',
+        'export {getSetting,setSetting} from "/src/data/store.ts";',
+        'export {MemoryFolder} from "/src/sync/memory-folder.ts";',
+        'export * from "/src/data/engine-usage.ts";'
+      ].join("\n"); }
+    }
+  ],
   build: { write: false, rollupOptions: { input: "fixture", preserveEntrySignatures: "strict",
     output: { format: "es", inlineDynamicImports: true } } }
 });
@@ -93,8 +98,21 @@ test("an API's prices and monthly cap are kept with it; its tokens counted by mo
 test("Paramètres → Moteurs: a new engine is created from the form", async () => {
   const built = await build({
     configFile: false, logLevel: "silent",
+    plugins: [
+      brinfolioPlugins({ plugins: "web-relay" }),
+      {
+        name: "engine-settings-fixture",
+        resolveId(id) { if (id === "fixture") return id; },
+        load(id) {
+          if (id === "fixture") return [
+            'import "/src/plugins/library-host.ts";',
+            'export * from "/src/views/library/engine-settings.ts";'
+          ].join("\n");
+        }
+      }
+    ],
     build: { write: false, rollupOptions: {
-      input: "src/views/library/engine-settings.ts", preserveEntrySignatures: "strict",
+      input: "fixture", preserveEntrySignatures: "strict",
       output: { format: "iife", name: "api", inlineDynamicImports: true }
     } }
   });
@@ -113,34 +131,55 @@ test("Paramètres → Moteurs: a new engine is created from the form", async () 
   const names = () => [...card.querySelectorAll(".engine-name")].map(n => n.textContent);
   assert.ok(names().includes("ChatGPT") && names().includes("Gemini rapide"));
   assert.ok(["DeepSeek", "Perplexity", "Mistral"].every(name => names().includes(name)));
-  const connections = new Map();
-  let opened = 0;
+  const windows = new Map();
+  const opened = [];
+  let nextWindow = 0;
   w.chrome.windows = {
     create: async ({ url, focused }) => {
       assert.equal(focused, false);
-      const id = ++opened;
-      connections.set(id, url);
+      const id = ++nextWindow;
+      windows.set(id, url);
       return { id, tabs: [{ id }] };
     },
-    remove: async id => { connections.delete(id); }
+    remove: async id => { windows.delete(id); }
   };
   w.chrome.tabs = {
-    query: async () => [],
-    get: async id => ({ id, url: connections.get(id) }),
+    get: async id => ({ id, url: windows.get(id) }),
     sendMessage: async (id, message) => {
       assert.equal(message.type, "ARCHIVIST_RELAY_CONNECTION");
-      return { status: connections.get(id).includes("perplexity.ai") ? "login" : "connected", detail: "Test" };
-    }
+      const url = windows.get(id);
+      return { status: url.includes("claude.ai") || url.includes("perplexity.ai") ? "login" : url.includes("gemini.google") ? "verification" : "connected", detail: "Test" };
+    },
+    create: async ({ url }) => { opened.push(url); }
   };
   const statusFor = site => card.querySelector('.provider-status-label[data-connection-site="' + site + '"]');
-  assert.equal(statusFor("deepseek").textContent, "Non vérifié");
+  assert.equal(statusFor("claude").textContent, "Non vérifié");
   [...card.querySelectorAll("button")].find(b => b.textContent === "Vérifier toutes les connexions").click();
   for (let i = 0; i < 100 && !card.querySelector(".engine-status").textContent.includes("terminée"); i++) await new Promise(r => setTimeout(r, 10));
-  assert.equal(opened, 6, "only one check per provider despite several configured motors");
-  assert.equal(connections.size, 0);
+  assert.equal(nextWindow, 6, "one relay per provider, including providers with several engine cards");
+  assert.equal(windows.size, 0);
+  assert.equal(statusFor("claude").textContent, "Connexion requise");
+  assert.equal(statusFor("chatgpt").textContent, "Connecté");
+  assert.equal(statusFor("gemini").textContent, "Vérification requise");
   assert.equal(statusFor("deepseek").textContent, "Connecté");
   assert.equal(statusFor("perplexity").textContent, "Connexion requise");
   assert.equal(statusFor("mistral").textContent, "Connecté");
+  statusFor("claude").click();
+  assert.deepEqual(opened, ["https://claude.ai/new"]);
+  const openClaudeTab = 100;
+  w.chrome.tabs.query = async ({ url }) => url.startsWith("https://claude.ai/") ? [{ id: openClaudeTab, status: "complete" }] : [];
+  const readTab = w.chrome.tabs.sendMessage;
+  w.chrome.tabs.sendMessage = async (id, message) => {
+    if (id !== openClaudeTab) return readTab(id, message);
+    assert.equal(message.type, "ARCHIVIST_RELAY_CONNECTION");
+    return { status: "connected", detail: "Claude déjà ouvert" };
+  };
+  [...card.querySelectorAll("button")].find(b => b.textContent === "Vérifier toutes les connexions").click();
+  for (let i = 0; i < 100 && !card.querySelector(".engine-status").textContent.includes("terminée"); i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(statusFor("claude").textContent, "Connecté");
+  assert.equal(nextWindow, 11, "the loaded Claude tab was read directly, with no extra window");
+  await ui.renderEngineSettings(card);
+  assert.equal(statusFor("chatgpt").textContent, "Connecté", "status survives a redraw");
   const open = () => [...card.querySelectorAll("button")].find(b => b.textContent === "Nouveau moteur").click();
   const control = label => [...card.querySelectorAll("label")].find(l => l.firstChild.textContent === label).querySelector("input, select");
   const shown = label => !control(label).closest("label").hidden;
@@ -170,13 +209,16 @@ test("Paramètres → Moteurs: a new engine is created from the form", async () 
   await submit("Qwen3 4B local");
   assert.match(card.querySelector("[data-group=local]").textContent, /Qwen3 4B local.*sur cette machine.*http:\/\/localhost:11434\/v1 · qwen3:4b · 8\s192 tokens/s, "on this machine");
 
-  // Anthropic's API, its key typed here: kept on this device, never in the engine that travels.
+  // Anthropic's API, its key typed here: saved as shared by default, or engine-specific when unchecked.
   open();
   control("Genre").value = "anthropic";
   control("Genre").dispatchEvent(new w.Event("change"));
   assert.equal(shown("Clé d’API"), true);
   assert.equal(control("Adresse").value, "https://api.anthropic.com/v1", "its address by default");
   assert.equal(control("Clé d’API").type, "password");
+  const shareBox = card.querySelector(".engine-share-check input");
+  assert.equal(shareBox.checked, true, "shared by default");
+  shareBox.checked = false;
   control("Nom").value = "Claude API";
   control("Modèle").value = "claude-opus-5-5";
   control("Clé d’API").value = " sk-ant-secret ";

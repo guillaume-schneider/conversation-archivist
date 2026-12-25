@@ -1,10 +1,11 @@
-import type { RelayChoices } from "../../capture/relay";
+import type { RelayChoices } from "../../plugins/contracts";
 import type { Answer } from "../../data/consultations";
 import type { Engine } from "../../engines/engine";
 import { AgentSession } from "./agent-session";
+import type { MediaAttachment } from "../../shared/media-attachments";
 import { AnthropicSession } from "./anthropic-session";
 import { OpenAiSession, type ChatMessage, type ChatOutcome } from "./openai-session";
-import { RelaySession, type RelayOutcome, type RelayProgress, type RelayTarget } from "./relay";
+import { canRelayAnswer, freshRelaySession, openRelaySession, type RelayOutcome, type RelayProgress, type RelayTarget } from "./relay";
 
 export type { ChatMessage } from "./openai-session";
 
@@ -16,7 +17,7 @@ export type { ChatMessage } from "./openai-session";
 export type EngineOutcome = RelayOutcome | ChatOutcome;
 
 export interface EngineSession {
-  reply(text: string, progress: (step: RelayProgress) => void, history?: ChatMessage[]): Promise<EngineOutcome>;
+  reply(text: string, progress: (step: RelayProgress) => void, history?: ChatMessage[], attachments?: MediaAttachment[]): Promise<EngineOutcome>;
   models(): Promise<RelayChoices>;
   chooseModel(label: string): Promise<string | undefined>;
   choosePower(label: string, index: number): Promise<string | undefined>;
@@ -31,7 +32,7 @@ export interface EngineSession {
  * Anthropic's API. One whose key is not on this device can: it says so when asked.
  */
 export function canAnswer(engine: Engine): boolean {
-  if (engine.kind === "relay") return !!engine.site;
+  if (engine.kind === "relay") return canRelayAnswer(engine);
   if (engine.kind === "agent") return !!engine.agentCli;
   return !!engine.url;
 }
@@ -42,7 +43,7 @@ export function openEngine(engine: Engine, source?: Answer["source"]): EngineSes
   if (engine.kind === "agent") return new AgentSession(engine);
   if (engine.kind === "openai") return new OpenAiSession(engine);
   if (engine.kind === "anthropic") return new AnthropicSession(engine);
-  return source ? new RelaySession({ ...source, provider: engine.site! }) : RelaySession.fresh(engine.site!);
+  return source ? openRelaySession({ ...source, provider: engine.site! }) : freshRelaySession(engine.site!);
 }
 
 /** A session with an engine being set up, its key as typed in the form rather than kept here. */
@@ -65,6 +66,10 @@ export async function prepareEngine(session: EngineSession, model?: string, powe
     if (selected !== model) throw new Error("Modèle non confirmé. Question non envoyée.");
   }
   if (power) {
+    if (!session.archive) {
+      if (await session.choosePower(power, 0) !== power) throw new Error("Puissance non confirmée. Question non envoyée.");
+      return;
+    }
     const menu = await session.models();
     const index = menu.power?.levels.findIndex(level => level.label === power) ?? -1;
     if (index < 0) throw new Error("Puissance « " + power + " » introuvable sur le site. Question non envoyée.");

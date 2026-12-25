@@ -5,10 +5,14 @@ import { agentClis, capabilities, defaultUrls, directApis, engineKinds, implicit
 import { API_PROVIDERS, apiProviderById, apiProviderForUrl, type ApiProviderId } from "../../engines/api-providers";
 import { engineKey, engineKeySource, forgetEngineKey, keyedEngines, keyedProviders, providerKeyForUrl, setEngineKey, setProviderKey } from "../../engines/keys";
 import { costOf, monthOf, usageOf, type MonthUsage } from "../../data/engine-usage";
+import { renderAgentCliGroup, renderAgentCliPicker } from "./agent-cli-setup";
+import { loadAgentModels, peekAgentModels } from "./agent-session";
 import { openDraft } from "./engines";
 import { renderProviderKeysSection, renderProviderPicker, suggestedProviderEngineName } from "./provider-keys-ui";
 import { engineGroup, engineIcon, groupTitles, strokeIcon, type EngineGroup } from "./who-answers";
 import { providerStatusLabel, verifyProvider } from "./provider-status";
+import { hasRelayPlugin } from "./relay";
+import { showToast } from "./toast";
 
 /**
  * « Moteurs » in the settings (docs/moteurs.md): what answers when Brinfolio asks an AI. Each
@@ -60,8 +64,9 @@ function button(text: string, onclick: () => void, className = ""): HTMLButtonEl
 /** « Claude · Opus 5.5 · puissance High », « http://localhost:11434/v1 · qwen3:4b · 8 192 tokens »: its group says the rest. */
 export function engineDetail(engine: Engine): string {
   if (engine.kind === "agent") {
+    const cliLabel = engine.agentCli ? agentClis[engine.agentCli] : "Agent CLI";
     return [
-      engine.agentCli ? agentClis[engine.agentCli] : "Agent CLI",
+      cliLabel === engine.name ? "" : cliLabel,
       engine.model ?? "modèle par défaut",
       engine.agentWrite ? "écriture autorisée" : "lecture seule",
       engine.agentCwd ?? ""
@@ -88,7 +93,7 @@ function engineTags(engine: Engine, keyed: Set<string>, providers: Set<ApiProvid
     else if (source === "provider" && provider) tags.push(["clé partagée (" + provider.label + ")", "ok"]);
     else tags.push(["clé à saisir sur cet appareil", "warn"]);
   }
-  if (engine.kind !== "relay") tags.push(capabilities(engine).leavesDevice ? ["hors de cette machine", "away"] : ["sur cette machine", "ok"]);
+  if (engine.kind !== "relay" && engine.kind !== "agent") tags.push(capabilities(engine).leavesDevice ? ["hors de cette machine", "away"] : ["sur cette machine", "ok"]);
   return tags;
 }
 
@@ -96,7 +101,7 @@ function engineTags(engine: Engine, keyed: Set<string>, providers: Set<ApiProvid
 const groupNotes: Record<EngineGroup, { empty: string; add: string; genre: Genre }> = {
   site: { empty: "", add: "Ajouter un site", genre: "relay" },
   local: { empty: "Aucun modèle sur cette machine. Ollama, LM Studio ou llama.cpp en font tourner un : rien ne sort de l’ordinateur.", add: "Ajouter un modèle local", genre: "local" },
-  agent: { empty: "Aucun agent CLI. Claude Code ou Codex CLI répondent avec votre abonnement CLI, en lecture seule par défaut.", add: "Ajouter un agent CLI", genre: "agent" },
+  agent: { empty: "Aucun agent CLI. Claude Code, Codex CLI ou Antigravity CLI répondent avec votre abonnement CLI, en lecture seule par défaut.", add: "Ajouter un agent CLI", genre: "agent" },
   api: { empty: "Aucune API. Avec votre clé : Anthropic, OpenAI, Mistral, OpenRouter… Les tokens sont comptés.", add: "Ajouter une API", genre: "anthropic" }
 };
 
@@ -104,7 +109,7 @@ const groupNotes: Record<EngineGroup, { empty: string; add: string; genre: Genre
 const genreTiles: { genre: Exclude<Genre, "anthropic">; title: string; text: string; icon: () => Element }[] = [
   { genre: "relay", title: "Un site", text: "Claude, ChatGPT, Gemini… avec votre compte", icon: () => strokeIcon("site", 20) },
   { genre: "local", title: "Un modèle local", text: "Ollama, LM Studio… sur cette machine", icon: () => strokeIcon("local", 20) },
-  { genre: "agent", title: "Un agent CLI", text: "Claude Code, Codex CLI… sur cette machine", icon: () => strokeIcon("agent", 20) },
+  { genre: "agent", title: "Un agent CLI", text: "Claude Code, Codex CLI, Antigravity CLI… sur cette machine", icon: () => strokeIcon("agent", 20) },
   { genre: "api", title: "Une clé d’API", text: "Anthropic, OpenAI, Mistral, OpenRouter…", icon: () => strokeIcon("api", 20) }
 ];
 
@@ -124,7 +129,12 @@ export function usageText(months: [string, MonthUsage][], engine: Engine, now = 
 }
 
 export async function renderEngineSettings(card: HTMLElement, changed: () => void = () => {}): Promise<void> {
-  const [engines, records, keyed, providerKeys] = await Promise.all([listEngines(), engineRecords(), keyedEngines(), keyedProviders()]);
+  const [engines, records, keyed, providerKeys] = await Promise.all([
+    listEngines(),
+    engineRecords(),
+    keyedEngines(),
+    keyedProviders()
+  ]);
   const implicit = new Map(implicitEngines().map(engine => [engine.id, engine]));
   const renamed = new Set(records.filter(record => !record.deleted && implicit.has(record.id)).map(record => record.id));
   const status = make("p", "settings-hint engine-status");
@@ -132,6 +142,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
   const redraw = async (message = "") => {
     await renderEngineSettings(card, changed);
     card.querySelector(".engine-status")!.textContent = message;
+    if (message) showToast(message, { doc: card.ownerDocument });
     changed();
   };
 
@@ -168,9 +179,27 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     return row;
   };
 
+  const removeEngine = (engine: Engine) => void (async () => {
+    if (!confirm("Supprimer le moteur « " + engine.name + " » ? Les réponses qu’il a écrites gardent son nom.")) return;
+    await deleteEngine(engine.id);
+    await forgetEngineKey(engine.id);
+    await redraw("« " + engine.name + " » supprimé.");
+  })();
+
+  const relayAvailable = hasRelayPlugin();
   const groups: HTMLElement[] = [];
   for (const group of ["site", "local", "agent", "api"] as EngineGroup[]) {
     const members = engines.filter(engine => engineGroup(engine) === group);
+    if (group === "site" && !relayAvailable && !members.length) continue;
+    if (group === "agent") {
+      groups.push(renderAgentCliGroup({
+        engines: members,
+        edit: engine => edit(engine),
+        remove: removeEngine,
+        redraw
+      }));
+      continue;
+    }
     const title = make("h4", "pane-sub engine-group-title", groupTitles[group]);
     title.id = "engine-group-" + group;
     if (members.length) title.append(make("span", "pane-count", String(members.length)));
@@ -187,16 +216,21 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
   }
 
   const bar = make("div", "engine-bar");
-  const checkConnections = button("Vérifier toutes les connexions", () => void (async () => {
-    checkConnections.disabled = true;
-    status.textContent = "Vérification des sites via le relais…";
-    try {
-      await Promise.all((Object.keys(sites) as Site[]).map(verifyProvider));
-      status.textContent = "Vérification terminée. Les statuts des sites ont été actualisés.";
-    } finally { checkConnections.disabled = false; }
-  })(), "engine-edit");
   const barActions = make("div", "engine-bar-actions");
-  barActions.append(checkConnections, button("Nouveau moteur", () => edit(undefined), "engine-new"));
+  if (relayAvailable) {
+    const checkConnections = button("Vérifier toutes les connexions", () => void (async () => {
+      checkConnections.disabled = true;
+      status.textContent = "Vérification des sites via le relais…";
+      showToast("Vérification des sites via le relais…", { tone: "info", doc: card.ownerDocument });
+      try {
+        await Promise.all((Object.keys(sites) as Site[]).map(verifyProvider));
+        status.textContent = "Vérification terminée. Les statuts des sites ont été actualisés.";
+        showToast("Vérification terminée. Les statuts des sites ont été actualisés.", { tone: "ok", doc: card.ownerDocument });
+      } finally { checkConnections.disabled = false; }
+    })(), "engine-edit");
+    barActions.append(checkConnections);
+  }
+  barActions.append(button("Nouveau moteur", () => edit(undefined), "engine-new"));
   bar.append(make("p", "engine-count", engines.length + (engines.length > 1 ? " moteurs" : " moteur")), barActions);
   const keyNote = make("p", "engine-keynote");
   keyNote.append(strokeIcon("api", 15), "Une clé d’API reste sur l’appareil où vous la saisissez : elle n’est ni sauvegardée, ni synchronisée, ni exportée.");
@@ -221,19 +255,21 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
       if (list) node.setAttribute("list", list);
       return node;
     };
+    const allowRelay = relayAvailable || engine?.kind === "relay";
     const kind = make("select");
-    kind.add(new Option("Un site, par le relais", "relay"));
+    if (allowRelay) kind.add(new Option("Un site, par le relais", "relay"));
     kind.add(new Option("Un modèle local (Ollama, LM Studio… compatible OpenAI)", "local"));
-    kind.add(new Option("Un agent CLI (Claude Code, Codex CLI…)", "agent"));
+    kind.add(new Option("Un agent CLI (Claude Code, Codex CLI, Antigravity CLI…)", "agent"));
     kind.add(new Option("Une API compatible OpenAI, avec une clé (OpenAI, Mistral, OpenRouter…)", "api"));
     kind.add(new Option("L’API d’Anthropic, avec une clé", "anthropic"));
-    kind.value = engine ? genreOf(engine) : preset ?? "relay";
+    kind.value = engine ? genreOf(engine) : preset ?? (allowRelay ? "relay" : "local");
     kind.disabled = !!engine;
     // The kinds as tiles; the list behind them, kept for the form's reading.
     const tiles = make("div", "engine-genres");
     tiles.setAttribute("role", "radiogroup");
     tiles.setAttribute("aria-label", "Genre");
-    const radios = genreTiles.map(({ genre: value, title, text, icon }) => {
+    const visibleTiles = allowRelay ? genreTiles : genreTiles.filter(each => each.genre !== "relay");
+    const radios = visibleTiles.map(({ genre: value, title, text, icon }) => {
       const tile = make("label", "engine-genre");
       const radio = make("input");
       radio.type = "radio";
@@ -387,6 +423,18 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const agentCliSelect = make("select");
     for (const [cli, label] of Object.entries(agentClis)) agentCliSelect.add(new Option(label, cli));
     agentCliSelect.value = engine?.agentCli ?? "claude";
+    const agentCliField = field("Agent CLI", agentCliSelect);
+    agentCliField.hidden = true;
+    const applyAgentCli = (cli: AgentCli, fromUser = false) => {
+      agentCliSelect.value = cli;
+      agentPicker.setSelected(cli);
+      if (fromUser && !engine && (!nameInput.value.trim() || nameInput.value === lastAutoName)) {
+        lastAutoName = agentClis[cli];
+        nameInput.value = lastAutoName;
+      }
+      if (fromUser) loadAgentChips(false);
+    };
+    const agentPicker = renderAgentCliPicker(agentCliSelect.value as AgentCli, cli => applyAgentCli(cli, true));
     const agentCwdInput = input(engine?.agentCwd ?? "", "Facultatif : ex. D:\\Projects\\mon-projet");
     agentCwdInput.maxLength = 400;
     const agentWriteWrap = make("label", "engine-share-check wide");
@@ -394,13 +442,66 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     agentWriteInput.type = "checkbox";
     agentWriteInput.checked = engine?.agentWrite === true;
     agentWriteWrap.append(agentWriteInput, make("span", "", "Autoriser l’agent à modifier les fichiers du dossier (sinon lecture seule / plan)"));
-    const agentFields = [field("Agent CLI", agentCliSelect), field("Dossier de travail (facultatif)", agentCwdInput), agentWriteWrap];
-    agentCliSelect.addEventListener("change", () => {
-      if (!engine && (!nameInput.value.trim() || nameInput.value === lastAutoName)) {
-        lastAutoName = agentClis[agentCliSelect.value as AgentCli];
-        nameInput.value = lastAutoName;
+    const agentFields = [agentPicker.element, field("Dossier de travail (facultatif)", agentCwdInput), agentWriteWrap];
+    agentCliSelect.addEventListener("change", () => applyAgentCli(agentCliSelect.value as AgentCli, true));
+    const modelChips = make("div", "engine-model-chips wide");
+    modelChips.setAttribute("role", "group");
+    modelChips.setAttribute("aria-label", "Modèles disponibles");
+    const paintModelChips = (items: { label: string; detail?: string }[]) => {
+      modelChips.replaceChildren();
+      if (!items.length) return;
+      const cur = model.value.trim().toLowerCase();
+      const def = make("button", "engine-model-chip", "Par défaut");
+      def.type = "button";
+      def.setAttribute("aria-pressed", String(!cur));
+      def.addEventListener("click", () => {
+        model.value = "";
+        syncChipSelection();
+      });
+      modelChips.append(def);
+      for (const item of items.slice(0, 24)) {
+        const chip = make("button", "engine-model-chip", item.label);
+        chip.type = "button";
+        chip.dataset.modelLabel = item.label;
+        if (item.detail) chip.title = item.detail;
+        chip.setAttribute("aria-pressed", String(cur === item.label.toLowerCase()));
+        chip.addEventListener("click", () => {
+          model.value = item.label;
+          syncChipSelection();
+        });
+        modelChips.append(chip);
       }
-    });
+    };
+    const syncChipSelection = () => {
+      const cur = model.value.trim().toLowerCase();
+      for (const chip of modelChips.querySelectorAll<HTMLButtonElement>(".engine-model-chip")) {
+        const label = chip.dataset.modelLabel;
+        chip.setAttribute("aria-pressed", String(label ? label.toLowerCase() === cur : !cur));
+      }
+    };
+    model.addEventListener("input", syncChipSelection);
+    let agentModelSeq = 0;
+    const loadAgentChips = (force = false) => {
+      if (genre() !== "agent") return;
+      const cli = agentCliSelect.value as AgentCli;
+      const seq = ++agentModelSeq;
+      const cached = !force ? peekAgentModels(cli, model.value.trim() || undefined) : undefined;
+      if (cached) {
+        models.replaceChildren(...cached.choices.models.map(item => new Option(item.detail ?? "", item.label)));
+        paintModelChips(cached.choices.models);
+        if (!cached.stale) return;
+      } else {
+        note.textContent = "Chargement des modèles…";
+      }
+      void loadAgentModels(cli, { force, ...(model.value.trim() ? { currentModel: model.value.trim() } : {}) }).then(choices => {
+        if (seq !== agentModelSeq || !form.isConnected || genre() !== "agent") return;
+        models.replaceChildren(...choices.models.map(item => new Option(item.detail ?? "", item.label)));
+        paintModelChips(choices.models);
+        note.textContent = "";
+      }).catch(() => {
+        if (seq === agentModelSeq) note.textContent = "";
+      });
+    };
     const number = (value: number | undefined, placeholder: string, step: string) => {
       const node = make("input");
       node.type = "number";
@@ -441,7 +542,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const placeholders: Record<Genre, [string, string]> = {
       relay: ["Opus · High sur Claude", "Par défaut : celui du site"],
       local: ["Qwen3 4B local", "Le nom du modèle, par exemple qwen3:4b"],
-      agent: ["Claude Code, Codex CLI…", "Par défaut : celui de l’agent (ex. sonnet, opus)"],
+      agent: ["Claude Code, Codex CLI, Antigravity CLI…", "Par défaut : celui de l’agent (ex. Sonnet, Gemini Neon)"],
       api: ["Claude API, Mistral Large…", "Le nom du modèle : « Lire les modèles du moteur » les propose"],
       anthropic: ["Claude API", "Le nom du modèle : « Lire les modèles du moteur » les propose"]
     };
@@ -486,14 +587,20 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
       }
       url.placeholder = local ? genreUrls[genre() as Exclude<Genre, "relay" | "agent">] : "";
       [nameInput.placeholder, model.placeholder] = placeholders[genre()];
-      read.textContent = isAgent ? "Modèles suggérés" : local ? "Lire les modèles du moteur" : "Lire les modèles du site";
+      read.textContent = isAgent ? "Actualiser les modèles" : local ? "Lire les modèles du moteur" : "Lire les modèles du site";
       models.replaceChildren();
       powers.replaceChildren();
+      modelChips.replaceChildren();
       note.textContent = "";
       updateKeyArea();
+      if (isAgent) loadAgentChips(false);
     };
     let reading: ReturnType<typeof openDraft> | undefined;
     const read = button("", () => {
+      if (genre() === "agent") {
+        loadAgentChips(true);
+        return;
+      }
       const asked = needsKey() ? allow(url.value) : Promise.resolve(true);
       void (async () => {
       read.disabled = true;
@@ -505,6 +612,7 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
         const choices = await reading.models();
         models.replaceChildren(...choices.models.map(item => new Option(item.detail ?? "", item.label)));
         powers.replaceChildren(...(choices.power?.levels ?? []).map(item => new Option(item.detail ?? "", item.label)));
+        paintModelChips(choices.models);
         note.textContent = choices.models.length
           ? choices.models.length + " modèles proposés" + (choices.power?.levels.length ? ", " + choices.power.levels.length + " puissances" : "") + " : choisissez-les dans les champs."
           : local ? "Aucun modèle proposé par ce moteur." : "Aucun modèle lu sur le site. Vous pouvez écrire son nom tel que le site l’affiche.";
@@ -587,8 +695,8 @@ export async function renderEngineSettings(card: HTMLElement, changed: () => voi
     const fields = make("div", "engine-fields");
     advancedGrid.append(wide(urlField), priceInField, priceOutField, capField);
     advanced.append(advancedSummary, advancedGrid);
-    fields.append(picker.element, providerField, wide(field("Nom", nameInput)), wide(relayFields[0]!), wide(agentFields[0]!), wide(agentFields[1]!), agentFields[2]!, sharedBanner, wide(keyField), shareCheckWrap, wide(forgetButton),
-      field("Modèle", model), relayFields[1]!, localFields[0]!, reading_, advanced);
+    fields.append(picker.element, providerField, agentFields[0]!, agentCliField, wide(field("Nom", nameInput)), wide(relayFields[0]!), wide(agentFields[1]!), agentFields[2]!, sharedBanner, wide(keyField), shareCheckWrap, wide(forgetButton),
+      field("Modèle", model), relayFields[1]!, localFields[0]!, modelChips, reading_, advanced);
     form.append(title, genreField, tiles, fields, models, powers, actions);
     card.replaceChildren(form);
     shape();

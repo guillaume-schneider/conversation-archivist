@@ -6,6 +6,7 @@ import { knownChoices } from "./site-models";
 import { voiceContext } from "./consultation-context";
 import type { ContextView } from "./engine-context";
 import type { JoinedBlock } from "../../data/consultations";
+import { mediaMeta, type MediaAttachment } from "../../shared/media-attachments";
 import { addEngineLink, drawEngineSearch, knownModels } from "./engine-search";
 
 /**
@@ -13,10 +14,18 @@ import { addEngineLink, drawEngineSearch, knownModels } from "./engine-search";
  * offered once; one asked several times in the consultation (Sonnet and Opus on one account) has
  * a switch per voice. Opening a model menu never adds a recipient.
  */
-export function modelPicker(form: HTMLFormElement, current: () => Consultation, changed: () => void, engines: Engine[]) {
+export function modelPicker(
+  form: HTMLFormElement,
+  current: () => Consultation,
+  changed: () => void,
+  engines: Engine[],
+  currentAttachments: () => MediaAttachment[] = () => []
+) {
   const toolbar = form.querySelector<HTMLElement>(".compare-recipients")!;
   /** Per voice: the blocks joined to its next question (the « Contexte » tab), by id and as sent. */
   const joinedChoices = new Map<string, { ids: string[]; blocks: JoinedBlock[] }>();
+  /** Per voice: attached media ids excluded for this voice (all attached media are sent by default). */
+  const excludedMediaByVoice = new Map<string, string[]>();
   /** Per voice: its « Contexte » as last read, to take the chosen blocks from. */
   const views = new Map<string, ContextView>();
   /** Voices whose context is being read before their first question: sending waits. */
@@ -85,8 +94,11 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
         ...(guided === voice ? { guided: true } : {}),
         context: {
           chosen: joinedChoices.get(voice)?.ids ?? [],
+          excludedMedia: excludedMediaByVoice.get(voice) ?? [],
           load: async each => {
-            const view = await voiceContext(row, voice, each);
+            const base = await voiceContext(row, voice, each);
+            const media = currentAttachments().map(mediaMeta);
+            const view: ContextView = { ...base, ...(media.length ? { media } : {}) };
             views.set(voice, view);
             return view;
           }
@@ -101,6 +113,8 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
             : "Cette voix recevra le texte du prochain message, brins insérés compris. « Contexte » pour lui joindre une mémoire ou d’autres réponses." },
         use: pick => {
           setJoined(voice, pick.context ?? []);
+          if (pick.excludedMedia?.length) excludedMediaByVoice.set(voice, pick.excludedMedia);
+          else excludedMediaByVoice.delete(voice);
           choice.value = pick.model ?? "";
           choice.power = pick.power ?? "";
           dismiss(true);
@@ -247,11 +261,13 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
     get pendingMemory() { return choices.some(c => c.box.checked && pending.has(c.voice)); },
     /** The voices ticked, each with the model and power asked of it. */
     selected(): Recipient[] {
+      const liveIds = new Set(currentAttachments().map(att => att.id));
       return choices.filter(c => c.box.checked).map(c => {
         const joined = joinedChoices.get(c.voice)?.blocks;
+        const excluded = (excludedMediaByVoice.get(c.voice) ?? []).filter(id => liveIds.has(id));
         return { voice: c.voice, engine: c.engine,
           ...(c.value ? { model: c.value } : {}), ...(c.power ? { power: c.power } : {}),
-          ...(joined ? { joined } : {}) };
+          ...(joined ? { joined } : {}), ...(excluded.length ? { excludedMedia: excluded } : {}) };
       });
     },
     /** The label of a voice, as its switch shows it. */
@@ -262,11 +278,13 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
     /** The question left with its blocks: the next one starts with none. */
     sent() {
       joinedChoices.clear();
+      excludedMediaByVoice.clear();
       views.clear();
     },
     reset() {
       dismiss();
       joinedChoices.clear();
+      excludedMediaByVoice.clear();
       views.clear();
       pending.clear();
       dropExtras();
@@ -285,8 +303,9 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
       }
     },
     /** The first question's recipients, chosen elsewhere: a voice each, a moteur's first then its next. */
-    prefill(recipients: { engineId: string; model?: string; power?: string }[]) {
+    prefill(recipients: { engineId: string; model?: string; power?: string; excludedMedia?: string[] }[]) {
       for (const c of choices) c.box.checked = false;
+      excludedMediaByVoice.clear();
       const used: string[] = [];
       for (const each of recipients) {
         const engine = engines.find(item => item.id === each.engineId);
@@ -297,6 +316,7 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
         choice.box.checked = true;
         choice.value = each.model && each.model !== engine.model ? each.model : "";
         choice.power = each.power && each.power !== engine.power ? each.power : "";
+        if (each.excludedMedia?.length) excludedMediaByVoice.set(voice, [...each.excludedMedia]);
       }
       changed();
     },
@@ -318,18 +338,27 @@ export function modelPicker(form: HTMLFormElement, current: () => Consultation, 
         c.trigger.textContent = shown;
         // The blocks joined to its next question, on its chip: one by its name, several by their number.
         const joined = c.box.checked ? joinedChoices.get(c.voice)?.blocks ?? [] : [];
-        const said = joined.length === 1 ? joined[0]!.label : joined.length ? "+" + joined.length + " contextes" : "";
+        const liveMedia = currentAttachments();
+        const excluded = c.box.checked ? (excludedMediaByVoice.get(c.voice) ?? []).filter(id => liveMedia.some(att => att.id === id)) : [];
+        const mediaHint = excluded.length
+          ? (excluded.length >= liveMedia.length ? "sans médias" : (liveMedia.length - excluded.length) + "/" + liveMedia.length + " médias")
+          : "";
+        const saidParts = [
+          joined.length === 1 ? joined[0]!.label : joined.length ? "+" + joined.length + " contextes" : "",
+          mediaHint
+        ].filter(Boolean);
+        const said = saidParts.join(" · ");
         if (said) {
           const hint = document.createElement("small");
           hint.className = "recipient-memory";
           hint.textContent = said;
           c.trigger.append(hint);
         }
-        c.trigger.title = [name, shown, joined.map(each => each.label).join(", ")].filter(Boolean).join(" · ");
+        c.trigger.title = [name, shown, ...joined.map(each => each.label), mediaHint].filter(Boolean).join(" · ");
         c.trigger.setAttribute("aria-label", c.trigger.title);
       }
       all.hidden = choices.every(c => c.group.hidden || c.box.checked);
     },
-    destroy() { events.abort(); joinedChoices.clear(); views.clear(); dismiss(); }
+    destroy() { events.abort(); joinedChoices.clear(); excludedMediaByVoice.clear(); views.clear(); dismiss(); }
   };
 }

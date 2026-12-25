@@ -7,9 +7,11 @@ import { bundleCode, loadModule } from "./bundle.mjs";
 
 const bundles = {};
 let filters;
+let groups;
 
 before(async () => {
   filters = await loadModule("src/views/library/list-filters.ts");
+  groups = await loadModule("src/views/library/list-groups.ts");
   for (const name of ["background/service-worker", "views/library/library"]) bundles[name] = await bundleCode(name, "iife");
 });
 
@@ -58,8 +60,9 @@ test("filterListItems filters by sources, properties, and period", () => {
   const dialogues = new Map([["claude:1", { key: "claude:1", updatedAt: "2026-12-01T12:00:00.000Z", turns: [{ createdAt: "2026-12-01T12:00:00.000Z", question: "Analyse", archiveVersion: "2026-12-01T12:00:00.000Z", answers: [] }] }]]);
   const keys = list => list.map(item => "consultation" in item ? item.consultation.id : item.key);
 
-  assert.deepEqual(keys(filters.filterListItems(items, { ...filters.EMPTY_FILTERS, sources: ["gemini", "claude"] }, dialogues, now)), ["gemini:1", "claude:1"]);
-  assert.deepEqual(keys(filters.filterListItems(items, { ...filters.EMPTY_FILTERS, sources: ["consultation"] }, dialogues, now)), ["c1"]);
+  assert.deepEqual(keys(filters.filterListItems(items, { ...filters.EMPTY_FILTERS, sources: ["gemini", "claude"] }, dialogues, now)), ["gemini:1", "claude:1", "c1"]);
+  assert.deepEqual(keys(filters.filterListItems(items, { ...filters.EMPTY_FILTERS, type: "consultations" }, dialogues, now)), ["c1"]);
+  assert.deepEqual(keys(filters.filterListItems(items, { ...filters.EMPTY_FILTERS, type: "conversations", sources: ["claude"] }, dialogues, now)), ["claude:1"]);
   assert.deepEqual(keys(filters.filterListItems(items, { ...filters.EMPTY_FILTERS, images: true }, dialogues, now)), ["gemini:1", "c1"]);
   assert.deepEqual(keys(filters.filterListItems(items, { ...filters.EMPTY_FILTERS, files: true }, dialogues, now)), ["chatgpt:1"]);
   assert.deepEqual(keys(filters.filterListItems(items, { ...filters.EMPTY_FILTERS, brins: true }, dialogues, now)), ["chatgpt:1"]);
@@ -72,10 +75,56 @@ test("filterListItems filters by sources, properties, and period", () => {
 
   // URL round-trip
   const params = new URLSearchParams();
-  filters.writeFiltersToParams(params, { sources: ["gemini", "claude"], images: true, files: false, analyst: true, brins: false, period: "7d" });
-  assert.equal(params.toString(), "source=gemini%2Cclaude&images=1&analyst=1&period=7d");
-  assert.deepEqual(filters.filtersFromParams(params), { sources: ["gemini", "claude"], images: true, files: false, analyst: true, brins: false, period: "7d" });
-  assert.deepEqual(filters.filtersFromParams(new URLSearchParams("source=invalid,chatgpt&period=nope")), { ...filters.EMPTY_FILTERS, sources: ["chatgpt"] });
+  filters.writeFiltersToParams(params, { type: "consultations", sources: ["gemini", "claude"], images: true, files: false, analyst: true, brins: false, period: "7d" });
+  assert.equal(params.toString(), "type=consultations&source=gemini%2Cclaude&images=1&analyst=1&period=7d");
+  assert.deepEqual(filters.filtersFromParams(params), { type: "consultations", sources: ["gemini", "claude"], images: true, files: false, analyst: true, brins: false, period: "7d" });
+  assert.deepEqual(filters.filtersFromParams(new URLSearchParams("type=bogus&source=consultation,chatgpt&period=nope")), { ...filters.EMPTY_FILTERS, sources: ["chatgpt"] });
+});
+
+test("renderListFilters shows top 5 sources with an expandable searchable vertical list for overflow", () => {
+  const dom = new JSDOM("<!doctype html><body><button id='t'></button><span id='b'></span><div id='p'></div><div id='a'></div></body>");
+  const prevDoc = globalThis.document;
+  globalThis.document = dom.window.document;
+  try {
+    const many = ["chatgpt", "claude", "gemini", "claude-code", "brinfolio", "ollama-qwen"].map((provider, i) =>
+      summary(`${provider}:${i}`, provider, `Conv ${i}`)
+    );
+    const knownEngines = [
+      { id: "relay:chatgpt", name: "ChatGPT", kind: "relay", site: "chatgpt" },
+      { id: "eng-mistral", name: "Mistral API", kind: "openai" },
+      { id: "eng-qwen", name: "Qwen3 14B local", kind: "openai" }
+    ];
+    const popover = dom.window.document.getElementById("p");
+    filters.renderListFilters(
+      { toggle: dom.window.document.getElementById("t"), badge: dom.window.document.getElementById("b"), popover, activeBar: dom.window.document.getElementById("a") },
+      many, filters.EMPTY_FILTERS, new Map(), () => {}, undefined, knownEngines
+    );
+    // Collapsed: top 5 pills + "+ 3 autres…" button
+    assert.equal(popover.querySelectorAll("[data-filter-source]").length, 5, "only top 5 pills shown initially");
+    const moreBtn = popover.querySelector(".filter-more-btn");
+    assert.ok(moreBtn, "+ N autres… button shown");
+    assert.equal(moreBtn.textContent, "+ 3 autres…");
+
+    // Expand to vertical searchable list
+    moreBtn.click();
+    assert.ok(popover.querySelector('[data-filter-source="eng-mistral"]'), "configured custom engine appears in expanded list");
+    assert.ok(popover.querySelector('[data-filter-source="eng-qwen"]'), "configured local engine appears in expanded list");
+    assert.equal(popover.querySelector('[data-filter-source="relay:chatgpt"]'), null, "implicit relay engine is not duplicated");
+    const searchInput = popover.querySelector(".filter-source-search");
+    assert.ok(searchInput, "search input shown when expanded");
+    assert.ok(popover.querySelector(".filter-source-list"), "vertical scrollable list shown");
+    searchInput.value = "mistral";
+    searchInput.dispatchEvent(new dom.window.Event("input"));
+    const visible = [...popover.querySelectorAll(".filter-source-row")].filter(el => !el.hidden).map(el => el.dataset.filterSource);
+    assert.deepEqual(visible, ["eng-mistral"]);
+
+    // Collapse back to top 5
+    popover.querySelector(".filter-more-link").click();
+    assert.equal(popover.querySelectorAll("[data-filter-source]").length, 5);
+  } finally {
+    globalThis.document = prevDoc;
+    dom.window.close();
+  }
 });
 
 test("the archives page filters the list by source, property, and search together", async t => {
@@ -215,4 +264,14 @@ test("the archives page filters the list by source, property, and search togethe
 
   doc.body.dispatchEvent(new page.KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
   assert.equal(doc.activeElement, field, "'/' shortcut focuses the search input");
+});
+
+test("dateGroupLabel buckets dates chronologically in French", () => {
+  const now = new Date("2026-12-23T15:00:00.000Z");
+  assert.equal(groups.dateGroupLabel("2026-12-23T10:00:00.000Z", now), "Aujourd’hui");
+  assert.equal(groups.dateGroupLabel("2026-12-22T10:00:00.000Z", now), "Hier");
+  assert.equal(groups.dateGroupLabel("2026-12-19T10:00:00.000Z", now), "Cette semaine");
+  assert.equal(groups.dateGroupLabel("2026-12-02T10:00:00.000Z", now), "Ce mois-ci");
+  assert.equal(groups.dateGroupLabel("2026-10-15T10:00:00.000Z", now), "Octobre");
+  assert.equal(groups.dateGroupLabel("2025-11-15T10:00:00.000Z", now), "Novembre 2025");
 });

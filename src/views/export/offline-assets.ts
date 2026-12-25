@@ -2,6 +2,7 @@ import type { ArchivedAttachment, ConversationArchive, Provider } from "../../da
 import { escapeHtml, safeUrl, warning } from "../../shared/utils";
 import { exportHtml, messageHtml } from "./html-exporter";
 import { capturePreview } from "./gemini-preview";
+import type { PartialExcerpt } from "./partial-export";
 
 export interface Asset {
   path: string;
@@ -168,7 +169,7 @@ export async function collectAssets(archive: ConversationArchive, capturePreview
   return Array.from(saved.values());
 }
 
-export function offlineHtml(archive: ConversationArchive): string {
+export function offlineHtml(archive: ConversationArchive, excerpt?: PartialExcerpt): string {
   const paths = new Map(archive.attachments.map(item => [item.originalUrl, item.localPath]));
   const messages = archive.messages.map(message => {
     const template = document.createElement("template");
@@ -211,7 +212,7 @@ export function offlineHtml(archive: ConversationArchive): string {
     if (item.originalUrl) return '<li><a href="' + escapeHtml(item.originalUrl) + '">' + name + '</a> · En ligne uniquement</li>';
     return "<li>" + name + " · Adresse indisponible</li>";
   });
-  const html = exportHtml({ ...archive, messages });
+  const html = exportHtml({ ...archive, messages }, excerpt);
   return list.length ? html.replace("<dialog ", () =>
     "<details><summary>Fichiers et images (" + list.length + ")</summary><ul>" + list.join("") + "</ul></details><dialog ") : html;
 }

@@ -1,5 +1,6 @@
 import type { Engine } from "../../engines/engine";
 import { contextSize } from "../../data/memory";
+import { fileExtension, formatMediaSize, type MediaAttachmentMeta } from "../../shared/media-attachments";
 import { engineGroup, strokeIcon, type StrokeName } from "./who-answers";
 
 /**
@@ -35,6 +36,8 @@ export interface ContextView {
   /** What leaves anyway with the next message, the conversation's own mechanics. */
   automatic?: ContextPart[];
   automaticNote?: string;
+  /** Media and documents currently attached to the draft message, toggleable per engine. */
+  media?: MediaAttachmentMeta[];
   offers: ContextOffer[];
   /** Said when there is nothing to join. */
   noOffer?: string;
@@ -45,6 +48,8 @@ export interface WhoContext {
   load(engine: Engine): Promise<ContextView>;
   /** The blocks joined so far, by id. */
   chosen: string[];
+  /** Attachment ids explicitly excluded for this engine (all attached media are included by default). */
+  excludedMedia?: string[];
 }
 
 /** A block as it is sent: its name, then its text. */
@@ -97,9 +102,62 @@ function section(title: string, note: string | undefined, rows: HTMLElement[], e
  * Fills the tab: the parts as loaded, the offers as boxes. `toggle` keeps the person's choice in the
  * panel's draft; the total under the boxes follows it, against what the moteur reads.
  */
-export function drawContextTab(box: HTMLElement, engine: Engine, view: ContextView, chosen: Set<string>, toggle: () => void): void {
+export function drawContextTab(
+  box: HTMLElement,
+  engine: Engine,
+  view: ContextView,
+  chosen: Set<string>,
+  toggle: () => void,
+  excludedMedia?: Set<string>
+): void {
   const received = section("Déjà reçu", view.receivedNote, view.received.map(partRow), "Rien encore : ce moteur n’a rien reçu ici.");
   const automatic = view.automatic && section("Part avec le prochain message", view.automaticNote, view.automatic.map(partRow), "Seule votre question partira.");
+  let mediaSection: HTMLElement | undefined;
+  if (view.media?.length && excludedMedia) {
+    const mediaList = make("div", "who-context-offers");
+    const mediaSummary = make("p", "who-note who-context-total");
+    const updateMediaSummary = () => {
+      const totalCount = view.media!.length;
+      const includedCount = view.media!.filter(item => !excludedMedia.has(item.id)).length;
+      mediaSummary.textContent = includedCount === 0
+        ? "Aucun média ne sera envoyé à ce moteur."
+        : includedCount === totalCount
+          ? (totalCount === 1 ? "1 média sera envoyé à ce moteur." : totalCount + " médias seront envoyés à ce moteur.")
+          : includedCount + " sur " + totalCount + (includedCount === 1 ? " média sera envoyé à ce moteur." : " médias seront envoyés à ce moteur.");
+    };
+    for (const item of view.media) {
+      const label = make("label", "who-context-offer");
+      const check = make("input");
+      check.type = "checkbox";
+      check.checked = !excludedMedia.has(item.id);
+      check.dataset.kind = "media";
+      check.dataset.mediaId = item.id;
+      check.addEventListener("change", () => {
+        if (check.checked) excludedMedia.delete(item.id);
+        else excludedMedia.add(item.id);
+        updateMediaSummary();
+        toggle();
+      });
+      const ext = fileExtension(item.name).replace(/^\./, "").toUpperCase() || (item.kind === "image" ? "IMAGE" : item.kind === "pdf" ? "PDF" : "TXT");
+      const head = make("span", "who-context-head");
+      head.append(
+        strokeIcon("clip", 14),
+        make("span", "who-context-name", item.name),
+        make("span", "who-context-size", ext + " · " + formatMediaSize(item.sizeBytes))
+      );
+      label.append(check, head);
+      const row = make("div", "who-context-choice");
+      row.append(label);
+      mediaList.append(row);
+    }
+    updateMediaSummary();
+    mediaSection = section(
+      "Médias joints au prochain message",
+      "Décochez les fichiers que ce moteur ne doit pas recevoir (par exemple un modèle sans vision).",
+      [mediaList, mediaSummary],
+      ""
+    );
+  }
   const offers = make("div", "who-context-offers");
   const total = make("p", "who-note who-context-total");
   const room = contextSize(engine, engineGroup(engine) === "local");
@@ -132,5 +190,5 @@ export function drawContextTab(box: HTMLElement, engine: Engine, view: ContextVi
   const join = section("À joindre au prochain message", view.offers.length ? "Chaque bloc part avant votre question, sous son nom." : undefined,
     view.offers.length ? [offers, total] : [], view.noOffer ?? "Rien à joindre pour l’instant.");
   if (view.offers.length) sum();
-  box.replaceChildren(received, ...(automatic ? [automatic] : []), join);
+  box.replaceChildren(received, ...(automatic ? [automatic] : []), ...(mediaSection ? [mediaSection] : []), join);
 }

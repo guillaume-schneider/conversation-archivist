@@ -1,0 +1,155 @@
+/* Media & document picker inside `.relay-box` composers */
+
+.relay-box.media-drop-active {
+  border-color: var(--accent, #2d6a4f);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent, #2d6a4f) 24%, transparent),
+    0 8px 28px color-mix(in oklch, var(--text) 12%, transparent);
+}
+
+.media-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 4px 4px 0;
+}
+
+.media-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle, color-mix(in oklab, var(--text) 4%, transparent));
+  overflow: hidden;
+  max-width: 220px;
+}
+
+.media-item.is-image {
+  width: 62px;
+  height: 62px;
+  padding: 0;
+}
+
+.media-item.is-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.media-item.is-doc {
+  gap: 7px;
+  padding: 6px 26px 6px 8px;
+  min-height: 36px;
+}
+
+.media-item-badge {
+  display: inline-block;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: color-mix(in oklab, var(--accent, #2d6a4f) 14%, transparent);
+  color: var(--accent, #2d6a4f);
+  flex-shrink: 0;
+}
+
+.media-item-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.media-item-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-item-size {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.media-item-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--text) 68%, transparent);
+  color: var(--surface, #fff);
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.media-item-remove:hover:not(:disabled) {
+  background: var(--text);
+}
+
+.media-item.is-doc .media-item-remove {
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.media-item.is-doc .media-item-remove:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--text) 10%, transparent);
+  color: var(--text);
+}
+
+.media-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface, transparent);
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  font: inherit;
+  font-size: 13px;
+}
+
+.media-attach-btn svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+
+.media-attach-btn:hover:not(:disabled),
+.media-attach-btn.has-media {
+  color: var(--text);
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
+}
+
+.media-attach-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.media-attach-count {
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--accent, #2d6a4f);
+}

@@ -24,22 +24,13 @@
     </header>
 
     <main id="list-view">
-      <div class="toolbar">
-        <button id="new-conversation" type="button" title="Pose une première question au moteur choisi : un site, un modèle sur cette machine ou une API. Plusieurs destinataires en font une consultation">+ Nouvelle question</button>
-        <button id="check-all" type="button" title="Ouvre chaque conversation dans une fenêtre à part et compte les messages pas encore archivés, sans rien enregistrer">Vérifier les nouveaux messages</button>
-        <button id="refresh-behind" type="button" hidden>Mettre à jour celles qui ont du nouveau</button>
-        <button id="refresh-all" type="button" title="Ouvre chaque conversation dans une fenêtre à part, la met à jour et la referme">Tout mettre à jour</button>
-        <button id="all-ai" type="button" class="ai-export" title="Toutes les conversations en un seul texte qu’une IA lit bien (pendant une recherche, celles trouvées) : à copier, enregistrer ou donner à une nouvelle conversation" hidden>Format IA</button>
-        <button id="import-folder" type="button">Importer un dossier</button>
-        <button id="import-archive" type="button" title="Le ZIP d’une conversation ou d’un dossier de sauvegarde, ou une session Claude Code (.jsonl, dans ~/.claude/projects)">Importer une archive (ZIP ou .jsonl)</button>
-        <input id="import-directory" type="file" webkitdirectory multiple hidden />
-        <button id="repair-chatgpt" type="button" title="Choisir le fichier conversations.json de l’export ChatGPT pour vérifier et réparer les archives de la bibliothèque">Réparer avec un export ChatGPT</button>
-        <input id="repair-reference" type="file" accept=".json,application/json" hidden />
-        <input id="import-file" type="file" accept=".zip,application/zip,.jsonl" multiple hidden />
-      </div>
+      <input id="import-directory" type="file" webkitdirectory multiple hidden />
+      <input id="repair-reference" type="file" accept=".json,application/json" hidden />
+      <input id="import-file" type="file" accept=".zip,application/zip,.jsonl" multiple hidden />
       <p id="status" role="status"></p>
       <div class="shelf">
         <nav id="folders" aria-label="Dossiers">
+          <button id="new-conversation" type="button" title="Pose une première question au moteur choisi : un site, un modèle sur cette machine ou une API. Plusieurs destinataires en font une consultation">+ Nouvelle question</button>
           <ul id="folder-list"></ul>
           <button id="new-folder" type="button">+ Nouveau dossier</button>
           <section id="tag-section" aria-labelledby="tag-heading" hidden>
@@ -75,8 +66,30 @@
               <div id="filter-popover" class="filter-popover" role="dialog" aria-label="Filtrer les archives" hidden></div>
             </div>
             <span id="search-count" aria-live="polite"></span>
-            <button id="select-mode" type="button" aria-pressed="false" aria-controls="archives" title="Cocher des conversations pour les ranger, taguer, mettre à jour, exporter ou supprimer ensemble">Sélectionner</button>
-            <button id="gather" type="button" title="Les brins affichés en un seul texte, groupés par étiquette : à copier, enregistrer ou donner à une nouvelle conversation" hidden>Composer un folio</button>
+            <div class="search-bar-end">
+              <button id="refresh-behind" type="button" class="list-action" hidden>Mettre à jour celles qui ont du nouveau</button>
+              <details id="refresh-menu" class="toolbar-menu">
+                <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg><span>Mettre à jour</span><span class="caret" aria-hidden="true">▾</span></summary>
+                <div class="toolbar-dropdown" role="menu">
+                  <button id="check-all" type="button" role="menuitem" title="Ouvre chaque conversation dans une fenêtre à part et compte les messages pas encore archivés, sans rien enregistrer">Vérifier les nouveaux messages</button>
+                  <button id="refresh-all" type="button" role="menuitem" title="Ouvre chaque conversation dans une fenêtre à part, la met à jour et la referme">Tout mettre à jour</button>
+                  <hr />
+                  <button id="check-integrity" type="button" role="menuitem" title="Analyse les archives en local, compare avec le site et propose un rapport avant réparation">Vérifier l’intégrité…</button>
+                </div>
+              </details>
+              <details class="toolbar-menu">
+                <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg><span>Importer</span><span class="caret" aria-hidden="true">▾</span></summary>
+                <div class="toolbar-dropdown" role="menu">
+                  <button id="import-folder" type="button" role="menuitem">Importer un dossier</button>
+                  <button id="import-archive" type="button" role="menuitem" title="Le ZIP d’une conversation ou d’un dossier de sauvegarde, ou une session Claude Code (.jsonl, dans ~/.claude/projects)">Importer une archive (ZIP ou .jsonl)</button>
+                  <button id="all-ai" type="button" class="ai-export" role="menuitem" title="Toutes les conversations en un seul texte qu’une IA lit bien (pendant une recherche, celles trouvées) : à copier, enregistrer ou donner à une nouvelle conversation" hidden>Format IA</button>
+                  <hr />
+                  <button id="repair-chatgpt" type="button" role="menuitem" title="Choisir le fichier conversations.json de l’export ChatGPT pour vérifier et réparer les archives de la bibliothèque">Réparer avec un export ChatGPT</button>
+                </div>
+              </details>
+              <button id="select-mode" type="button" aria-pressed="false" aria-controls="archives" title="Cocher des conversations pour les ranger, taguer, mettre à jour, exporter ou supprimer ensemble">Sélectionner</button>
+              <button id="gather" type="button" title="Les brins affichés en un seul texte, groupés par étiquette : à copier, enregistrer ou donner à une nouvelle conversation" hidden>Composer un folio</button>
+            </div>
           </div>
           <div id="active-filters" class="active-filters" role="group" aria-label="Filtres actifs" hidden></div>
           <div id="label-filter" class="label-filter" role="group" aria-label="Filtrer par étiquette" hidden></div>
@@ -111,7 +124,6 @@
 
     <main id="settings-view" class="settings" aria-labelledby="settings-title" hidden>
       <div class="settings-head">
-        <a id="settings-back" class="settings-back" href="?">← Mes archives</a>
         <h2 id="settings-title">Paramètres</h2>
       </div>
       <p id="settings-status" role="status"></p>
@@ -122,6 +134,7 @@
           <a href="#sauvegarde" data-pane="sauvegarde"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z"/><path d="M4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span><b>Sauvegarde</b><small>Copie et synchronisation</small></span></a>
           <a href="#analyste" data-pane="analyste"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg><span><b>Analyste</b><small>Bilans et dialogues</small></span></a>
           <a href="#affichage" data-pane="affichage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 13h8M8 16h5"/></svg><span><b>Affichage</b><small>La liste des conversations</small></span></a>
+          <a href="#plugins" data-pane="plugins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a2.5 2.5 0 0 1 2.5 2.5V7H18a2 2 0 0 1 2 2v3.5h-1.5a2.5 2.5 0 0 0 0 5H20V20a1 1 0 0 1-1 1h-3.5v-1.5a2.5 2.5 0 0 0-5 0V21H5a1 1 0 0 1-1-1v-3.5h1.5a2.5 2.5 0 0 0 0-5H4V9a2 2 0 0 1 2-2h3.5V5.5A2.5 2.5 0 0 1 12 3z"/></svg><span><b>Plugins</b><small>Extensions, packs et thèmes</small></span></a>
         </nav>
 
         <div class="settings-panes">
@@ -216,6 +229,17 @@
               <p>Ce que montre chaque conversation de la liste, et dans quel ordre. Gardé pour ce navigateur.</p>
             </header>
             <div class="list-prefs">
+              <h4 class="pane-sub">Langue</h4>
+              <div class="setting-list">
+                <div class="setting">
+                  <div class="setting-text"><label class="setting-label" for="app-language">Langue de l’interface</label></div>
+                  <select id="app-language" class="setting-control">
+                    <option value="fr">Français</option>
+                    <option value="en">English</option>
+                    <option value="auto">Automatique (navigateur)</option>
+                  </select>
+                </div>
+              </div>
               <h4 class="pane-sub">Sur chaque ligne</h4>
               <div id="list-shown" class="list-shown setting-list" role="group" aria-label="Informations affichées"></div>
               <h4 class="pane-sub">Disposition</h4>
@@ -241,6 +265,14 @@
               </div>
               <button id="list-reset" type="button">Rétablir l’affichage par défaut</button>
             </div>
+          </section>
+
+          <section id="pane-plugins" class="settings-pane" data-pane="plugins" aria-labelledby="settings-plugins-title" hidden>
+            <header class="pane-head">
+              <h3 id="settings-plugins-title">Plugins</h3>
+              <p>Gérez les extensions actives, importez des packs déclaratifs et des thèmes CSS sans aucun script tiers.</p>
+            </header>
+            <div id="plugin-settings" class="plugin-settings"></div>
           </section>
         </div>
       </div>
@@ -323,6 +355,7 @@
       </div>
     </dialog>
     <dialog id="gather-dialog" class="gather"></dialog>
+    <dialog id="integrity-dialog" class="integrity-dialog"></dialog>
     <div id="move-menu" role="menu" aria-label="Ranger dans" hidden></div>
     <datalist id="known-tags"></datalist>
 
@@ -368,10 +401,12 @@
       <li class="archive">
         <label class="pick" title="Sélectionner (Maj + clic : jusqu’à celle-ci)"><input type="checkbox" /></label>
         <div class="archive-main">
-          <span class="provider"></span>
-          <span class="folder-chip" hidden><span class="dot" aria-hidden="true"></span><span class="name"></span></span>
           <h2><button class="title" type="button"></button><button class="rename" type="button" aria-label="Renommer" title="Renommer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16z"/><path d="m14 6 4 4"/></svg></button></h2>
-          <div class="tags"></div>
+          <div class="row-labels">
+            <span class="provider"></span>
+            <span class="folder-chip" hidden><span class="dot" aria-hidden="true"></span><span class="name"></span></span>
+            <div class="tags"></div>
+          </div>
           <p class="figures"></p>
           <p class="dates"></p>
           <p class="refresh-status" hidden></p>
@@ -396,6 +431,7 @@
                 </select>
                 <button class="download" type="button">Exporter</button>
               </span>
+              <button class="check-integrity" type="button">Vérifier l’intégrité…</button>
               <a class="source" target="_blank" rel="noopener noreferrer">Conversation d’origine ↗</a>
             </div>
           </details>

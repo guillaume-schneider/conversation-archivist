@@ -5,7 +5,7 @@ import { loadModule } from "./bundle.mjs";
 
 const { getAdapter } = await loadModule("capture/adapter-registry");
 const { conversationKey } = await loadModule("data/conversation-key");
-const { readMenu, pickers, relayConnection, relaySend, relayModels, relayChoosePower } = await loadModule("capture/relay");
+const { readMenu, pickers, relayConnection, relaySend, relayModels, relayChoosePower } = await loadModule("plugins/web-relay/content/relay.ts");
 const { validTurn } = await loadModule("sync/consultations");
 
 const cases = [

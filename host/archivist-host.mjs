@@ -12,10 +12,10 @@ import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "nod
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { detectAgents, startAgentChat } from "./agent-runner.mjs";
+import { agentStatus, configureAgentMcp, detectAgents, discoverAgentModels, launchAgentLogin, startAgentChat, startAgentInstall } from "./agent-runner.mjs";
 
-/** 2: places, setRoot, browse and copies. 3: agentSessions and agentRead. 4: chatModels, chatStart, chatRead and chatStop. 6: chatStart's reasoningEffort. 7: chatStart's numCtx, Ollama asked by its own API. 8: Codex CLI in agentSessions and agentRead. 9: agentDetect and agentChatStart (CLI agents as engines). */
-export const VERSION = 9;
+/** 2: places, setRoot, browse and copies. 3: agentSessions and agentRead. 4: chatModels, chatStart, chatRead and chatStop. 6: chatStart's reasoningEffort. 7: chatStart's numCtx, Ollama asked by its own API. 8: Codex CLI in agentSessions and agentRead. 9: agentDetect and agentChatStart (CLI agents as engines). 10: agentStatus, agentInstall, agentLogin, agentMcp. */
+export const VERSION = 10;
 export const FOLDER_NAME = "Conversation Archivist";
 const CHUNK = 600 * 1024; // 800 KB once in base64: under the 1 MB reply limit.
 
@@ -502,6 +502,16 @@ export async function handle(root, request, config = CONFIG) {
       return chatStart(request);
     case "agentDetect":
       return detectAgents();
+    case "agentStatus":
+      return agentStatus();
+    case "agentModels":
+      return discoverAgentModels(request.cli);
+    case "agentInstall":
+      return startAgentInstall(chats, () => String(nextChat++), request);
+    case "agentLogin":
+      return launchAgentLogin(request);
+    case "agentMcp":
+      return configureAgentMcp(request);
     case "agentChatStart":
       return startAgentChat(chats, () => String(nextChat++), request, { defaultRoot: root });
     case "chatRead":

@@ -93,11 +93,25 @@ test("one consultation row covers its providers and analyst, and opens an addres
   assert.deepEqual(titles(doc), ["Mon comparatif", "Source 4"]);
   assert.equal(find("#view-archives .count").textContent, "2");
   assert.equal(find('.folder-link[data-folder=""] .count').textContent, "2");
+  const mode = find("#select-mode");
+  mode.click();
+  assert.equal(find(".source-rows").hidden, false);
+  mode.click();
+  assert.equal(find(".source-rows").hidden, true);
+  assert.equal(find(".show-sources").getAttribute("aria-expanded"), "false");
   find(".show-sources").click();
   assert.equal(doc.querySelectorAll(".source-rows .archive").length, 4);
+  mode.click();
+  mode.click();
+  assert.equal(find(".source-rows").hidden, false, "a manually expanded consultation stays expanded");
+  find(".show-sources").click();
+  mode.click();
   find("#search").value = "salut";
   find("#search").dispatchEvent(new page.Event("input"));
   await until(() => find("#search-count").textContent.includes("2 archives"), "grouped matches");
+  assert.equal(find(".source-rows").hidden, false, "expanded after the list is redrawn during selection");
+  page.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(find(".source-rows").hidden, true, "leaving selection collapses the redrawn consultation");
   find(".consultation-row .title").click();
   await until(() => find("#consultation-view"), "reader");
   assert.equal(page.location.search, "?consultation=group");
@@ -232,7 +246,7 @@ test("a consultation is renamed, tagged and filed as a conversation is: its own 
   assert.match(rows[0].folderId, /^[\w-]+$/);
 });
 
-test("the Analyste's conversation is listed with the one it analyses", async t => {
+test("the Analyste's conversation is not listed on its own and rows stay uncluttered", async t => {
   const factory = new IDBFactory();
   const { page, doc, toWorker, start } = library(t, factory);
   page.scrollTo = () => {};
@@ -255,10 +269,7 @@ test("the Analyste's conversation is listed with the one it analyses", async t =
   start();
   await until(() => doc.querySelector(".archive .title"), "list");
   assert.deepEqual(titles(doc), ["Projet long"]);
-  const analyst = rowIn(doc, "Projet long").querySelector(".analyst-thread");
-  assert.equal(analyst.textContent, "✧ Analyste · 1 question");
-  analyst.click();
-  await until(() => !doc.getElementById("reader").hidden, "the Analyste's conversation opened");
+  assert.equal(rowIn(doc, "Projet long").querySelector(".analyst-thread"), null);
 });
 
 test("several conversations are ticked, Shift ticking those between, and filed, tagged, exported or deleted at once", async t => {

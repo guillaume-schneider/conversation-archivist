@@ -12,8 +12,7 @@ import { captureVersion } from "./capture-version";
 import { inlineFavicons } from "./favicons";
 import { mergeArchive, sweepEnd } from "../data/merge";
 import type { PreparationResult } from "./types";
-import { relayDiagnose } from "./diagnose";
-import { relayChooseModel, relayChoosePower, relayConnection, relayModels, relaySend, relayState } from "./relay";
+import { dispatchContentPluginMessage } from "../plugins/content-host";
 import {
   SCHEMA_VERSION,
   type AnalyzeResult,
@@ -41,13 +40,7 @@ type RequestMessage =
   | { type: "ARCHIVIST_EXPORT" | "ARCHIVIST_START"; options: ExportOptions }
   | { type: "ARCHIVIST_STATUS" }
   | { type: "ARCHIVIST_STOP"; id: string }
-  | { type: "ARCHIVIST_RELAY_SEND"; text: string }
-  | { type: "ARCHIVIST_RELAY_STATE" }
-  | { type: "ARCHIVIST_RELAY_CONNECTION" }
-  | { type: "ARCHIVIST_RELAY_MODELS" }
-  | { type: "ARCHIVIST_RELAY_MODEL"; label: string }
-  | { type: "ARCHIVIST_RELAY_POWER"; label: string; index: number }
-  | { type: "ARCHIVIST_RELAY_DIAGNOSE" };
+  | { type: string; [key: string]: unknown };
 
 const isolatedWindow = window as Window & { archivistListenerInstalled?: boolean };
 if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
@@ -68,32 +61,6 @@ if (!isolatedWindow.archivistListenerInstalled && getAdapter()) {
 
 async function handleMessage(message: RequestMessage) {
   if (message.type === "ARCHIVIST_ANALYZE") return analyze();
-  if (message.type === "ARCHIVIST_RELAY_CONNECTION") {
-    const adapter = getAdapter();
-    if (!adapter) throw new Error("Page non prise en charge.");
-    return relayConnection(adapter.provider);
-  }
-  if (message.type === "ARCHIVIST_RELAY_DIAGNOSE") {
-    const adapter = getAdapter();
-    if (!adapter) throw new Error("Page non prise en charge.");
-    return { report: await relayDiagnose(adapter.provider, () => adapter.extractMessages()) };
-  }
-  if (message.type === "ARCHIVIST_RELAY_MODELS" || message.type === "ARCHIVIST_RELAY_MODEL" || message.type === "ARCHIVIST_RELAY_POWER") {
-    const adapter = getAdapter();
-    if (!adapter) throw new Error("Page non prise en charge.");
-    if (message.type === "ARCHIVIST_RELAY_MODELS") return relayModels(adapter.provider);
-    if (message.type === "ARCHIVIST_RELAY_POWER") return { current: await relayChoosePower(adapter.provider, message.label, message.index) ?? null };
-    return { current: await relayChooseModel(adapter.provider, message.label) ?? null };
-  }
-  if (message.type === "ARCHIVIST_RELAY_SEND" || message.type === "ARCHIVIST_RELAY_STATE") {
-    const adapter = getAdapter();
-    if (!adapter) throw new Error("Page non prise en charge.");
-    if (message.type === "ARCHIVIST_RELAY_STATE") {
-      return relayState(adapter.provider, () => adapter.extractMessages(), conversationKey(adapter.provider, location.href));
-    }
-    if (controller) throw new Error("Une mise à jour est en cours dans cet onglet.");
-    return relaySend(adapter.provider, message.text, async () => (await adapter.extractMessages()).length);
-  }
   if (message.type === "ARCHIVIST_STATUS" || message.type === "ARCHIVIST_STOP") {
     if (!job || jobUrl !== location.href) return null;
     if (message.type === "ARCHIVIST_STOP" && message.id === job.id && job.phase === "collecting") {
@@ -103,17 +70,28 @@ async function handleMessage(message: RequestMessage) {
     return job;
   }
   if (message.type === "ARCHIVIST_EXPORT" || message.type === "ARCHIVIST_START") {
+    const options = message.options as ExportOptions;
     if (controller) throw new Error("Un export est déjà en cours dans cet onglet.");
     jobUrl = location.href;
     job = {
-      id: crypto.randomUUID(), count: 0, phase: message.options.mode === "fast" ? "saving" : "collecting",
-      ...(message.options.destination ? { destination: message.options.destination } : {})
+      id: crypto.randomUUID(), count: 0, phase: options.mode === "fast" ? "saving" : "collecting",
+      ...(options.destination ? { destination: options.destination } : {})
     };
     controller = new AbortController();
-    const task = runJob(message.options, job, controller.signal);
+    const task = runJob(options, job, controller.signal);
     if (message.type === "ARCHIVIST_EXPORT") return task;
     void task.catch(() => {}); // Failure is reported by the next status request.
     return job;
+  }
+  const adapter = getAdapter();
+  if (adapter) {
+    const handled = dispatchContentPluginMessage(message, {
+      provider: adapter.provider,
+      extractMessages: () => adapter.extractMessages(),
+      conversationKey: () => conversationKey(adapter.provider, location.href),
+      isExportRunning: () => Boolean(controller)
+    });
+    if (handled !== undefined) return handled;
   }
   throw new Error("Message inconnu.");
 }
@@ -122,6 +100,8 @@ async function runJob(options: ExportOptions, current: ExportJob, signal: AbortS
   try {
     current.result = options.destination === "library"
       ? await archiveConversation(options, current, signal)
+      : options.destination === "inspect"
+      ? await inspectConversation(options, current, signal)
       : await exportConversation(options, current, signal);
     current.phase = "done";
     return current.result;
@@ -133,6 +113,17 @@ async function runJob(options: ExportOptions, current: ExportJob, signal: AbortS
     controller = undefined;
     watchJobEnd();
   }
+}
+
+async function inspectConversation(options: ExportOptions, current: ExportJob, signal: AbortSignal): Promise<ExportResult> {
+  const { archive, coverage } = await captureConversation(options, current, signal);
+  return {
+    coverage,
+    messageCount: archive.messages.length,
+    fileNames: [],
+    warnings: archive.diagnostics.warnings,
+    captured: archive
+  };
 }
 
 async function analyze(): Promise<AnalyzeResult> {
@@ -159,6 +150,17 @@ interface Capture {
   archive: ConversationArchive;
   coverage: ExportCoverage;
   preparation: PreparationResult;
+  /** The page was drawn all along the read: see shownNow. */
+  shown: boolean;
+}
+
+/**
+ * Whether the browser draws this page. Read here, in the content script's own world, it is the
+ * browser's answer: capture/page-visible.ts tells the site a window behind is visible, not us.
+ * A page not drawn mounts no more turns as the read scrolls: it stalls as if at the thread's start.
+ */
+function shownNow(): boolean {
+  return document.visibilityState === "visible";
 }
 
 async function captureConversation(
@@ -169,11 +171,14 @@ async function captureConversation(
 ): Promise<Capture> {
   const adapter = getAdapter();
   if (!adapter) throw new Error("Page non prise en charge.");
+  let shown = shownNow();
   const preparation = await adapter.preparePage(options.mode, { signal, ...(reached ? { reached } : {}), progress(count) {
     checkLocation();
     current.count = count;
+    shown &&= shownNow();
   } });
   checkLocation();
+  shown &&= shownNow();
   current.phase = "saving";
   const conversation = await adapter.extractConversationMetadata();
   const version = captureVersion(adapter.provider);
@@ -241,7 +246,7 @@ async function captureConversation(
     reason: signal.aborted ? "Collecte arrêtée à votre demande." : preparation.reason ?? "Export des messages déjà chargés."
   };
   diagnostics.coverage = coverage;
-  return { archive: { ...archiveWithoutDiagnostics, diagnostics }, coverage, preparation };
+  return { archive: { ...archiveWithoutDiagnostics, diagnostics }, coverage, preparation, shown };
 }
 
 function checkLocation(): void {
@@ -281,18 +286,26 @@ async function archiveConversation(options: ExportOptions, current: ExportJob, s
   const key = conversationKey(adapter.provider, location.href);
   if (!key) throw new Error("Cette page n’a pas encore d’adresse de conversation. Envoyez un premier message, puis réessayez.");
   const previous = (await library<{ archive: StoredArchive | null }>({ type: "ARCHIVIST_LIBRARY_READ", key })).archive ?? undefined;
-  const reached = previous ? sweepEnd(previous) : undefined;
+  // Stopping at the archived messages leaves any hole above or between them: only an archive
+  // known to hold the thread from its start may stop there. Others are read whole, once.
+  const reached = previous?.readFromStart ? sweepEnd(previous) : undefined;
   const mode = previous ? "complete" : options.mode;
   current.phase = mode === "fast" ? "saving" : "collecting";
-  const { archive: capture, coverage, preparation } = await captureConversation({ ...options, mode }, current, signal, reached);
-  // Without a shared message, a capture may only replace the archive if it spans the whole thread.
-  const spansThread = mode === "complete" && !signal.aborted && !preparation.warnings.includes("FULL_SCROLL_LIMIT_REACHED");
+  const { archive: capture, coverage, preparation, shown } = await captureConversation({ ...options, mode }, current, signal, reached);
+  // Without a shared message, a capture may only replace the archive if the adapter confirmed
+  // it reached the thread's start. A sweep that stopped because nothing older loaded
+  // (FULL_HISTORY_UNCONFIRMED: Gemini in a window behind, a slow network) holds only the newest
+  // messages: taken as the whole thread, it superseded the whole archive.
+  const spansThread = mode === "complete" && !signal.aborted && preparation.completed;
   const now = new Date().toISOString();
   const merged = mergeArchive(previous, capture, key, now, spansThread);
   if (!merged) {
-    throw new Error("Aucun message en commun avec l’archive existante : mise à jour annulée. Relancez-la sans l’arrêter.");
+    throw new Error("Mise à jour annulée, archive intacte : le site n’a chargé aucun des messages déjà archivés. Relancez-la, la conversation affichée.");
   }
   const { archive } = merged;
+  // Only if the page was drawn all along: in a window covered by others, the site stops
+  // mounting turns, and the sweep stalls where it stands, as if at the thread's start.
+  if (preparation.startReached && !signal.aborted && shown) archive.readFromStart = now;
   const failures: DiagnosticWarning[] = [];
   let remaining = 100 * 1024 * 1024;
   let filesSaved = 0;
@@ -335,6 +348,7 @@ async function archiveConversation(options: ExportOptions, current: ExportJob, s
       edited: merged.edited,
       superseded: merged.superseded,
       refreshed: merged.refreshed,
+      restored: merged.restored,
       imagesSaved,
       filesSaved,
       filesFailed: failures.length,

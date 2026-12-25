@@ -146,7 +146,7 @@ test("tags are added from the list, filter it, and are renamed or removed on eve
   field.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await until(() => tagsOf(doc).join() === "#Config2", () => "renamed: " + tagsOf(doc));
   assert.equal(new URLSearchParams(page.location.search).get("tag"), "Config");
-  await until(() => doc.querySelectorAll(".archive").length === 2, "still filtered");
+  await until(() => doc.querySelectorAll(".archive").length === 2 && pills(rowIn(doc, "Plan de migration")).join() === "#Config", "still filtered");
   assert.deepEqual(pills(rowIn(doc, "Plan de migration")), ["#Config"]);
 
   // Deleted from the sidebar: gone everywhere, the filter too.

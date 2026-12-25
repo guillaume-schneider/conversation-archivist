@@ -1,0 +1,178 @@
+/* Visual polish for the archive list: chronological headers, generous breathing room,
+   soft rounded hover states, refined label hierarchy, and right-aligned tabular figures & dates. */
+
+.date-group {
+  margin: 18px 0 4px;
+  padding: 0 16px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  list-style: none;
+  user-select: none;
+}
+#archives > .date-group:first-child { margin-top: 6px; }
+
+#archives > .archive {
+  padding: 12px 16px;
+  border-bottom: 1px solid color-mix(in oklch, var(--border) 55%, transparent);
+  border-radius: 8px;
+  transition: background-color .12s ease, border-color .12s ease;
+}
+#archives.compact > .archive { padding: 8px 14px; }
+#archives > .archive:hover,
+#archives > .archive:has(+ .archive:hover),
+#archives > .archive:has(+ .date-group),
+#archives > .archive:last-child {
+  border-bottom-color: transparent;
+}
+#archives > .archive[data-color] {
+  border-top-left-radius: 3px;
+  border-bottom-left-radius: 3px;
+}
+
+/* Title first, badges subtle and refined underneath. */
+.archive .title {
+  color: var(--text-strong);
+  transition: color .12s ease;
+}
+.row-labels { gap: 6px; margin-top: 5px; }
+.row-labels > .provider,
+.row-labels > .folder-chip {
+  padding: 1px 8px;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.5;
+  opacity: .92;
+  transition: opacity .12s ease, filter .12s ease;
+}
+.row-labels > .provider .provider-icon { width: 13px; height: 13px; }
+.row-labels > .folder-chip[data-color] .dot { width: 12px; height: 10px; }
+.archive:hover .row-labels > :is(.provider, .folder-chip) { opacity: 1; }
+
+/* Right-aligned, vertically balanced figures and dates on wide screens. */
+@container archive-list (min-width: 900px) {
+  .archive-main > .figures {
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: end;
+    text-align: right;
+    font-size: 12.5px;
+    color: var(--text-muted);
+  }
+  .archive-main > .refresh-status:not([hidden]) {
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: end;
+  }
+  .archive-main > .dates {
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: end;
+    text-align: right;
+    padding-top: 0;
+  }
+  .dates .updated { font-size: 13px; color: var(--text); }
+  .dates .created { margin-top: 2px; font-size: 11.5px; color: var(--text-muted); opacity: .72; }
+}
+
+/* Persistent top bar (.masthead) with the scrollbar confined cleanly below it on every page. */
+body:has(> #list-view:not([hidden])),
+body:has(> #settings-view:not([hidden])),
+body:has(> #reader:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+body:has(> #list-view:not([hidden])) > .masthead,
+body:has(> #settings-view:not([hidden])) > .masthead,
+body:has(> #reader:not([hidden])) > .masthead {
+  flex: none;
+  width: 100%;
+  margin: 0;
+  background: var(--bg);
+  z-index: 6;
+}
+main#list-view:not([hidden]),
+main#settings-view:not([hidden]) {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+/* Reader: .reader-bar stays pinned right under .masthead, and only #reader-content scrolls below it. */
+section#reader:not([hidden]) {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+section#reader:not([hidden]) > .reader-bar {
+  position: static;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  z-index: 4;
+}
+section#reader:not([hidden]) > #reader-content {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+body:has(> #reader:not([hidden])) :is(#reader-analyst.reader-analyst, #reader-memory.reader-memory) {
+  grid-column: 2;
+  grid-row: 2;
+  position: static;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Sleek, unobtrusive custom scrollbar across all pages, panels, and dialogs. */
+@media (forced-colors: none) {
+  :is(main#list-view, main#settings-view, #reader-content, .integrity-list, #move-menu, .memory-body) {
+    --list-thumb: color-mix(in oklab, var(--text-muted) 28%, transparent);
+    --list-thumb-hover: color-mix(in oklab, var(--accent) 68%, transparent);
+    scrollbar-color: var(--list-thumb) transparent;
+    scrollbar-width: thin;
+  }
+  @supports selector(::-webkit-scrollbar) {
+    :is(main#list-view, main#settings-view, #reader-content, .integrity-list, #move-menu, .memory-body) {
+      scrollbar-color: auto;
+      scrollbar-width: auto;
+    }
+    :is(main#list-view, main#settings-view, #reader-content, .integrity-list, #move-menu, .memory-body)::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+    :is(main#list-view, main#settings-view, #reader-content, .integrity-list, #move-menu, .memory-body)::-webkit-scrollbar-track,
+    :is(main#list-view, main#settings-view, #reader-content, .integrity-list, #move-menu, .memory-body)::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    :is(main#list-view, main#settings-view, #reader-content, .integrity-list, #move-menu, .memory-body)::-webkit-scrollbar-button {
+      display: none;
+    }
+    :is(main#list-view, main#settings-view, #reader-content, .integrity-list, #move-menu, .memory-body)::-webkit-scrollbar-thumb {
+      border: 3px solid transparent;
+      border-radius: 999px;
+      background: var(--list-thumb) padding-box;
+      min-height: 40px;
+    }
+    :is(main#list-view, main#settings-view, #reader-content, .integrity-list, #move-menu, .memory-body)::-webkit-scrollbar-thumb:hover,
+    :is(main#list-view, main#settings-view, #reader-content, .integrity-list, #move-menu, .memory-body)::-webkit-scrollbar-thumb:active {
+      border-width: 2px;
+      background: var(--list-thumb-hover) padding-box;
+    }
+  }
+}

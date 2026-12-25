@@ -4,6 +4,7 @@ import { exportHtml } from "./html-exporter";
 import { exportJson } from "./json-exporter";
 import { exportMarkdown } from "./markdown-exporter";
 import { collectAssets, offlineHtml, type Asset } from "./offline-assets";
+import type { PartialExcerpt } from "./partial-export";
 
 export interface ZipEntry {
   path: string;
@@ -17,21 +18,21 @@ const encoder = new TextEncoder();
  * fetched (the library's copies, whose attachments carry their localPath).
  */
 export async function exportZip(
-  archive: ConversationArchive, rootName: string, offline = false, stored?: Asset[], capturePreviews = false, extra: ZipEntry[] = []
+  archive: ConversationArchive, rootName: string, offline = false, stored?: Asset[], capturePreviews = false, extra: ZipEntry[] = [], excerpt?: PartialExcerpt
 ): Promise<Uint8Array> {
-  return writeStoredZip([...await zipEntries(archive, rootName, offline, stored, capturePreviews), ...extra]);
+  return writeStoredZip([...await zipEntries(archive, rootName, offline, stored, capturePreviews, excerpt), ...extra]);
 }
 
 /** The entries of one conversation's ZIP, under `rootName`: several fit in one ZIP. */
-export async function zipEntries(archive: ConversationArchive, rootName: string, offline = false, stored?: Asset[], capturePreviews = false): Promise<ZipEntry[]> {
+export async function zipEntries(archive: ConversationArchive, rootName: string, offline = false, stored?: Asset[], capturePreviews = false, excerpt?: PartialExcerpt): Promise<ZipEntry[]> {
   const root = rootName.replace(/\/+$/, "");
   const assets = stored ?? (offline ? await collectAssets(archive, capturePreviews) : []);
   offline ||= Boolean(stored);
   const entries: ZipEntry[] = [
     ...assets.map(asset => ({ path: root + "/" + asset.path, data: asset.data })),
-    textEntry(`${root}/conversation.json`, exportJson(archive)),
-    textEntry(`${root}/conversation.md`, exportMarkdown(archive)),
-    textEntry(`${root}/conversation.html`, offline ? offlineHtml(archive) : exportHtml(archive)),
+    textEntry(`${root}/conversation.json`, exportJson(archive, excerpt)),
+    textEntry(`${root}/conversation.md`, exportMarkdown(archive, excerpt)),
+    textEntry(`${root}/conversation.html`, offline ? offlineHtml(archive, excerpt) : exportHtml(archive, excerpt)),
     textEntry(`${root}/metadata.json`, JSON.stringify(archive.conversation, null, 2)),
     textEntry(`${root}/sources.json`, JSON.stringify(archive.sources, null, 2)),
     textEntry(`${root}/attachments.json`, JSON.stringify(archive.attachments, null, 2)),

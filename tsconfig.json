@@ -10,7 +10,10 @@
     "exactOptionalPropertyTypes": true,
     "skipLibCheck": true,
     "isolatedModules": true,
-    "types": ["chrome", "node"]
+    "types": ["chrome", "node"],
+    "paths": {
+      "@brinfolio/core/*": ["./src/*"]
+    }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "plugins", "vite.config.ts"]
 }

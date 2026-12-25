@@ -1,0 +1,400 @@
+/* « Paramètres → Plugins »: aligned with engine-settings.css and Brinfolio tokens.css. */
+
+.plugin-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.plugin-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.plugin-count {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+
+.plugin-import-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 15px;
+  color: white;
+  background: var(--accent-solid);
+  border: 1px solid var(--accent-solid);
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background .12s;
+}
+
+.plugin-import-btn:hover {
+  background: var(--accent-solid-hover);
+}
+
+.plugin-import-btn:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Screen-reader live region; visible feedback is shown via bottom-left toast (toast.ts). */
+.plugin-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Filter chips */
+.plugin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.plugin-filters[hidden] {
+  display: none;
+}
+
+.plugin-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .12s, border-color .12s, color .12s;
+}
+
+.plugin-filter:hover {
+  background: var(--hover);
+  color: var(--text-strong);
+}
+
+.plugin-filter.is-selected {
+  color: var(--accent);
+  background: var(--accent-wash);
+  border-color: var(--accent-line);
+}
+
+.plugin-filter-count {
+  font-size: 11px;
+  opacity: .78;
+}
+
+.plugin-section-title {
+  margin: 8px 0 0;
+}
+
+/* Plugin cards */
+.plugin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plugin-item {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  transition: border-color .12s, opacity .12s;
+}
+
+.plugin-item:hover {
+  border-color: var(--border-strong);
+}
+
+.plugin-item.is-disabled {
+  background: var(--sunken);
+  opacity: .76;
+}
+
+.plugin-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--text-muted);
+  background: var(--sunken);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.plugin-icon.is-active {
+  color: var(--accent);
+  background: var(--accent-wash);
+  border-color: transparent;
+}
+
+.plugin-text {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.plugin-head {
+  display: flex;
+  align-items: center;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+}
+
+.plugin-name {
+  color: var(--text-strong);
+  font-weight: 600;
+  font-size: 14.5px;
+}
+
+.plugin-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.plugin-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.plugin-state.is-on {
+  color: var(--accent);
+}
+
+.plugin-state.is-on::before {
+  background: var(--accent-solid);
+}
+
+.plugin-tag {
+  padding: 1px 8px;
+  color: var(--text-muted);
+  background: var(--sunken);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.plugin-tag[data-tone="ok"] {
+  color: var(--accent);
+  background: var(--accent-wash);
+  border-color: transparent;
+}
+
+.plugin-tag[data-tone="info"] {
+  color: var(--info);
+  background: var(--info-wash);
+  border-color: transparent;
+}
+
+.plugin-tag[data-tone="warn"] {
+  color: var(--warning);
+  background: var(--warning-wash);
+  border-color: transparent;
+}
+
+.plugin-detail {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.plugin-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.plugin-meta-line {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.plugin-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 2px;
+  flex-shrink: 0;
+}
+
+.plugin-delete {
+  padding: 5px 10px;
+  color: var(--text-muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.plugin-delete:hover {
+  color: var(--danger);
+  background: var(--danger-wash);
+  border-color: var(--danger-line);
+}
+
+.plugin-empty {
+  padding: 18px 16px;
+  color: var(--text-muted);
+  font-size: 13.5px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+}
+
+.plugin-empty p {
+  margin: 0;
+}
+
+/* Drag-and-drop zone & starter templates */
+.plugin-dropzone {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  background: var(--sunken);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 12px;
+  transition: background .12s, border-color .12s;
+}
+
+.plugin-dropzone.is-dragover {
+  background: var(--accent-wash);
+  border-color: var(--accent-line);
+}
+
+.plugin-drop-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-muted);
+}
+
+.plugin-drop-main svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.plugin-drop-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.plugin-drop-text strong {
+  color: var(--text-strong);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.plugin-drop-text span {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.plugin-templates {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.plugin-templates-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.plugin-template-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  color: var(--text-strong);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.plugin-template-btn:hover {
+  background: var(--hover);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.plugin-keynote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.plugin-keynote svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .plugin-item {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+  .plugin-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plugin-item,
+  .plugin-import-btn,
+  .plugin-filter,
+  .plugin-dropzone {
+    transition: none;
+  }
+}

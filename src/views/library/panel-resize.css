@@ -1,0 +1,116 @@
+/* Resizable right side panels (#reader-analyst and #reader-memory) with smooth width
+   transitions on reset/keyboard and zero-lag live dragging. */
+
+body:has(> #reader:not([hidden])) :is(#reader-analyst.reader-analyst, #reader-memory.reader-memory) {
+  width: var(--reader-panel-width, clamp(340px, 31vw, 520px));
+  min-width: 280px;
+  max-width: min(72vw, calc(100vw - 320px));
+  transition: width .24s cubic-bezier(.22, 1, .36, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body:has(> #reader:not([hidden])) :is(#reader-analyst.reader-analyst:not([hidden]), #reader-memory.reader-memory:not([hidden])) {
+    animation: panel-slide-in .22s cubic-bezier(.22, 1, .36, 1);
+  }
+}
+
+@keyframes panel-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+body.panel-resizing,
+body.panel-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.panel-resizing :is(#reader-analyst.reader-analyst, #reader-memory.reader-memory) {
+  transition: none !important;
+}
+
+/* Drag handle mounted on the left seam of grid column 2 inside #reader. */
+.panel-resize-handle {
+  display: none;
+  position: relative;
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: start;
+  align-self: stretch;
+  width: 10px;
+  margin-left: -5px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+body:is(.analyst-open, .memory-open) #reader:not([hidden]) > .panel-resize-handle {
+  display: block;
+}
+
+.panel-resize-handle::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity .16s ease;
+}
+
+.panel-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 4px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transform: translateY(-50%) scaleY(.85);
+  opacity: 0;
+  transition: opacity .16s ease, transform .18s cubic-bezier(.22, 1, .36, 1), background-color .16s ease;
+}
+
+.panel-resize-handle:hover::before,
+.panel-resize-handle:focus-visible::before {
+  opacity: .35;
+}
+
+.panel-resize-handle:hover::after,
+.panel-resize-handle:focus-visible::after {
+  opacity: 1;
+  background: var(--accent);
+  transform: translateY(-50%) scaleY(1);
+}
+
+.panel-resize-handle.dragging::before {
+  opacity: .65;
+}
+
+.panel-resize-handle.dragging::after {
+  opacity: 1;
+  background: var(--accent);
+  transform: translateY(-50%) scaleY(1.25);
+}
+
+.panel-resize-handle:focus-visible {
+  outline: none;
+}
+
+@media (max-width: 780px) {
+  .panel-resize-handle {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:has(> #reader:not([hidden])) :is(#reader-analyst.reader-analyst, #reader-memory.reader-memory) {
+    transition: none;
+    animation: none;
+  }
+}

@@ -117,7 +117,9 @@ export async function sweepTimeline(scroller: Element, capture: () => boolean | 
   scroller.scrollTo({ top: originalTop, behavior: "instant" });
   const reason = joined ? "Raccordé aux messages déjà archivés." : warnings.length
     ? "Limite de 400 étapes atteinte." : "Le panneau n’a plus avancé pendant trois étapes.";
-  return { completed: warnings.length === 0, warnings, reason };
+  // Stalled at the oldest end: ChatGPT holds the whole thread, only mounting part of it.
+  const startReached = !joined && stalled >= STALL_LIMIT;
+  return { completed: warnings.length === 0, ...(startReached ? { startReached } : {}), warnings, reason };
 }
 
 /**

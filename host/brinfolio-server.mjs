@@ -95,6 +95,7 @@ export async function createLocalServer({
 
   const clients = new Set();
   let notifyTimer;
+  let lastOwnHostWriteAt = 0;
   const broadcastChanged = () => {
     clearTimeout(notifyTimer);
     notifyTimer = setTimeout(() => {
@@ -105,7 +106,7 @@ export async function createLocalServer({
           clients.delete(client);
         }
       }
-    }, 150);
+    }, 300);
   };
 
   let watcher;
@@ -115,6 +116,8 @@ export async function createLocalServer({
     try {
       watcher = watch(currentRoot, { persistent: false }, (_event, filename) => {
         if (!filename || String(filename).endsWith(".part") || String(filename).endsWith(".lock")) return;
+        // Ignore filesystem events caused by the local web app's own /api/host sync writes.
+        if (Date.now() - lastOwnHostWriteAt < 2500) return;
         broadcastChanged();
       });
     } catch {
@@ -175,13 +178,16 @@ export async function createLocalServer({
           return;
         }
         const request = await readBody(req);
+        if (["write", "indexSet", "indexRemove", "remove", "setRoot"].includes(request?.op)) {
+          lastOwnHostWriteAt = Date.now();
+        }
         const reply = await handle(currentRoot, request, config);
         if (request?.op === "setRoot" && typeof reply?.root === "string") {
           currentRoot = reply.root;
           startWatcher();
-          broadcastChanged();
-        } else if (["write", "indexSet", "indexRemove", "remove"].includes(request?.op)) {
-          broadcastChanged();
+        }
+        if (["write", "indexSet", "indexRemove", "remove", "setRoot"].includes(request?.op)) {
+          lastOwnHostWriteAt = Date.now();
         }
         sendJson(res, 200, reply ?? {});
         return;

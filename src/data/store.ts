@@ -316,8 +316,19 @@ export function summarize(archive: StoredArchive): ArchiveSummary {
     ...(archive.folderId ? { folderId: archive.folderId } : {}),
     ...(archive.tags?.length ? { tags: archive.tags } : {}),
     ...brinFigures(archive),
+    ...engineRefs(archive),
     ...(renderedNow(archive) ? { render: RENDER_VERSION } : {})
   };
+}
+
+function engineRefs(archive: StoredArchive): Pick<ArchiveSummary, "engines"> {
+  const seen = new Map<string, NonNullable<StoredArchive["messages"][number]["engine"]>>();
+  for (const message of archive.messages) {
+    if (message.engine && !seen.has(message.engine.id)) {
+      seen.set(message.engine.id, message.engine);
+    }
+  }
+  return seen.size ? { engines: [...seen.values()] } : {};
 }
 
 function brinFigures(archive: StoredArchive): Pick<ArchiveSummary, "brinCount" | "brinLabels"> {

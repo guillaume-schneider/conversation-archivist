@@ -22,6 +22,8 @@ export interface MergeResult {
   superseded: number;
   /** Outdated messages captured again, their text unchanged (see capture/capture-version.ts). */
   refreshed: number;
+  /** Superseded messages met again on the page: back in the thread, their revision dropped. */
+  restored: number;
   /** Attachments of the merged archive whose file still has to be fetched and stored. */
   fetch: ArchivedAttachment[];
   /** Ids of stored attachments the archive no longer uses: their files can be deleted. */
@@ -64,10 +66,31 @@ export function isStableId(id: string): boolean {
 export function sweepEnd(previous: StoredArchive): (ids: string[]) => boolean {
   const outdated = previous.messages.filter(message => isOutdated(previous.provider, message)).map(message => message.id);
   const known = new Set(previous.messages.map(message => message.id).filter(id => isStableId(id) && !outdated.includes(id)));
+  // Lost messages are above the archived ones: the sweep goes on up to them, to restore them.
+  const lost = lostMessages(previous);
   return ids => {
     const seen = new Set(ids);
-    return ids.some(id => known.has(id)) && outdated.every(id => seen.has(id));
+    return ids.some(id => known.has(id)) && outdated.every(id => seen.has(id)) && lost.every(id => seen.has(id));
   };
+}
+
+/**
+ * Messages an update wrongly superseded all at once: before 2026-12-23, a capture holding only
+ * the newest turns (the site loaded nothing older) could be taken for the whole thread and
+ * replace the archive. Its trace: one batch of superseded messages, absent from the archive,
+ * outnumbering the messages left. A fork leaves the tail after the edited turn, a smaller batch.
+ * Only stable ids: the sweep recognises a message by its id alone.
+ */
+export function lostMessages(previous: StoredArchive): string[] {
+  const present = new Set(previous.messages.map(message => message.id));
+  const batches = new Map<string, string[]>();
+  for (const revision of previous.revisions ?? []) {
+    if (revision.reason !== "superseded" || present.has(revision.messageId) || !isStableId(revision.messageId)) continue;
+    const batch = batches.get(revision.replacedAt) ?? [];
+    batch.push(revision.messageId);
+    batches.set(revision.replacedAt, batch);
+  }
+  return [...batches.values()].filter(batch => batch.length > previous.messages.length).flat();
 }
 
 /**
@@ -82,6 +105,8 @@ export function sweepEnd(previous: StoredArchive): (ids: string[]) => boolean {
  *
  * Returns undefined when the capture shares no message with the archive and is not
  * `authoritative` (known to span the whole thread): there is then no safe place to put it.
+ * Nor, even then, when it holds fewer messages than the archive: a thread only grows, and a
+ * shorter capture is far likelier its newest part, the site having loaded no more, than all of it.
  */
 export function mergeArchive(
   previous: StoredArchive | undefined,
@@ -122,6 +147,10 @@ export function mergeArchive(
   let edited = 0;
   let superseded = 0;
   let refreshed = 0;
+  let restored = 0;
+  // A stable id names one message: one superseded and met again on the page is back in the thread.
+  const supersededIds = new Set(revisions.filter(item => item.reason === "superseded" && isStableId(item.messageId)).map(item => item.messageId));
+  const restoredIds = new Set<string>();
 
   const keep = (message: ArchivedMessage, missed?: string) => {
     usedIds.add(message.id);
@@ -145,7 +174,10 @@ export function mergeArchive(
     let id = message.id;
     for (let n = 2; usedIds.has(id) || storedIndex.has(id); n++) id = message.id + "-" + n;
     take(message, id);
-    added++;
+    if (id === message.id && supersededIds.has(id)) {
+      restoredIds.add(id);
+      restored++;
+    } else added++;
   };
   // The same message captured better: its new content, its files already saved, its place.
   const refreshedEntry = (old: ArchivedMessage, message: ArchivedMessage) => {
@@ -228,7 +260,7 @@ export function mergeArchive(
   }
 
   if (stored.length && !matched.size) {
-    if (!authoritative) return undefined;
+    if (!authoritative || incoming.length < stored.length) return undefined;
     for (const message of stored) revise(message, "superseded");
     superseded += stored.length;
     cursor = stored.length;
@@ -260,6 +292,7 @@ export function mergeArchive(
   const memory = mergeMemory(previous?.memory, (capture as Partial<StoredArchive>).memory);
   // Site icons: those kept before, and those a capture brings (the same address, the same icon).
   const icons = { ...previous?.icons, ...capture.icons };
+  const readFromStart = [previous?.readFromStart, (capture as Partial<StoredArchive>).readFromStart].filter(Boolean).sort().pop();
   const archive: Omit<StoredArchive, "diagnostics"> = {
     schemaVersion: SCHEMA_VERSION,
     provider: capture.provider,
@@ -271,9 +304,12 @@ export function mergeArchive(
     ...(Object.keys(icons).length ? { icons } : {}),
     key,
     ...(foreign.size ? { foreignMessageIds: [...foreign] } : {}),
+    // Once read from its start, an archive holds it whatever it is merged with since.
+    ...(readFromStart ? { readFromStart } : {}),
     createdAt: previous?.createdAt ?? now,
     updatedAt: now,
-    revisions,
+    // A message restored is no longer superseded: its revision would hold it twice.
+    revisions: restoredIds.size ? revisions.filter(item => item.reason !== "superseded" || !restoredIds.has(item.messageId)) : revisions,
     // Filed and tagged by the user, not by the site: a capture keeps the folder and the tags.
     ...(previous?.folderId ? { folderId: previous.folderId } : {}),
     ...(previous?.tags?.length ? { tags: previous.tags } : {}),
@@ -288,6 +324,7 @@ export function mergeArchive(
     edited,
     superseded,
     refreshed,
+    restored,
     fetch,
     dropped,
     adopted

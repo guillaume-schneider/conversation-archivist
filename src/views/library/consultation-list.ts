@@ -78,10 +78,10 @@ export function consultationRow(group: Group, open: () => void, sourceRow: (a: A
   const item = document.createElement("li");
   item.className = "archive consultation-row";
   item.dataset.consultation = group.consultation.id;
-  item.innerHTML = `<div class="archive-main"><span class="provider">Consultation</span>
+  item.innerHTML = `<div class="archive-main"><h2><button class="title" type="button"></button><button class="rename" type="button" aria-label="Renommer" title="Renommer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16z"/><path d="m14 6 4 4"/></svg></button></h2>
+    <div class="row-labels"><span class="provider">Consultation</span>
     <span class="folder-chip" hidden><span class="dot" aria-hidden="true"></span><span class="name"></span></span>
-    <h2><button class="title" type="button"></button><button class="rename" type="button" aria-label="Renommer" title="Renommer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16z"/><path d="m14 6 4 4"/></svg></button></h2>
-    <div class="tags"></div>
+    <div class="tags"></div></div>
     <p class="figures"></p><p class="dates"></p></div>
     <div class="actions"><button type="button" class="open">Comparer</button>
     <button class="move" type="button" aria-haspopup="menu" title="Ranger dans un dossier">Ranger ▾</button>

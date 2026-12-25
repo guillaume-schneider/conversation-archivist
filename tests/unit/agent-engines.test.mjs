@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { buildAgentCommand, formatAgentPrompt, parseAgentLine, startAgentChat } from "../../host/agent-runner.mjs";
+import { agentStatus, buildAgentCommand, configureAgentMcp, discoverAgentModels, formatAgentPrompt, parseAgentLine, parseAgyCatalog, startAgentChat, startAgentInstall } from "../../host/agent-runner.mjs";
 import { loadModule } from "./bundle.mjs";
 
 const engineCore = await loadModule("src/engines/engine.ts");
@@ -142,4 +145,126 @@ test("agent engine validation, capabilities and AgentSession streaming over host
   const failed = await oldSession.reply("Test", () => {});
   assert.equal(failed.status, "failed");
   assert.match(failed.reason, /version 9/);
+});
+
+test("discoverAgentModels scans local sessions and AgentSession.models surfaces real versions", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "brinfolio-models-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const proj = join(dir, "D--Projects-demo");
+  mkdirSync(proj, { recursive: true });
+  writeFileSync(join(proj, "s1.jsonl"), [
+    JSON.stringify({ type: "assistant", message: { model: "claude-sonnet-5-6" } }),
+    JSON.stringify({ type: "assistant", message: { model: "<synthetic>" } }),
+    JSON.stringify({ type: "assistant", message: { model: "claude-opus-5-5" } })
+  ].join("\n"));
+
+  const found = await discoverAgentModels("claude", { claudeDir: dir });
+  assert.deepEqual(found.models, ["claude-opus-5-5", "claude-sonnet-5-6"]);
+
+  const engine = engineData.cleanEngine({ id: "own:cc", name: "Claude Code", kind: "agent", agentCli: "claude" });
+  const session = new agentSessionMod.AgentSession(engine, async () => ({
+    version: 9,
+    async request(op) {
+      if (op === "agentModels") return found;
+      return {};
+    }
+  }));
+  const menu = await session.models();
+  assert.ok(menu.models.some(m => m.label === "Sonnet 5.6"));
+  assert.ok(menu.models.some(m => m.label === "Opus 5.5"));
+  assert.equal(menu.models.filter(m => /sonnet/i.test(m.label)).length, 1, "no duplicate Sonnet tile");
+  assert.ok(buildAgentCommand("claude", { model: "Sonnet 5.6" }).args.includes("claude-sonnet-5-6"));
+
+  // Antigravity CLI (agy) command, streaming parser, and legacy "gemini" migration.
+  const agyCmd = buildAgentCommand("agy", { model: "Gemini Neon", effort: "high", write: true, prompt: "Bonjour" });
+  assert.equal(agyCmd.command, "agy");
+  assert.ok(agyCmd.args.includes("--output-format") && agyCmd.args.includes("stream-json"));
+  assert.ok(agyCmd.args.includes("--disable-slash-commands"));
+  assert.ok(agyCmd.args.includes("--mode") && agyCmd.args.includes("accept-edits"));
+  assert.ok(agyCmd.args.includes("--dangerously-skip-permissions"));
+  assert.ok(agyCmd.args.includes("--model") && agyCmd.args.includes("Gemini Neon (High)"));
+  assert.ok(agyCmd.args.includes("-p") && agyCmd.args.includes("Bonjour"));
+  const agyRo = buildAgentCommand("agy", { model: "Gemini Helium", prompt: "test" });
+  assert.ok(!agyRo.args.includes("plan"), "read-only agy should not trigger /plan slash command");
+  const agyCarbonClamp = buildAgentCommand("agy", { model: "Gemini Carbon", effort: "xhigh", prompt: "test" });
+  assert.ok(agyCarbonClamp.args.includes("Gemini Carbon (High)"), "xhigh clamps to High on models without XHigh");
+  const agyCatalog = parseAgyCatalog([
+    "gemini-4-neon-low\tGemini Neon (Low)",
+    "gemini-4-neon-xhigh\tGemini Neon (XHigh)",
+    "gemini-4-carbon-low\tGemini Carbon (Low)",
+    "gemini-4-carbon-high\tGemini Carbon (High)",
+    "gemini-pro-orchestrator-neon\tOrchestrator (Neon)"
+  ].join("\n"));
+  assert.deepEqual(agyCatalog.models, ["Gemini Neon", "Gemini Carbon", "Orchestrator (Neon)"]);
+  assert.deepEqual(agyCatalog.efforts["Gemini Neon"], ["low", "xhigh"]);
+  assert.deepEqual(agyCatalog.efforts["Gemini Carbon"], ["low", "high"]);
+  assert.deepEqual(agyCatalog.efforts["Orchestrator (Neon)"], []);
+  assert.deepEqual(
+    parseAgentLine("agy", JSON.stringify({ event: "init", init: { model: "Gemini Helium (High)" } })),
+    { model: "Gemini Helium (High)" }
+  );
+  assert.deepEqual(
+    parseAgentLine("agy", JSON.stringify({ event: "step_update", step_update: { step_type: "agent_response", text_delta: "Hello" } })),
+    { delta: "Hello" }
+  );
+  assert.deepEqual(
+    parseAgentLine("agy", JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "Hello\n", usage: { input_tokens: 15, output_tokens: 7 } } })),
+    { finalText: "Hello\n", usage: { input: 15, output: 7 } }
+  );
+  const agyEngine = engineData.cleanEngine({ id: "own:agy", name: "Antigravity CLI", kind: "agent", agentCli: "agy" });
+  assert.ok(agyEngine);
+  assert.equal(agyEngine.agentCli, "agy");
+  const migrated = engineData.cleanEngine({ id: "own:old-gem", name: "Gemini CLI", kind: "agent", agentCli: "gemini" });
+  assert.equal(migrated.agentCli, "agy", "legacy gemini cli engine migrates to agy");
+});
+
+test("configureAgentMcp, agentStatus and startAgentInstall manage CLI setup cleanly", async t => {
+  const home = mkdtempSync(join(tmpdir(), "brinfolio-home-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const mcpPath = join(home, "brinfolio-mcp.mjs");
+
+  // Configure MCP for all three CLIs in isolated home dir.
+  const cRes = await configureAgentMcp({ cli: "claude" }, { home, env: {}, nodePath: "node", mcpPath });
+  assert.equal(cRes.configured, true);
+  assert.equal(JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).mcpServers.brinfolio.args[0], mcpPath);
+
+  const xRes = await configureAgentMcp({ cli: "codex" }, { home, env: {}, nodePath: "node", mcpPath });
+  assert.equal(xRes.configured, true);
+  assert.match(readFileSync(join(home, ".codex", "config.toml"), "utf8"), /\[mcp_servers\.brinfolio\]/);
+
+  const aRes = await configureAgentMcp({ cli: "agy" }, { home, env: {}, nodePath: "node", mcpPath });
+  assert.equal(aRes.configured, true);
+  assert.equal(JSON.parse(readFileSync(join(home, ".gemini", "config", "mcp_config.json"), "utf8")).mcpServers.brinfolio.args[0], mcpPath);
+
+  // agentStatus detects MCP configured + auth files.
+  mkdirSync(join(home, ".codex"), { recursive: true });
+  writeFileSync(join(home, ".codex", "auth.json"), '{"token":"ok"}');
+  const status = await agentStatus({
+    home,
+    env: {},
+    execImpl: (_bin, args, _opts, cb) => cb(null, args[0] === "codex" ? "C:\\codex.cmd\n" : "", "")
+  });
+  const codex = status.agents.find(a => a.cli === "codex");
+  assert.equal(codex.installed, true);
+  assert.equal(codex.loggedIn, true);
+  assert.equal(codex.mcpConnected, true);
+
+  // startAgentInstall rejects unknown cli and runs official installer for agy.
+  const chats = new Map();
+  await assert.rejects(startAgentInstall(chats, () => "x", { cli: "evil" }), /inconnu/);
+  let spawnedArgs = [];
+  const { chat } = await startAgentInstall(chats, () => "i1", { cli: "agy" }, {
+    spawnImpl: (_cmd, args) => {
+      spawnedArgs = args;
+      const child = new EventEmitter();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      setTimeout(() => { child.stdout.write("agy installed\n"); child.emit("close", 0); }, 5);
+      return child;
+    }
+  });
+  assert.ok(spawnedArgs.some(a => /antigravity\.google\/cli\/install/.test(a)));
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(chats.get(chat).done, true);
+  assert.match(chats.get(chat).text, /agy installed/);
 });

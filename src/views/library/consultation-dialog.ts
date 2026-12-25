@@ -21,6 +21,9 @@ import { listEngines } from "../../data/engines";
 import { ConsultationRun, continues, forget, hasAnalyst, withoutAnalyst, listConsultations, previous, save, sites,
   voiceOf, type Answer, type Consultation, type Turn } from "./consultations";
 import { newConversationUrls, type RelayProgress } from "./relay";
+import { createMediaPicker } from "./media-picker";
+import { readFiles } from "../../data/store";
+import type { MediaAttachment } from "../../shared/media-attachments";
 
 const phases = { opening: "Connexion…", sending: "Envoi…", waiting: "En attente…", writing: "Rédaction…", saving: "Archivage…" };
 const states = { saved: "Archivée", answered: "Gardée ici", unsaved: "Archive non mise à jour", pending: "Suivi interrompu", failed: "Échec", stopped: "Suivi arrêté" };
@@ -30,7 +33,8 @@ const done = (answer: Answer) => answer.state === "saved" || answer.state === "a
 /** A first question asked from the page that starts one: its voices, and where it is filed. */
 export interface ConsultationStart {
   question: string;
-  recipients: { engineId: string; model?: string; power?: string }[];
+  attachments?: MediaAttachment[];
+  recipients: { engineId: string; model?: string; power?: string; excludedMedia?: string[] }[];
   folder?: string;
   tag?: string;
 }
@@ -51,15 +55,32 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       <nav class="reader-bar compare-top">
         <button type="button" data-close>← Toutes les archives</button>
         <button data-summary aria-label="Afficher le sommaire">☰ Sommaire</button>
+        <span class="compare-sep" aria-hidden="true"></span>
         <select aria-label="Consultation"></select>
         <span class="reader-actions">
-          <button data-brins>Brins</button>
-          <button data-export-zip>Exporter ZIP</button>
-          <label class="export-analyst" title="Cochez pour joindre les dialogues avec l’Analyste et les décisions"><input type="checkbox" data-export-analyst> avec l’Analyste</label>
-          <button data-adviser>✧ Analyste</button>
+          <span class="reader-bar-panels" role="group" aria-label="Panneaux latéraux">
+            <button data-brins>Brins</button>
+            <button data-adviser>✧ Analyste</button>
+          </span>
           <button data-compose>Composer</button>
-          <button type="button" data-delete title="Dissocier les conversations">Dissocier</button>
+          <span class="reader-popover-wrap compare-export-wrap">
+            <button type="button" class="reader-export-trigger" aria-haspopup="dialog" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 19h14"/></svg>
+              <span>Exporter</span>
+              <span class="reader-export-caret" aria-hidden="true">▾</span>
+            </button>
+            <div class="reader-popover reader-export-popover compare-export-popover" hidden>
+              <button type="button" class="download" data-export-zip>Exporter ZIP</button>
+              <label class="export-analyst" title="Cochez pour joindre les dialogues avec l’Analyste et les décisions"><input type="checkbox" data-export-analyst> avec l’Analyste</label>
+            </div>
+          </span>
           ${widthPicker(["Compacte", "Confort", "Pleine largeur"])}
+          <span class="reader-popover-wrap compare-more-wrap">
+            <button type="button" class="reader-more-trigger" aria-label="Plus d’actions" title="Plus d’actions" aria-haspopup="menu" aria-expanded="false">⋯</button>
+            <div class="reader-popover reader-more-popover" role="menu" hidden>
+              <button type="button" data-delete title="Dissocier les conversations">Dissocier les conversations</button>
+            </div>
+          </span>
         </span>
       </nav>
       <div class="compare-workspace">
@@ -73,7 +94,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
           <label for="compare-question">Question commune</label>
         </div>
         <div class="relay-box">
-          <textarea id="compare-question" required rows="2" aria-label="Question" placeholder="Poser une nouvelle question…"></textarea>
+          <textarea id="compare-question" rows="2" aria-label="Question" placeholder="Poser une nouvelle question…"></textarea>
           <div class="relay-tools">
             <span class="setup-shortcut" hidden>Ctrl + Entrée pour envoyer</span>
             <div class="compare-recipients" role="group" aria-label="Destinataires et modèles"></div>
@@ -127,7 +148,15 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
     let loading = false;
     let row: Consultation;
     const engines = await listEngines();
-    const models = modelPicker(form, () => row, update, engines);
+    const media = createMediaPicker({
+      box: form.querySelector<HTMLElement>(".relay-box")!,
+      textarea: input,
+      tools: form.querySelector<HTMLElement>(".relay-tools")!,
+      insertBefore: submit,
+      onChange: () => update(),
+      onError: message => { note.textContent = message; }
+    });
+    const models = modelPicker(form, () => row, update, engines, () => media.getAttachments());
     // The bilan at the end of each turn: its engine, announced in the consultation, or why there is none.
     const reviewChoice = await reviewSettings();
     // Said under the title when there is one, or when the engine chosen can no longer make it; otherwise quiet.
@@ -157,13 +186,51 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
     const download = dialog.querySelector<HTMLButtonElement>("[data-export-zip]")!;
     const withAnalyst = dialog.querySelector<HTMLInputElement>("[data-export-analyst]")!;
     const analystChoice = withAnalyst.closest("label")!;
-    if (!exportZip) { download.remove(); analystChoice.remove(); }
+    const exportWrap = dialog.querySelector<HTMLElement>(".compare-export-wrap")!;
+    const moreWrap = dialog.querySelector<HTMLElement>(".compare-more-wrap")!;
+    let closeBarPopover: (() => void) | undefined;
+    const wireBarPopover = (wrap: HTMLElement) => {
+      const trigger = wrap.querySelector<HTMLButtonElement>("button")!;
+      const popover = wrap.querySelector<HTMLElement>(".reader-popover")!;
+      const close = () => {
+        popover.hidden = true;
+        trigger.setAttribute("aria-expanded", "false");
+        document.removeEventListener("pointerdown", outside, true);
+        document.removeEventListener("keydown", onKey);
+        if (closeBarPopover === close) closeBarPopover = undefined;
+      };
+      const outside = (event: Event) => {
+        if (!popover.contains(event.target as Node) && !trigger.contains(event.target as Node)) close();
+      };
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        close();
+        trigger.focus();
+      };
+      trigger.addEventListener("click", () => {
+        const wasOpen = !popover.hidden;
+        closeBarPopover?.();
+        if (wasOpen) return;
+        popover.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+        closeBarPopover = close;
+        document.addEventListener("pointerdown", outside, true);
+        document.addEventListener("keydown", onKey);
+      });
+      return close;
+    };
+    const closeExport = wireBarPopover(exportWrap);
+    const closeMore = wireBarPopover(moreWrap);
+    if (!exportZip) exportWrap.remove();
     download.onclick = async () => {
+      closeExport();
       download.disabled = true;
       try { await exportZip?.(structuredClone(withAnalyst.checked ? row : withoutAnalyst(row)), download); }
       catch (error) { alert(String(error)); }
       finally { update(); }
     };
+    remove.addEventListener("click", () => closeMore(), true);
     if (!analystEnabled) adviser.remove();
     adviser.onclick = () => {
       const current = outline.current() ?? row.turns.at(-1);
@@ -176,13 +243,14 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
     const selected = () => models.selected();
     function updateSend() {
       submit.disabled = !!run || loading || analysing || models.pendingMemory ||
-        selected().length < (row.turns.length ? 1 : 2) || !input.value.trim();
+        selected().length < (row.turns.length ? 1 : 2) || (!input.value.trim() && !media.hasAttachments());
     }
 
     function update() {
       const targets = selected();
       const enough = targets.length >= (row.turns.length ? 1 : 2);
       const busy = !!run || loading || analysing;
+      media.setDisabled(busy);
       download.disabled = busy || !row.turns.length;
       analystChoice.hidden = !hasAnalyst(row);
       withAnalyst.disabled = busy;
@@ -292,7 +360,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       question.innerHTML = "<b>Vous</b><span></span><section></section>";
       question.querySelector("span")!.textContent = "№ " + (++number) + "   ·   " +
         (turn.answers.length === 1 ? answerName(turn.answers[0]!) + " uniquement" : turn.answers.length + " réponses");
-      mountQuestion(question, turn.question);
+      mountQuestion(question, turn.question, turn.attachments, () => readFiles("consultation:" + row.id));
       const grid = document.createElement("div");
       grid.className = "compare-grid";
       const size = document.createElement("select");
@@ -462,6 +530,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       outline.filter();
       models.reset();
       input.value = "";
+      media.clear();
       options();
       update();
       history.scrollTop = 0;
@@ -514,6 +583,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       run = new ConsultationRun();
       update();
       let sent: Turn | undefined;
+      const attachments = media.getAttachments();
       try {
         activeSend = run.send(row, input.value, selected(), turn => {
           sent = turn;
@@ -523,11 +593,12 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
           const question = appendTurn(turn);
           outline.filter();
           input.value = "";
+          media.clear();
           update();
           rows = [row, ...rows.filter(item => item.id !== row.id)];
           options();
           if (row.turns.length > 1) history.scrollTop += question.getBoundingClientRect().top - history.getBoundingClientRect().top;
-        }, (answer, step) => views.get(answer)?.(step));
+        }, (answer, step) => views.get(answer)?.(step), {}, undefined, attachments);
         await activeSend;
       } catch (error) {
         alert("Consultation incomplète. Vérifiez les sites avant de renvoyer. " + String(error));
@@ -566,6 +637,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       if (start && !initialId) {
         models.prefill(start.recipients);
         input.value = start.question;
+        if (start.attachments?.length) media.setAttachments(start.attachments);
         if (start.folder) row!.folderId = start.folder;
         if (start.tag) row!.tags = [start.tag];
         update();
@@ -576,6 +648,7 @@ export async function openConsultations(initialId = "", selectedRow?: (id: strin
       signal?.removeEventListener("abort", finish);
       window.removeEventListener("keydown", escape);
       observer?.disconnect();
+      media.destroy();
       models.destroy();
       endBrins(dialog);
       dialog.remove();

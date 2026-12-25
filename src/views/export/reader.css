@@ -15,8 +15,8 @@ main {
   padding: 36px clamp(16px, 2vw, 48px) 100px;
   scroll-margin-top: 85px;
 }
-aside { position: sticky; top: 24px; max-height: calc(100dvh - 56px); }
-:host aside { top: 80px; max-height: calc(100dvh - 105px); }
+aside.reader-summary { position: sticky; top: 24px; max-height: calc(100dvh - 56px); }
+:host aside.reader-summary { top: 80px; max-height: calc(100dvh - 105px); }
 input, button { font: inherit; border: 0; border-radius: 7px; padding: 8px 10px; }
 input { width: 100%; background: light-dark(oklch(0.995 0.003 95), oklch(0.3 0.03 165)); color: light-dark(oklch(0.3 0.04 165), oklch(0.95 0.01 165)); }
 button { cursor: pointer; color: inherit; background: #ffffff14; }
@@ -35,7 +35,7 @@ a { color: var(--accent); text-underline-offset: 3px; text-decoration-thickness:
 /* A link pointed at: brighter, its underline thicker (a pill or a name gets its own). */
 a:hover { color: var(--text-strong); text-decoration-thickness: 2px; }
 a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
-.meta a { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
+.meta a, .meta .meta-origin { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
 .provider-icon { flex: none; width: 16px; height: 16px; }
 article { margin: 26px 0 40px; scroll-margin-top: 90px; }
 article header { font-size: 14px; color: var(--accent); margin-bottom: 8px; }
@@ -66,8 +66,8 @@ dialog .dialog-extra { margin: 10px 0 0 auto; }
 @media (max-width: 780px) {
   .resize-handle, .reading-width { display: none !important; }
   main { display: block; padding: 10px 16px 60px; }
-  aside.reader-summary, :host aside { top: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px; margin-bottom: 24px; }
-  aside[hidden], :host aside[hidden] { display: none; }
+  aside.reader-summary, :host aside.reader-summary { top: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px; margin-bottom: 24px; }
+  aside.reader-summary[hidden], :host aside.reader-summary[hidden] { display: none; }
   .steps { gap: 5px; padding: 0; font-size: 12px; }
   .steps button { padding: 6px 9px; }
   nav, .ends { display: none; }

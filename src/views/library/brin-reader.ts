@@ -38,19 +38,23 @@ let keepButton: HTMLButtonElement | undefined;
 /** Above a selection: « Retenir », and, with the Analyste, « ✧ Joindre ». */
 let bubble: HTMLElement | undefined;
 
-/** A part of a message in a selection, for the Analyste: which message, and the words selected in it. */
+/** A part of a message in a selection, for the Analyste or partial export: which message, and the words selected in it. */
 export interface PassagePart {
   messageId: string;
   text: string;
 }
-let passageActions: { join(parts: PassagePart[]): void } | undefined;
+export interface PassageActions {
+  join?(parts: PassagePart[]): void;
+  export?(parts: PassagePart[]): void;
+}
+let passageActions: PassageActions | undefined;
 /** A selection dragged out of the reader carries its parts under this type, besides its plain text. */
 export const PASSAGE_TYPE = "application/x-brinfolio-passage";
-/** The selection's parts, while the bubble offers them to the Analyste. */
+/** The selection's parts, while the bubble offers them to the Analyste or export. */
 let span: PassagePart[] | undefined;
 
-/** What the bubble offers the Analyste, in a conversation's reader; none: only « Retenir ». */
-export function setPassageActions(actions?: { join(parts: PassagePart[]): void }): void {
+/** What the bubble offers besides « Retenir », in a conversation's reader. */
+export function setPassageActions(actions?: PassageActions): void {
   passageActions = actions;
   hideKeep();
 }
@@ -129,6 +133,8 @@ function wire(root: ShadowRoot | HTMLElement): void {
   if (!listening) {
     listening = true;
     document.addEventListener("selectionchange", updateKeep);
+    // Releasing the mouse outside the shadow root (e.g. in the margin) still ends a selection.
+    document.addEventListener("pointerup", () => setTimeout(updateKeep, 0));
     document.addEventListener("keydown", event => {
       if (event.key.toLowerCase() !== "r" || event.ctrlKey || event.metaKey || event.altKey) return;
       if (!pick || keepButton?.hidden !== false || typing(event)) return;
@@ -216,19 +222,25 @@ function inputOf({ range, section, article }: Pick): BrinInput {
 }
 
 /**
- * The selection as parts of messages, for the Analyste: it may run over several. Only in a
- * conversation's reader, and only when it starts and ends in messages' text.
+ * The selection as parts of messages, for the Analyste or partial export: it may run over
+ * several messages, even when the drag starts or ends on a message header or between messages.
  */
 function spanned(): { parts: PassagePart[]; range: Range; last: HTMLElement } | undefined {
-  if (!shown?.key || !passageActions) return undefined;
+  if (!shown?.key || (!passageActions?.join && !passageActions?.export)) return undefined;
   const root = shown.root as ShadowRoot & { getSelection?: () => Selection | null };
   const selection = root.getSelection?.() ?? document.getSelection();
   if (!selection || selection.isCollapsed || !selection.rangeCount) return undefined;
   const range = selection.getRangeAt(0);
-  if (!messageSection(range.startContainer) || !messageSection(range.endContainer)) return undefined;
+  const thread = shown.root.querySelector(".thread");
+  if (!thread || !thread.contains(range.startContainer) || !thread.contains(range.endContainer)) return undefined;
+  const ignored = (node: Node) => {
+    const el = node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
+    return Boolean(el?.closest(".brin-panel, .pick-bar, #relay"));
+  };
+  if (ignored(range.startContainer) || ignored(range.endContainer)) return undefined;
   const parts: PassagePart[] = [];
   let last: HTMLElement | undefined;
-  for (const article of shown.root.querySelectorAll<HTMLElement>("article")) {
+  for (const article of shown.root.querySelectorAll<HTMLElement>("article.message")) {
     const section = sectionOf(article);
     if (!section || !range.intersectsNode(section)) continue;
     const part = document.createRange();
@@ -261,11 +273,14 @@ function updateKeep(): void {
   article.append(holder);
   holder.hidden = false;
   keepButton!.hidden = !found;
-  for (const button of holder.querySelectorAll<HTMLButtonElement>(".brin-analyst")) button.hidden = !across;
+  const joinButton = holder.querySelector<HTMLButtonElement>(".brin-join");
+  if (joinButton) joinButton.hidden = !(across && passageActions?.join);
+  const exportButton = holder.querySelector<HTMLButtonElement>(".brin-export");
+  if (exportButton) exportButton.hidden = !(across && passageActions?.export);
   const box = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : undefined;
   const host = article.getBoundingClientRect();
   if (box && host.width) {
-    const half = across ? 100 : 60;
+    const half = across ? 130 : 60;
     const left = Math.min(Math.max(box.left - host.left + box.width / 2, half), Math.max(host.width - half, half));
     holder.style.left = left + "px";
     // Over several messages, below where the selection ends, in the last one.
@@ -281,7 +296,7 @@ function bubbleElement(): HTMLElement {
   bubble.hidden = true;
   keepButton ??= keepButtonElement();
   bubble.append(keepButton);
-  const analyst = (className: string, text: string, title: string) => {
+  const actionButton = (className: string, text: string, title: string, run: (actions: PassageActions, parts: PassagePart[]) => void) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "brin-analyst " + className;
@@ -295,12 +310,15 @@ function bubbleElement(): HTMLElement {
       const root = shown?.root as (ShadowRoot & { getSelection?: () => Selection | null }) | undefined;
       hideKeep();
       (root?.getSelection?.() ?? document.getSelection())?.removeAllRanges();
-      actions.join(parts);
+      run(actions, parts);
     });
     button.addEventListener("keydown", event => { if (event.key === "Escape") hideKeep(); });
     return button;
   };
-  bubble.append(analyst("brin-join", "✧ Joindre", "Joindre ce passage à l’Analyste, en bloc : rien ne part avant « Envoyer »"));
+  bubble.append(
+    actionButton("brin-join", "✧ Joindre", "Joindre ce passage à l’Analyste, en bloc : rien ne part avant « Envoyer »", (actions, parts) => actions.join?.(parts)),
+    actionButton("brin-export", "Exporter", "Exporter ou copier les messages de cette sélection", (actions, parts) => actions.export?.(parts))
+  );
   return bubble;
 }
 

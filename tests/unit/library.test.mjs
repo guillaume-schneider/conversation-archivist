@@ -199,6 +199,33 @@ test("merge refuses a capture sharing nothing with the archive unless it spans t
   const replaced = merge.mergeArchive(previous, capture, "gemini:abc", now, true);
   assert.deepEqual(texts(replaced), ["Autre"]);
   assert.equal(replaced.superseded, 1);
+  // Shorter than the archive, it is the newest part of the thread, not all of it.
+  const longer = stored([message("gemini-user-t1", "user", "Q1"), message("gemini-assistant-t1", "assistant", "R1")]);
+  assert.equal(merge.mergeArchive(longer, capture, "gemini:abc", now, true), undefined);
+});
+
+test("an update restores the messages an earlier one wrongly superseded all at once", () => {
+  // Captured as Gemini is now (capture/capture-version.ts): none waits to be captured again.
+  const turn = n => [message("gemini-user-t" + n, "user", "Q" + n, { capture: 3 }), message("gemini-assistant-t" + n, "assistant", "R" + n, { capture: 3 })];
+  const gone = (items, replacedAt) => items.map(m => ({ messageId: m.id, role: m.role, text: m.text, markdown: m.markdown, replacedAt, reason: "superseded" }));
+  const old = [...turn(1), ...turn(2)];
+  // Before the fix: the archive replaced by its newest turn, the four older messages superseded.
+  const wiped = { ...stored(turn(3)), revisions: gone(old, "2026-12-20T00:00:00.000Z") };
+  assert.deepEqual(merge.lostMessages(wiped), old.map(m => m.id));
+  const end = merge.sweepEnd(wiped);
+  assert.equal(end(["gemini-user-t3", "gemini-assistant-t3"]), false, "the sweep goes on up past the archived turn");
+  assert.equal(end([...old, ...turn(3)].map(m => m.id)), true);
+  const result = merge.mergeArchive(wiped, archive([...old, ...turn(3), ...turn(4)]), "gemini:abc", now, false);
+  assert.deepEqual(texts(result), ["Q1", "R1", "Q2", "R2", "Q3", "R3", "Q4", "R4"]);
+  assert.deepEqual(result.archive.messages.map(m => m.id).slice(0, 4), old.map(m => m.id));
+  assert.equal(result.restored, 4);
+  assert.equal(result.added, 2);
+  assert.deepEqual(result.archive.revisions, []);
+  assert.deepEqual(merge.lostMessages(result.archive), []);
+  // A fork leaves a smaller batch, the tail after the edited turn: the sweep stops as usual.
+  const forked = { ...stored([...turn(1), ...turn(3)]), revisions: gone(turn(2), "2026-12-20T00:00:00.000Z") };
+  assert.deepEqual(merge.lostMessages(forked), []);
+  assert.equal(merge.sweepEnd(forked)(["gemini-assistant-t3"]), true);
 });
 
 test("merge matches positional ids by content, not position", () => {
@@ -247,7 +274,7 @@ test("conversations are archived, updated in place, and managed from the archive
       <model-response><message-content>${reply}${image ? `<img src="https://lh3.googleusercontent.com/gg/img${n}" alt="Image ${n}">` : ""}</message-content></model-response>
     </div>`;
   const tab = new JSDOM(`<infinite-scroller class="chat-history">${turn(1, "Réponse 1", true)}${turn(2, "Réponse 2")}</infinite-scroller>`, {
-    url: "https://gemini.google.com/app/abc123", runScripts: "outside-only"
+    url: "https://gemini.google.com/app/abc123", runScripts: "outside-only", pretendToBeVisual: true
   }).window;
   const worker = new JSDOM("", { runScripts: "outside-only" }).window;
   t.after(() => { tab.close(); worker.close(); });
@@ -298,9 +325,62 @@ test("conversations are archived, updated in place, and managed from the archive
   assert.equal(update.library.summary.messageCount, 6);
   assert.equal(update.library.summary.imageCount, 2);
   assert.equal(imageRequests, 2, "only the new image is downloaded");
-  assert.match(update.coverage.reason, /Raccordé/);
+  // Archived fast, the archive was not known to start with the thread: this update read it whole.
+  assert.doesNotMatch(update.coverage.reason, /Raccordé/);
+  const marked = (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key: "gemini:abc123" })).archive;
+  assert.ok(marked.readFromStart, "read from its start, the archive says so");
   const again = await send({ type: "ARCHIVIST_EXPORT", options: { ...options, mode: "complete" } });
   assert.equal(again.library.added + again.library.edited + again.library.superseded, 0);
+  assert.match(again.coverage.reason, /Raccordé/, "from then on, an update stops at the archived messages");
+
+  // An archive with a hole in its middle, never read from its start: the update fills it.
+  const holed = { ...marked, messages: marked.messages.filter(m => !/-t2$/.test(m.id)) };
+  delete holed.readFromStart;
+  assert.equal(holed.messages.length, 4);
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: holed, dropped: [] });
+  const filled = await send({ type: "ARCHIVIST_EXPORT", options: { ...options, mode: "complete" } });
+  assert.equal(filled.error, undefined);
+  assert.equal(filled.library.added, 2);
+  const refilled = (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key: "gemini:abc123" })).archive;
+  assert.deepEqual(refilled.messages.map(m => m.id), marked.messages.map(m => m.id));
+  assert.ok(refilled.readFromStart);
+
+  // Read in a window covered by others, which the browser does not draw: the site may have
+  // mounted no more turns, so the read fills what it saw but never vouches for the start.
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: holed, dropped: [] });
+  Object.defineProperty(tab.document, "visibilityState", { configurable: true, get: () => "hidden" });
+  const behind = await send({ type: "ARCHIVIST_EXPORT", options: { ...options, mode: "complete" } });
+  delete tab.document.visibilityState;
+  assert.equal(behind.library.added, 2);
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key: "gemini:abc123" })).archive.readFromStart, undefined);
+
+  // Gemini, in a window behind, shows the newest turns and loads nothing older: the sweep
+  // stops unconfirmed. Those turns are not the whole thread, and the archive stays whole.
+  const loaded = panel.innerHTML;
+  panel.innerHTML = turn(4, "Réponse 4") + turn(5, "Réponse 5");
+  const stalled = await send({ type: "ARCHIVIST_EXPORT", options: { ...options, mode: "complete" } });
+  assert.match(stalled.error ?? "", /archive intacte/);
+  assert.equal((await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key: "gemini:abc123" })).archive.messages.length, 6);
+  panel.innerHTML = loaded;
+
+  // An archive the bug had already cut down to its newest turn: the next update, the whole
+  // thread loaded, reads up past it and puts the older turns back in their place.
+  const whole = (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key: "gemini:abc123" })).archive;
+  const kept = whole.messages.slice(4);
+  const keptIds = new Set(kept.map(m => m.id));
+  const wiped = {
+    ...whole, messages: kept, attachments: whole.attachments.filter(item => keptIds.has(item.messageId)),
+    revisions: whole.messages.slice(0, 4).map(m => ({ messageId: m.id, role: m.role, text: m.text, markdown: m.markdown, replacedAt: "2026-12-20T00:00:00.000Z", reason: "superseded" }))
+  };
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive: wiped, dropped: [] });
+  const restored = await send({ type: "ARCHIVIST_EXPORT", options: { ...options, mode: "complete" } });
+  assert.equal(restored.error, undefined);
+  assert.equal(restored.library.restored, 4);
+  assert.equal(restored.library.added, 0);
+  const back = (await toWorker({ type: "ARCHIVIST_LIBRARY_READ", key: "gemini:abc123" })).archive;
+  assert.deepEqual(back.messages.map(m => m.id), whole.messages.map(m => m.id));
+  assert.deepEqual(back.revisions, []);
+  assert.equal(restored.library.summary.imageCount, 2, "the restored turn's image is fetched again");
 
   // The popup tells an archived conversation apart and updates it.
   const popup = new JSDOM(readFileSync("src/views/popup/popup.html"), { runScripts: "outside-only" }).window;
@@ -613,7 +693,7 @@ test("without folder access, the panel states why and each archive's ZIP restore
   await until(() => /Se connecter avec votre compte Google/.test(doc.querySelector("#base-gdrive .place-path").textContent), "Drive offered");
   assert.equal(doc.getElementById("base-gdrive").disabled, false);
   assert.doesNotMatch(doc.getElementById("base-dialog").textContent, /Google Cloud|ID client/);
-  doc.getElementById("settings-back").dispatchEvent(new source.page.MouseEvent("click", { bubbles: true, cancelable: true }));
+  doc.getElementById("space-conversations").dispatchEvent(new source.page.MouseEvent("click", { bubbles: true, cancelable: true }));
   await until(() => !doc.getElementById("list-view").hidden, "back to the list");
   assert.equal(doc.getElementById("settings-view").hidden, true);
 

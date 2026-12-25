@@ -13,6 +13,11 @@ import type {
 export interface PreparationResult {
   reason?: string;
   completed: boolean;
+  /**
+   * The sweep reached the thread's first message, not merely the oldest one loaded or one
+   * already archived: the capture holds the whole thread, holes left by earlier ones included.
+   */
+  startReached?: boolean;
   warnings: string[];
   messages?: ArchivedMessage[];
 }

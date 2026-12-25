@@ -1,5 +1,6 @@
 import type { StoredArchive } from "./schema";
 import type { EngineRef, TokenUsage } from "../engines/engine";
+import type { MediaAttachmentMeta } from "../shared/media-attachments";
 import { getSetting, transact } from "./store";
 import { analysisThreads, listAnalyses } from "./analyses";
 import { later } from "./records";
@@ -108,6 +109,8 @@ export interface TurnReview {
 
 export interface Turn {
   question: string;
+  /** Media or documents attached to this turn's question (bytes stored in IndexedDB `files`). */
+  attachments?: MediaAttachmentMeta[];
   createdAt: string;
   answers: Answer[];
   analysis?: Turn[];

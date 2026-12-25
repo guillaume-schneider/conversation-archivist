@@ -11,12 +11,15 @@ import { escapeHtml } from "../../shared/utils";
 import { typedQuestionHtml } from "../../render/typed-markdown";
 import { brinsHtml } from "./brins-export";
 import { providerNames } from "./ai-exporter";
+import { excerptLabel, originalNumbersMap, type PartialExcerpt } from "./partial-export";
 import { evaluateDilExpression } from "../../render/chatgpt/dil-expression";
 import { activateReader, activateContent } from "./reader";
 import { renderMarkdown, WHOLE } from "../../shared/markdown-render";
+import { fileExtension, formatMediaSize } from "../../shared/media-attachments";
 import { HELD, readCatchUp } from "../../data/held-conversations";
 
-export function exportHtml(archive: ConversationArchive): string {
+export function exportHtml(archive: ConversationArchive, excerpt?: PartialExcerpt): string {
+  const numbers = originalNumbersMap(archive, excerpt);
   const provider = providerNames[archive.provider];
   const roles = { user: "Vous", assistant: provider, system: "Système", tool: "Outil", unknown: "Message" };
   const title = escapeHtml(archive.conversation.title);
@@ -41,6 +44,7 @@ export function exportHtml(archive: ConversationArchive): string {
       images.set(key, urls);
     }
   }
+  const attachmentsById = new Map(archive.attachments.map(item => [item.id, item]));
   const messages = archive.messages.map((message, index) => {
     // Held in Brinfolio, each reply is signed by the moteur that wrote it.
     // Its model and power too, when they say more than its name: « Gemini · Aide au quotidien · Moyen ».
@@ -51,9 +55,13 @@ export function exportHtml(archive: ConversationArchive): string {
       ? geminiQuestion(renderMessage(message, archive.icons).html, message.rawHtml)
       : archive.provider === HELD ? heldHtml(message) : messageHtml(message, archive.icons);
     const typed = message.role === "user" ? catchUpHtml(message.text) ?? typedQuestionHtml(message.markdown || message.text, body) : undefined;
+    const attached = archive.provider === HELD && message.attachmentRefs.length
+      ? heldAttachmentsHtml(message, attachmentsById)
+      : "";
+    const displayNumber = excerpt?.numbers[index] ?? index + 1;
     return `<article id="${escapeHtml(message.id)}" class="message ${escapeHtml(message.role)}">
-      <header><strong>${escapeHtml(role)}</strong><span>№ ${index + 1}</span></header>
-      <section>${typed ?? (imageReferences(body, message.rawHtml, images, archivedUrls) || `<p>${escapeHtml(message.text)}</p>`)}</section>
+      <header><strong>${escapeHtml(role)}</strong><span>№ ${displayNumber}</span></header>
+      <section>${attached}${typed ?? (imageReferences(body, message.rawHtml, images, archivedUrls) || `<p>${escapeHtml(message.text)}</p>`)}</section>
       ${message.warnings.length ? `<footer>${message.warnings.map(escapeHtml).join(", ")}</footer>` : ""}
     </article>`;
   }).join("\n");
@@ -61,6 +69,21 @@ export function exportHtml(archive: ConversationArchive): string {
     const label = escapeHtml(source.title || source.url || "Source " + (index + 1));
     return `<li>${source.url ? `<a href="${escapeHtml(source.url)}">${label}</a>` : label}</li>`;
   }).join("");
+  const countLabel = excerpt ? escapeHtml(excerptLabel(excerpt)) : `${archive.messages.length} messages`;
+  const singleAgent = archive.provider === HELD ? (() => {
+    const replies = archive.messages.filter(m => m.role === "assistant" && m.engine?.kind === "agent");
+    if (!replies.length || replies.length !== archive.messages.filter(m => m.role === "assistant").length) return undefined;
+    const names = new Set(replies.map(m => m.engine!.name));
+    if (names.size !== 1) return undefined;
+    const name = replies[0]!.engine!.name;
+    const iconProvider = /codex/i.test(name) ? "codex" as const : /antigravity|agy|gemini/i.test(name) ? "gemini" as const : "claude-code" as const;
+    return { name, iconProvider };
+  })() : undefined;
+  const headerIcon = providerIcon(singleAgent ? singleAgent.iconProvider : archive.provider);
+  const headerLabel = escapeHtml(singleAgent ? singleAgent.name : provider);
+  const metaOrigin = archive.conversation.url
+    ? `<a href="${escapeHtml(archive.conversation.url)}" target="_blank" rel="noopener noreferrer">${headerIcon}${headerLabel} ↗</a>`
+    : `<span class="meta-origin">${headerIcon}${headerLabel}</span>`;
   return `<!doctype html>
 <html lang="fr"><head>
 <meta charset="utf-8">
@@ -71,14 +94,14 @@ export function exportHtml(archive: ConversationArchive): string {
 ${readerSummary}
 <div class="thread">
   <div class="heading">
-    <div class="meta"><a href="${escapeHtml(archive.conversation.url)}" target="_blank" rel="noopener noreferrer">${providerIcon(archive.provider)}${provider} ↗</a>
-    <span>${date}</span><span>${archive.messages.length} messages</span>
+    <div class="meta">${metaOrigin}
+    <span>${date}</span><span>${countLabel}</span>
     ${readingWidths}</div>
     <h1>${title}</h1>
 
   </div>
   ${messages}
-  ${brinsHtml(archive)}
+  ${brinsHtml(archive, numbers)}
   ${sources ? `<details><summary>Sources (${archive.sources.length})</summary><ol>${sources}</ol></details>` : ""}
   <dialog aria-label="Image agrandie"><button>Fermer ×</button></dialog>
 </div>
@@ -107,6 +130,31 @@ function catchUpHtml(text: string): string | undefined {
  * follow the rendering as it improves (headings, rules, nested lists). Built element by
  * element (shared/markdown-render.ts), never from the text as markup.
  */
+function heldAttachmentsHtml(
+  message: ArchivedMessage,
+  byId: Map<string, ConversationArchive["attachments"][number]>
+): string {
+  const items: string[] = [];
+  for (const ref of message.attachmentRefs) {
+    const item = byId.get(ref);
+    if (!item) continue;
+    const url = item.localPath || item.originalUrl || "";
+    const safeUrl = /^(?:assets\/|https?:\/\/|blob:|data:image\/)/i.test(url) ? url : "";
+    const name = item.filename || "Pièce jointe";
+    if (item.mimeType?.startsWith("image/") && safeUrl) {
+      items.push(`<figure class="bf-attachment-image"><img src="${escapeHtml(safeUrl)}" alt="${escapeHtml(name)}" loading="lazy"></figure>`);
+    } else {
+      const ext = fileExtension(name).replace(/^\./, "").toUpperCase() || (item.mimeType === "application/pdf" ? "PDF" : "DOC");
+      const size = item.sizeBytes ? `<span class="bf-attachment-size">${escapeHtml(formatMediaSize(item.sizeBytes))}</span>` : "";
+      const inner = `<span class="bf-attachment-badge">${escapeHtml(ext)}</span><span class="bf-attachment-name">${escapeHtml(name)}</span>${size}`;
+      items.push(safeUrl
+        ? `<a class="bf-attachment-doc" href="${escapeHtml(safeUrl)}" download="${escapeHtml(name)}">${inner}</a>`
+        : `<span class="bf-attachment-doc">${inner}</span>`);
+    }
+  }
+  return items.length ? `<div class="bf-attachments">${items.join("")}</div>` : "";
+}
+
 function heldHtml(message: ArchivedMessage): string {
   if (typeof document === "undefined" || !message.markdown) return message.html;
   const box = document.createElement("div");

@@ -1,0 +1,242 @@
+.agent-cli-group {
+  margin-top: 4px;
+}
+
+.agent-cli-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.agent-cli-head .engine-group-title {
+  margin: 0;
+}
+
+.agent-cli-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 10px;
+}
+
+.agent-cli-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.agent-cli-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.agent-cli-top .engine-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.agent-cli-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.agent-cli-title-row .engine-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-cli-version {
+  font: 500 11px/1 Consolas, ui-monospace, monospace;
+  color: var(--text-faint);
+  flex: none;
+}
+
+.agent-cli-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+  min-width: 0;
+}
+
+.agent-cli-sub-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-cli-mode {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 550;
+  background: color-mix(in oklab, var(--text) 7%, transparent);
+  color: var(--text-muted);
+}
+
+.agent-cli-mode[data-mode="write"] {
+  background: var(--warning-wash);
+  color: var(--warning);
+}
+
+.agent-cli-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.agent-cli-checks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.agent-cli-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.agent-cli-check::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  flex: none;
+}
+
+.agent-cli-check[data-state="ok"] {
+  color: var(--text);
+}
+
+.agent-cli-check[data-state="ok"]::before {
+  background: var(--accent);
+}
+
+.agent-cli-check[data-state="warn"] {
+  color: var(--warning);
+}
+
+.agent-cli-check[data-state="warn"]::before {
+  background: var(--warning-line);
+}
+
+.agent-cli-check[data-state="busy"] {
+  color: var(--accent);
+  font-weight: 550;
+}
+
+.agent-cli-check[data-state="busy"]::before {
+  background: currentColor;
+  animation: agent-cli-pulse 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes agent-cli-pulse {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
+}
+
+.agent-cli-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.agent-cli-actions button {
+  white-space: nowrap;
+}
+
+.agent-cli-more {
+  position: relative;
+}
+
+.agent-cli-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 700 15px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.agent-cli-more-btn:hover,
+.agent-cli-more[open] .agent-cli-more-btn {
+  background: var(--hover);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.agent-cli-more > summary {
+  list-style: none;
+}
+
+.agent-cli-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.agent-cli-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  min-width: 165px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px light-dark(oklch(0.2 0.02 165 / 0.14), oklch(0 0 0 / 0.5));
+}
+
+.agent-cli-menu button {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: 500 13px/1.3 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.agent-cli-menu button:hover {
+  background: var(--hover);
+}
+
+.agent-cli-menu button.danger {
+  color: var(--danger);
+}
+
+.agent-cli-menu button.danger:hover {
+  background: var(--danger-wash);
+}

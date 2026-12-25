@@ -1,10 +1,11 @@
-import type { RelayChoices } from "../../capture/relay";
+import type { RelayChoices } from "../../plugins/contracts";
 import { apiPower, isDirectApi, ollamaRoot, type Engine, type TokenUsage } from "../../engines/engine";
 import { contextSize } from "../../data/memory";
 import { engineLedger, type UsageLedger } from "../../data/engine-usage";
 import { apiProviderForUrl } from "../../engines/api-providers";
 import { missingKey, resolveEngineKey } from "../../engines/keys";
 import { connectHost, type HostConnection } from "../../sync/central";
+import { toOllamaMessage, toOpenAiContent, type MediaAttachment } from "../../shared/media-attachments";
 import type { RelayProgress } from "./relay";
 
 /**
@@ -20,6 +21,7 @@ import type { RelayProgress } from "./relay";
 export interface ChatMessage {
   role: "user" | "assistant" | "system";
   content: string;
+  attachments?: MediaAttachment[];
 }
 
 /** `usage`: the tokens, when the API counted them. */
@@ -198,11 +200,11 @@ export class OpenAiSession {
     return label;
   }
 
-  reply(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[] = []): Promise<ChatOutcome> {
-    return counted(this.engine, this.ledger, count => this.exchange(text, progress, history, count));
+  reply(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[] = [], attachments: MediaAttachment[] = []): Promise<ChatOutcome> {
+    return counted(this.engine, this.ledger, count => this.exchange(text, progress, history, attachments, count));
   }
 
-  private async exchange(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[], count: (usage: TokenUsage) => void): Promise<ChatOutcome> {
+  private async exchange(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[], attachments: MediaAttachment[], count: (usage: TokenUsage) => void): Promise<ChatOutcome> {
     if (this.busy) return { status: "failed", reason: "un message est déjà en cours" };
     this.busy = true;
     this.stopped = false;
@@ -216,15 +218,19 @@ export class OpenAiSession {
     try {
       await this.ledger.check(this.engine);
       progress({ phase: "sending" });
-      const messages = [...history, { role: "user", content: text }];
-      const body = { ...(this.model ? { model: this.model } : {}), messages };
+      const rawMessages: ChatMessage[] = [...history, { role: "user", content: text, ...(attachments.length ? { attachments } : {}) }];
+      // An Ollama with a model named is asked by its own API, given the context Brinfolio counts on;
+      // an older local program only knows the OpenAI-compatible one, where Ollama cuts at its own.
+      const ollama = this.model ? ollamaRoot(this.engine) : undefined;
       const host = await this.via();
       if (host && this.effort && host.version < HOST_POWER) {
         throw new Error("La puissance d’un modèle passe par la base centrale, version " + HOST_POWER + " au moins : mettez-la à jour (Paramètres → Base centrale), ou laissez la puissance par défaut");
       }
-      // An Ollama with a model named is asked by its own API, given the context Brinfolio counts on;
-      // an older local program only knows the OpenAI-compatible one, where Ollama cuts at its own.
-      const ollama = this.model ? ollamaRoot(this.engine) : undefined;
+      const useOllamaNative = Boolean(ollama && (!host || host.version >= HOST_OLLAMA));
+      const messages = useOllamaNative
+        ? rawMessages.map(each => toOllamaMessage(each.role, each.content, each.attachments))
+        : rawMessages.map(each => ({ role: each.role, content: toOpenAiContent(each.content, each.attachments) }));
+      const body = { ...(this.model ? { model: this.model } : {}), messages };
       const numCtx = contextSize(this.engine, true);
       if (host) {
         const native = ollama && host.version >= HOST_OLLAMA ? { numCtx } : {};

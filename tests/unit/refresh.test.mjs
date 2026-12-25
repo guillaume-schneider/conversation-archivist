@@ -72,6 +72,7 @@ test("the archives page opens a conversation in its own window, updates it and c
 
   // The archives page, with the windows it opens.
   const windows = [];
+  const focused = [];
   const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
   t.after(() => page.close());
   Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File });
@@ -86,7 +87,9 @@ test("the archives page opens a conversation in its own window, updates it and c
         windows.push({ id: 100 + tab, tab, open: true });
         return { id: 100 + tab, tabs: [{ id: tab }] };
       },
-      remove: async id => { windows.find(item => item.id === id).open = false; tabs.get(id - 100)?.window.close(); }
+      remove: async id => { windows.find(item => item.id === id).open = false; tabs.get(id - 100)?.window.close(); },
+      getCurrent: async () => ({ id: 1 }),
+      update: async (id, { focused: front }) => { if (front) focused.push(id); return { id }; }
     },
     tabs: {
       update: async (id, { url }) => ({ id: openTab(url, id) }),
@@ -113,6 +116,7 @@ test("the archives page opens a conversation in its own window, updates it and c
   await until(() => windows.length === 1 && !windows[0].open, "check window closed");
   await until(() => /Vérification terminée : 1 conversation sur 1, 1 à mettre à jour\./.test(doc.getElementById("status").textContent), "check summed up");
   assert.match(doc.querySelector(".archive .figures").textContent, /^4 messages/, "nothing saved");
+  assert.deepEqual(focused, [], "a check only looks at the page shown on opening: it stays behind");
   const behind = doc.getElementById("refresh-behind");
   assert.equal(behind.hidden, false);
   assert.equal(behind.textContent, "Mettre à jour celles qui ont du nouveau (1)");
@@ -121,10 +125,14 @@ test("the archives page opens a conversation in its own window, updates it and c
   // Then only those are updated.
   behind.click();
   await until(() => windows.length === 2, "window opened");
-  assert.equal(doc.querySelector(".archive .refresh").disabled, true, "one update at a time");
+  assert.equal(doc.querySelector(".archive .refresh").textContent, "Arrêter", "active row button switches to Arrêter");
+  assert.equal(doc.querySelector(".archive .refresh").disabled, false, "Arrêter is clickable");
   await until(() => /Mise à jour : 2 nouveaux messages\./.test(doc.querySelector(".archive .refresh-status")?.textContent ?? ""), "update reported");
   await until(() => !windows[1].open, "window closed");
+  // Read in front, where the site draws the turns it scrolls to; then the archives page again.
+  assert.deepEqual(focused, [windows[1].id, 1]);
   await until(() => /^6 messages/.test(doc.querySelector(".archive .figures").textContent), "list updated");
+  assert.equal(doc.querySelector(".archive .refresh").textContent, "Mettre à jour");
   assert.equal(doc.querySelector(".archive .refresh").disabled, false);
   assert.equal(behind.hidden, true, "nothing left behind");
   assert.equal(doc.querySelector(".archive .refresh").classList.contains("wanted"), false);
@@ -140,4 +148,76 @@ test("the archives page opens a conversation in its own window, updates it and c
   await until(() => /Mise à jour terminée : 1 conversation sur 1\./.test(doc.getElementById("status").textContent), "run summed up");
   assert.equal(doc.querySelector(".archive .refresh-status").textContent, "Déjà à jour.");
   assert.equal(doc.getElementById("refresh-all").textContent, "Tout mettre à jour");
+});
+
+test("updating a conversation works and shows inline status even when consultations are listed", async t => {
+  const factory = new IDBFactory();
+  const worker = new JSDOM("", { runScripts: "outside-only" }).window;
+  t.after(() => worker.close());
+  const listeners = [];
+  Object.assign(worker, { indexedDB: factory, IDBKeyRange, structuredClone });
+  worker.chrome = { runtime: { id: "archivist", onMessage: { addListener(fn) { listeners.push(fn); } } } };
+  worker.eval(bundles["background/service-worker"]);
+  const toWorker = request => new Promise(resolve => {
+    for (const fn of listeners) if (fn(request, { id: "archivist", origin: "https://gemini.google.com" }, resolve) === true) return;
+  });
+
+  const archive = {
+    schemaVersion: "2.0.0", provider: "gemini", key: "gemini:with-consult",
+    createdAt: "2026-12-18T10:00:00.000Z", updatedAt: "2026-12-18T10:00:00.000Z", revisions: [],
+    conversation: { title: "Ma conv", url: "https://gemini.google.com/app/with-consult", exportedAt: "2026-12-18T10:00:00.000Z" },
+    messages: [{ id: "u1", index: 0, role: "user", text: "Hi", markdown: "Hi", html: "<p>Hi</p>", sourceRefs: [], attachmentRefs: [], artifactRefs: [], warnings: [] }],
+    sources: [], attachments: [], artifacts: [],
+    diagnostics: { status: "complete", provider: "gemini", messageCount: 1, sourceCount: 0, attachmentCount: 0, artifactCount: 0, warnings: [] }
+  };
+  await toWorker({ type: "ARCHIVIST_LIBRARY_SAVE", archive, dropped: [] });
+
+  // Seed a consultation so the list contains a .consultation-row without .refresh-status.
+  const db = await new Promise(resolve => {
+    const req = factory.open("archivist-library");
+    req.onsuccess = () => resolve(req.result);
+  });
+  await new Promise(resolve => {
+    const tx = db.transaction("settings", "readwrite");
+    tx.objectStore("settings").put([{ id: "c1", turns: [{ createdAt: "2026-12-19T10:00:00.000Z", question: "Test", answers: [] }] }], "consultations-v1");
+    tx.oncomplete = resolve;
+  });
+  db.close();
+
+  const page = new JSDOM(readFileSync("src/views/library/library.html"), { url: "https://archivist.test/src/library/library.html", runScripts: "outside-only", pretendToBeVisual: true }).window;
+  t.after(() => page.close());
+  Object.assign(page, { indexedDB: factory, IDBKeyRange, structuredClone, Blob, TextEncoder, File });
+  page.URL.createObjectURL = () => "blob:x";
+  page.URL.revokeObjectURL = () => {};
+  answerQuestions(page);
+  let closed = false;
+  page.chrome = {
+    windows: { create: async () => ({ id: 1, tabs: [{ id: 10 }] }), remove: async () => { closed = true; } },
+    tabs: {
+      update: async () => ({ id: 10 }),
+      sendMessage: async (_tabId, req) => {
+        if (req.type === "ARCHIVIST_ANALYZE") return { conversationKey: archive.key, messageCount: 1, unarchived: 0, warnings: [] };
+        if (req.type === "ARCHIVIST_START") return { id: "j1", phase: "done", count: 1, result: { library: { created: false, added: 0, edited: 0, superseded: 0, imagesSaved: 0, filesSaved: 0, filesFailed: 0, summary: { ...archive, title: "Ma conv", url: archive.conversation.url, messageCount: 1, imageCount: 0, fileCount: 0, sizeBytes: 100 } } } };
+        return null;
+      }
+    }
+  };
+  const schedule = page.setTimeout.bind(page);
+  page.setTimeout = (fn, delay) => schedule(fn, (delay ?? 0) / 20);
+  page.eval(bundles["views/library/library"]);
+  const doc = page.document;
+  const until = async (check, label) => {
+    const deadline = Date.now() + 5000;
+    while (!check()) {
+      assert.ok(Date.now() < deadline, label);
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
+
+  await until(() => doc.querySelector(".consultation-row") && doc.querySelector('.archive[data-key="gemini:with-consult"]'), "both rows listed");
+  const row = doc.querySelector('.archive[data-key="gemini:with-consult"]');
+  row.querySelector(".refresh").click();
+  await until(() => closed && doc.querySelector('.archive[data-key="gemini:with-consult"] .refresh-status')?.textContent === "Déjà à jour.", "refresh finished without crashing on consultation row");
+  await until(() => !doc.querySelector('.archive[data-key="gemini:with-consult"] .refresh').disabled, "button re-enabled after refresh");
+  assert.ok(doc.querySelector('.archive[data-key="gemini:with-consult"] .more-menu .check-integrity'), "per-row integrity action in ⋯ menu");
 });

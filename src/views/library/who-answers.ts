@@ -4,6 +4,7 @@ import type { Provider } from "../../data/schema";
 import { webSites, siteHomes, type Site } from "../../shared/web-providers";
 import { drawContextTab, type ContextView, type WhoContext } from "./engine-context";
 import { providerIndicator, providerStatusLabel } from "./provider-status";
+import { availableAgentPowers, peekAgentModels } from "./agent-session";
 import "./who-answers.css";
 
 /**
@@ -20,6 +21,8 @@ export interface WhoChoice {
   power?: string;
   /** The blocks joined to the next message, by id (the « Contexte » tab). */
   context?: string[];
+  /** Attached media ids excluded for this engine (all attached media are included by default). */
+  excludedMedia?: string[];
 }
 
 export type EngineGroup = "local" | "agent" | "api" | "site";
@@ -80,7 +83,7 @@ export function engineIcon(engine: Engine, size = 16): Element {
     return icon;
   };
   if (engine.kind === "relay" && engine.site) return providerIndicator(engine.site, logo(engine.site));
-  if (engine.kind === "agent") return logo(engine.agentCli === "codex" ? "codex" : "claude-code");
+  if (engine.kind === "agent") return logo(engine.agentCli === "codex" ? "codex" : engine.agentCli === "agy" ? "gemini" : "claude-code");
   if (engine.kind === "anthropic") return logo("claude");
   if (engine.kind === "openai" && /(^|\.)openai\.com$/.test(hostOf(engine.url))) return logo("chatgpt");
   if (engine.kind === "openai" && /(^|\.)googleapis\.com$/.test(hostOf(engine.url))) return logo("gemini");
@@ -215,6 +218,7 @@ function ago(at: string | undefined): string {
 export function drawWho(box: HTMLElement, panel: WhoPanel): void {
   const draft: WhoChoice = { ...panel.choice };
   const joined = new Set(panel.context?.chosen ?? []);
+  const excludedMedia = new Set(panel.context?.excludedMedia ?? []);
   /** « Modèle » or « Contexte »: kept as the panel is drawn again. */
   let tab: "model" | "context" = panel.context && panel.startTab === "context" ? "context" : "model";
   const views = new Map<string, Promise<ContextView | Error>>();
@@ -428,11 +432,13 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
           }
           // What was chosen but is no longer offered (the moteur changed): dropped.
           for (const id of [...joined]) if (!read.offers.some(offer => offer.id === id)) joined.delete(id);
-          count.textContent = joined.size ? "+" + joined.size : "";
+          const mediaIds = new Set((read.media ?? []).map(item => item.id));
+          for (const id of [...excludedMedia]) if (!mediaIds.has(id)) excludedMedia.delete(id);
+          count.textContent = joined.size ? "+" + joined.size : excludedMedia.size ? "·" : "";
           drawContextTab(pane, engine, read, joined, () => {
-            count.textContent = joined.size ? "+" + joined.size : "";
+            count.textContent = joined.size ? "+" + joined.size : excludedMedia.size ? "·" : "";
             use.textContent = useLabel();
-          });
+          }, excludedMedia);
           use.textContent = useLabel();
           // Guided, its second step: « ← Modèle » to go back.
           if (panel.guided && !use.parentElement?.querySelector(".who-back")) {
@@ -494,7 +500,20 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
         }
       }
     } else {
-      const found = loaded.get(engine.id);
+      let found = loaded.get(engine.id);
+      if (!found && engine.kind === "agent" && engine.agentCli) {
+        const cached = peekAgentModels(engine.agentCli, engine.model);
+        if (cached) {
+          found = cached.choices.models;
+          loaded.set(engine.id, found);
+          if (cached.stale) {
+            void panel.models(engine).then(list => {
+              loaded.set(engine.id, list);
+              if (box.isConnected && draft.engineId === engine.id) draw();
+            }).catch(() => {});
+          }
+        }
+      }
       if (!found) {
         models.append(make("p", "who-note", "Lecture des modèles de " + engine.name + "…"));
         void panel.models(engine).then(list => list, error => error instanceof Error ? error : new Error(String(error))).then(result => {
@@ -509,8 +528,11 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
         modelHead.append(make("span", "who-note", found.length === 1 ? "1 modèle" : found.length + " modèles"));
         models.append(...found.map(each => radio(each.label, each.detail, each.label === model, "model", () => chooseModel(each.label))));
       }
-      // How hard it thinks, sent with the question; a model that does not think refuses it.
-      const powers = apiPowers(engine);
+      // How hard it thinks, sent with the question; filtered to the levels this model actually supports.
+      const powers = engine.kind === "agent" && engine.agentCli
+        ? (availableAgentPowers(engine.agentCli, model) ?? apiPowers(engine))
+        : apiPowers(engine);
+      if (draft.power && !powers.some(each => each.label === draft.power)) delete draft.power;
       if (powers.length) modelSide.append(...powerSection(powers, "Par défaut", "Celle du modèle, sans rien demander."));
     }
 
@@ -592,7 +614,11 @@ export function drawWho(box: HTMLElement, panel: WhoPanel): void {
         box.querySelector<HTMLElement>('.who-tab[aria-selected="true"]')?.focus();
         return;
       }
-      panel.use({ ...draft, engineId: engine.id, ...(panel.context ? { context: [...joined] } : {}) }, once);
+      panel.use({
+        ...draft,
+        engineId: engine.id,
+        ...(panel.context ? { context: [...joined], ...(excludedMedia.size ? { excludedMedia: [...excludedMedia] } : {}) } : {})
+      }, once);
     });
     actions.append(cancel, use);
     const links = make("div", "who-foot-links");

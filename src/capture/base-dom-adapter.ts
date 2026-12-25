@@ -80,7 +80,9 @@ export abstract class BaseDomAdapter implements ConversationAdapter {
     });
     const reason = joined ? "Raccordé aux messages déjà archivés." : warnings.length
       ? "Limite de 18 parcours atteinte." : "La hauteur de la conversation est restée stable.";
-    return { completed: warnings.length === 0, warnings, messages: ordered, reason };
+    // A height that holds still once scrolled to the top: the whole thread is in the page.
+    const startReached = !joined && !warnings.length && !control.signal.aborted;
+    return { completed: warnings.length === 0, ...(startReached ? { startReached } : {}), warnings, messages: ordered, reason };
   }
 
   async extractConversationMetadata(): Promise<ConversationMetadata> {

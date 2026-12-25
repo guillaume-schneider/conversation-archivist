@@ -1,6 +1,7 @@
 /* The search of moteurs (engine-search.ts): « ＋ Ajouter » on the first question's page, and « Changer de
    moteur… » in the Analyste. Its place is each one's: above what opens it. */
 .engine-search { position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 10; display: flex; flex-direction: column; width: min(100%, 420px); max-height: min(480px, 70dvh, var(--who-room, 480px)); overflow: hidden; text-align: left; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 16px; box-shadow: 0 20px 48px color-mix(in oklch, var(--text) 18%, transparent); }
+.engine-search.below { top: calc(100% + 10px); bottom: auto; }
 .engine-search[hidden] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .engine-search:not([hidden]) { animation: who-rise .18s cubic-bezier(.2, .8, .2, 1); }

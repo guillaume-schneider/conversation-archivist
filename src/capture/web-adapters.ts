@@ -87,6 +87,7 @@ abstract class WebDomAdapter extends BaseDomAdapter {
     let sequence = 0;
     let unconfirmed = false;
     let completed = false;
+    let atTop = false;
     let topSince: number | undefined;
     const snapshot = async () => {
       if (location.href !== url || !scroller.isConnected) throw new Error("La conversation a changé pendant l’export.");
@@ -125,7 +126,7 @@ abstract class WebDomAdapter extends BaseDomAdapter {
           topSince ??= Date.now();
           // A virtualized or paginated history may load more turns after reaching its top.
           if (Date.now() - topSince >= (scroller.scrollHeight > scroller.clientHeight ? 2_000 : 0)) {
-            completed = true;
+            completed = atTop = true;
             break;
           }
         } else topSince = undefined;
@@ -141,7 +142,7 @@ abstract class WebDomAdapter extends BaseDomAdapter {
       return message;
     });
     const complete = completed && !unconfirmed;
-    return { completed: complete, warnings: complete ? [] : ["FULL_HISTORY_UNCONFIRMED"], messages: ordered };
+    return { completed: complete, ...(atTop && !unconfirmed ? { startReached: true } : {}), warnings: complete ? [] : ["FULL_HISTORY_UNCONFIRMED"], messages: ordered };
   }
 }
 

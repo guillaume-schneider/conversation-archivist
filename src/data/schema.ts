@@ -218,6 +218,13 @@ export interface Brin {
 export interface StoredArchive extends ConversationArchive {
   /** ChatGPT ids positively identified as belonging to another thread during a repair. */
   foreignMessageIds?: string[];
+  /**
+   * When a capture last swept it from its newest message to its very first, on a page the browser drew.
+   * Without it, the archive may lack messages above or between those it holds (a fast capture,
+   * a sweep that skipped turns, one in a window covered by others): an update
+   * then reads the whole thread, not only down to the archived ones.
+   */
+  readFromStart?: string;
   key: string;
   createdAt: string;
   updatedAt: string;
@@ -248,6 +255,8 @@ export interface ArchiveSummary {
   /** Brins kept from it (deleted ones aside), and the labels they carry: lists without reading archives. */
   brinCount?: number;
   brinLabels?: string[];
+  /** Moteurs that answered in this conversation (deduplicated by id), for list filtering without reading the full archive. */
+  engines?: EngineRef[];
   /** The RENDER_VERSION its messages' cached rendering was checked against (render/derived.ts); none: not yet. */
   render?: number;
 }
@@ -259,6 +268,8 @@ export interface LibraryUpdate {
   superseded: number;
   /** Messages captured again because their archived version was outdated, text unchanged. */
   refreshed?: number;
+  /** Messages an earlier update had wrongly superseded, met again on the site and put back. */
+  restored?: number;
   /** Images and other files stored by this run (failures count both). */
   imagesSaved: number;
   filesSaved: number;
@@ -267,8 +278,8 @@ export interface LibraryUpdate {
 }
 
 export interface ExportOptions {
-  /** library: save into the extension's archives instead of downloading files. */
-  destination?: "download" | "library";
+  /** library: save into the extension's archives; inspect: capture without saving for integrity checks. */
+  destination?: "download" | "library" | "inspect";
   includeFilesOffline?: boolean;
   capturePreviews?: boolean;
   mode: ExtractionMode;
@@ -300,6 +311,8 @@ export interface ExportResult {
   fileNames: string[];
   warnings: DiagnosticWarning[];
   library?: LibraryUpdate;
+  /** Returned when destination === "inspect": full non-destructive capture from the site. */
+  captured?: ConversationArchive;
 }
 
 export interface ExportCoverage {
@@ -310,7 +323,7 @@ export interface ExportCoverage {
 
 export interface ExportJob {
   id: string;
-  destination?: "download" | "library";
+  destination?: "download" | "library" | "inspect";
   phase: "collecting" | "stopping" | "saving" | "done" | "failed";
   count: number;
   result?: ExportResult;

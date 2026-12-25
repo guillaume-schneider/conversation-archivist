@@ -21,6 +21,10 @@
 | Comment confier une mission à un agent avec le contexte du projet ? | [Distribution du contexte aux agents](connaissance.md#distribuer-le-contexte-du-projet-à-des-agents) |
 | Quelles fonctions lancer d’abord et quand étendre la couverture ? | [Priorités produit, Perplexity et mobile](priorites.md) |
 | Pourquoi choisir cet outil ? Qui pourrait payer et pour quoi ? | [Positionnement, concurrence et monétisation](positionnement.md) |
+| Sortir de l’extension, web, mobile, Cloud géré vs self-hosted et modèles économiques ? | [Plateformes, déploiement et modèle économique](plateformes-et-modele.md) |
+| Quelle stratégie face à Msty Studio, Guru et Obsidian, et quels fondements scientifiques pour Brin–Fil–Folio ? | [Stratégie produit, fondements du modèle et veille concurrentielle](synthese-strategique.md) |
+| Comment réutiliser la R&D mémoire pour la capitalisation semi-automatique (Brins, Fils, Folios) ? | [Capitalisation assistée](../capitalisation-assistee.md) |
+| Comment faire évoluer l’architecture vers des plugins et isoler le relais web en plugin privé ? | [Plugins et évolution d’architecture](../plugins-et-architecture.md) |
 | D’où vient le nom ? Que reste-t-il à faire sur le logo ? | [Identité : nom et logo](identite.md) |
 
 ## Point de départ

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
 import { build } from "vite";
 import { JSDOM } from "jsdom";
+import { brinfolioPlugins } from "../../scripts/brinfolio-plugins.mjs";
 
 /** The bilan at the end of a consultation's turn (docs/moteurs.md, step 6). */
 const bundle = await build({
@@ -166,21 +167,28 @@ test("the bilan travels with the consultation, as part of the Analyste", () => {
 test("in a consultation: the bilan's engine announced, the bilan made without a click once the turn is over, cut for this consultation", async () => {
   const built = await build({
     configFile: false, logLevel: "silent",
-    plugins: [{
-      name: "review-dialog",
-      enforce: "pre",
-      resolveId(id) {
-        if (id === "fixture") return id;
-        if (id === "./relay") return "mock-relay";
-        if (id === "./openai-session") return "mock-openai";
-      },
-      load(id) {
-        if (id === "fixture") return [
-          'export * from "/src/views/library/consultation-dialog.ts";',
-          'export {saveEngine} from "/src/data/engines.ts";'
-        ].join("\n");
+    plugins: [
+      brinfolioPlugins({ plugins: "web-relay" }),
+      {
+        name: "review-dialog",
+        enforce: "pre",
+        resolveId(id) {
+          if (id === "fixture") return id;
+          if (id === "./relay") return "mock-relay";
+          if (id === "./openai-session") return "mock-openai";
+        },
+        load(id) {
+          if (id === "fixture") return [
+            'import "/src/plugins/library-host.ts";',
+            'export * from "/src/views/library/consultation-dialog.ts";',
+            'export {saveEngine} from "/src/data/engines.ts";'
+          ].join("\n");
         if (id === "mock-relay") return `
           export const newConversationUrls = {};
+          export const hasRelayPlugin = () => true;
+          export const canRelayAnswer = engine => engine.kind === "relay" && !!engine.site;
+          export const openRelaySession = target => new RelaySession(target);
+          export const freshRelaySession = provider => RelaySession.fresh(provider);
           export class RelaySession {
             static fresh(provider) { return new RelaySession({provider}); }
             constructor({provider}) { this.site = provider; }
@@ -211,8 +219,9 @@ test("in a consultation: the bilan's engine announced, the bilan made without a 
           export const refusal = () => "";
           export const saidOf = async () => "";
           export const streamDeltas = () => "";`;
+        }
       }
-    }],
+    ],
     build: { write: false, rollupOptions: { input: "fixture", preserveEntrySignatures: "strict", output: { format: "iife", name: "api", inlineDynamicImports: true } } }
   });
   const w = new JSDOM("<body></body>", { runScripts: "outside-only" }).window;

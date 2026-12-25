@@ -1,4 +1,5 @@
 import { sites, type Site } from "../data/consultations";
+import { pluginRegistry } from "../plugins/registry";
 import { API_PROVIDERS } from "./api-providers";
 
 /**
@@ -6,8 +7,8 @@ import { API_PROVIDERS } from "./api-providers";
  * relay (the person's own accounts), a local model, an API with a key (docs/moteurs.md).
  */
 
-export type AgentCli = "claude" | "codex";
-export const agentClis: Record<AgentCli, string> = { claude: "Claude Code", codex: "Codex CLI" };
+export type AgentCli = "claude" | "codex" | "agy";
+export const agentClis: Record<AgentCli, string> = { claude: "Claude Code", codex: "Codex CLI", agy: "Antigravity CLI" };
 
 export type EngineKind = "relay" | "openai" | "anthropic" | "agent";
 
@@ -65,9 +66,15 @@ export const API_POWERS: Record<"openai" | "anthropic", ApiPower[]> = {
   ]
 };
 
-/** The levels of power this moteur takes from here: an API's; a site's are read on the site. */
+/** The levels of power this moteur takes from here: an API's or a CLI agent's; a site's are read on the site. */
 export function apiPowers(engine: Engine): ApiPower[] {
-  return engine.kind === "relay" || engine.kind === "agent" ? [] : API_POWERS[engine.kind];
+  if (engine.kind === "relay") return [];
+  if (engine.kind === "agent") {
+    return engine.agentCli === "claude"
+      ? API_POWERS.anthropic // low, medium, high, xhigh, max
+      : API_POWERS.anthropic.slice(0, 4); // low, medium, high, xhigh
+  }
+  return API_POWERS[engine.kind];
 }
 
 /** The value to send for a level chosen by its word, if the moteur takes it. */
@@ -153,8 +160,9 @@ export function relayEngine(site: Site): Engine {
   return { id: "relay:" + site, name: sites[site], kind: "relay", site };
 }
 
+/** Implicit engines contributed by registered EnginePlugins (empty when none is loaded). */
 export function implicitEngines(): Engine[] {
-  return (Object.keys(sites) as Site[]).map(relayEngine);
+  return pluginRegistry.implicitEngines();
 }
 
 export function engineRef(engine: Engine): EngineRef {

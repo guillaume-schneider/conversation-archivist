@@ -1,7 +1,9 @@
 import { sites } from "../shared/web-providers";
-import { SCHEMA_VERSION, type ArchivedMessage, type SiteThread, type StoredArchive } from "./schema";
+import { SCHEMA_VERSION, type ArchivedAttachment, type ArchivedMessage, type SiteThread, type StoredArchive } from "./schema";
 import type { EngineRef, TokenUsage } from "../engines/engine";
 import { renderMarkdown, WHOLE } from "../shared/markdown-render";
+import { assetExtensionForMedia, attachmentsSummary, base64ToBytes, type MediaAttachment } from "../shared/media-attachments";
+import type { StoredFile } from "./store";
 
 /**
  * Conversations held in Brinfolio (docs/moteurs.md, step 4): with moteurs that have no site of
@@ -16,6 +18,8 @@ export const HELD = "brinfolio";
 /** A question and what a moteur answered to it. */
 export interface Exchange {
   question: string;
+  /** Media or documents joined to the question. */
+  attachments?: MediaAttachment[];
   /** When the question left. */
   askedAt: string;
   answer: {
@@ -59,7 +63,8 @@ export function newHeldConversation(title: string, now: string, continues?: { ke
 }
 
 function message(index: number, role: "user" | "assistant", markdown: string, createdAt: string, doc: Document,
-  author?: { engine: EngineRef; model?: string; power?: string; usage?: TokenUsage; context?: { label: string; chars: number }[] }): ArchivedMessage {
+  author?: { engine: EngineRef; model?: string; power?: string; usage?: TokenUsage; context?: { label: string; chars: number }[] },
+  attachmentRefs: string[] = []): ArchivedMessage {
   const box = doc.createElement("div");
   box.append(renderMarkdown(markdown, doc, WHOLE));
   return {
@@ -73,10 +78,19 @@ function message(index: number, role: "user" | "assistant", markdown: string, cr
     markdown,
     html: box.innerHTML,
     sourceRefs: [],
-    attachmentRefs: [],
+    attachmentRefs,
     artifactRefs: [],
     warnings: []
   };
+}
+
+/** Builds StoredFile records for persisting an exchange's attachments in IndexedDB. */
+export function storedFilesForMedia(key: string, attachments: readonly MediaAttachment[]): StoredFile[] {
+  return attachments.map(att => {
+    const bytes = base64ToBytes(att.base64);
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    return { key, id: att.id, mime: att.mimeType, bytes: buffer };
+  });
 }
 
 /**
@@ -88,8 +102,24 @@ export function withExchange(archive: StoredArchive, exchange: Exchange, doc: Do
   if (archive.provider !== HELD) throw new Error("Cette conversation n’est pas tenue dans Brinfolio.");
   const copy = structuredClone(archive);
   const index = copy.messages.length;
+  const media = exchange.attachments ?? [];
+  const questionText = exchange.question.trim() || attachmentsSummary(media);
+  const userMessage = message(index, "user", questionText, exchange.askedAt, doc, undefined, media.map(att => att.id));
+  if (media.length) {
+    const added: ArchivedAttachment[] = media.map(att => ({
+      id: att.id,
+      messageId: userMessage.id,
+      filename: att.name,
+      mimeType: att.mimeType,
+      sizeBytes: att.sizeBytes,
+      localPath: "assets/" + att.id + assetExtensionForMedia(att.name, att.mimeType),
+      status: "downloaded",
+      warnings: []
+    }));
+    copy.attachments.push(...added);
+  }
   copy.messages.push(
-    message(index, "user", exchange.question, exchange.askedAt, doc),
+    userMessage,
     message(index + 1, "assistant", exchange.answer.markdown, exchange.answer.answeredAt, doc,
       { engine: exchange.answer.engine, ...(exchange.answer.model ? { model: exchange.answer.model } : {}),
         ...(exchange.answer.power ? { power: exchange.answer.power } : {}), ...(exchange.answer.usage ? { usage: exchange.answer.usage } : {}),
@@ -103,7 +133,7 @@ export function withExchange(archive: StoredArchive, exchange: Exchange, doc: Do
   copy.conversation.updatedAt = at;
   copy.conversation.exportedAt = at;
   copy.updatedAt = at > copy.updatedAt ? at : new Date(Date.parse(copy.updatedAt) + 1).toISOString();
-  copy.diagnostics = { ...copy.diagnostics, messageCount: copy.messages.length };
+  copy.diagnostics = { ...copy.diagnostics, messageCount: copy.messages.length, attachmentCount: copy.attachments.length };
   return copy;
 }
 

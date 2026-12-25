@@ -45,6 +45,47 @@ node bench/memoire/run.mjs --refaire   # en reconstruisant les mémoires
 
 Les résultats vont dans `bench/memoire/resultats/<date>/` : `rapport.md`, `details.json` (chaque réponse et chaque verdict) et `memoires/`.
 
+Les questions sont posées six à la fois. Les réponses des conditions « entière » et « sans mémoire » sont gardées dans `resultats/reponses.json` et reprises au relevé suivant, tant que la demande envoyée, la réponse attendue et les moteurs sont les mêmes ; supprimer ce fichier les fait reposer.
+
+### L'essai de la synthèse (M6)
+
+```sh
+node bench/memoire/run.mjs --synthese --construire --seulement probleme --moteurs qwen   # construire, sans rien demander à l'API
+node bench/memoire/run.mjs --synthese --seulement probleme --moteurs qwen                # puis poser les questions
+```
+
+- `--synthese` : chaque moteur de la mémoire construit aussi, avec le prototype de [synthese.mjs](synthese.mjs) :
+  - **une synthèse par deltas**, selon le partage du travail de [docs/memoire.md](../../docs/memoire.md#le-principe--le-modèle-comprend-le-code-fait-le-reste). Le code numérote les passages, repère les faits, choisit les parties concernées et compte la taille ; le modèle rend une opération par ligne et désigne ses sources `[12.3]` ; le code résout et rattrape les repères, contrôle les pertes, puis une vérification juge le sens ;
+  - **une compaction à la façon des fournisseurs** : un résumé réécrit en entier à chaque tranche, sans outil, à la même taille visée.
+
+  Deux conditions de plus pour chaque moteur : « synthèse · moteur » et « compaction · moteur ». Le texte de la mémoire change, le reste de l'envoi est fait comme `planSend` : derniers échanges et passages rappelés.
+- `--construire` : les mémoires seulement, sans poser les questions. Rien ne part vers le moteur de réponse ni vers le juge.
+- `--seulement mot` : les conversations dont le fichier contient ce mot.
+- `--moteurs mot,mot` : les moteurs de la mémoire dont le nom contient l'un de ces mots.
+- `--sans-elements` : sans la mémoire par éléments (M5). `--methodes synthese` : la synthèse seulement, sans la compaction.
+- `--double-jugement` : chaque vérification de la synthèse est demandée deux fois, sans puis avec réflexion. On compare ainsi les verdicts sur les mêmes opérations. Le rapport ajoute une section « Jugement avec et sans réflexion ».
+- `--trace` : garde chaque échange avec le moteur de la mémoire (passe, jugement, resserrage : la demande et la réponse) dans `memoires/<conversation>.<moteur>.synthese.trace.json`, pour lire ce que le modèle a reçu et rendu.
+- `--tranches N` : les N premières tranches seulement, pour un diagnostic rapide. Une construction limitée n'est jamais gardée.
+- `--reprendre-incomplet` : reprend une mémoire dont une tranche a échoué. Une telle construction est gardée à part (`….incomplet.json`), et une simple relance la refait.
+- `--variantes a,b` : pose aussi les questions aux synthèses gardées à part sous `….synthese.a.json`, chacune comme une condition (« synthèse · moteur · a »).
+- `--sans-entiere` : sans la condition « entière ». Un petit moteur local met plus de 5 minutes à lire toute une longue conversation, et Node coupe la demande.
+- `--resserrage plan` : resserre comme le plan l'a d'abord prévu (réunir, raccourcir) au lieu des chapeaux, pour tous les moteurs ; `"resserrage": "plan"` dans la fiche d'un moteur le fait pour lui seul. Sa synthèse est gardée à part (`….synthese-plan.json`).
+
+Dans la fiche du juge, `grille: true` le fait juger sur grille : il cherche dans la réponse les éléments attendus écrits dans `corpus/<conversation>.grille.json` (un tableau d'éléments par question, dans l'ordre des questions ; les précisions entre parenthèses ne sont pas exigées), et le code en déduit le verdict. Sans ce fichier, il lit l'attendu d'un bloc. Un petit juge local n'est fiable que sur grille (docs/memoire.md, « Un juge local »).
+
+Dans la fiche d'un moteur Ollama, `think: false` coupe la réflexion (Qwen3.5 9B réfléchit sans fin quand elle est active). `thinkVerify: true` la rétablit pour le seul jugement, avec un garde-fou : un jugement sans verdict est redemandé sans réflexion.
+
+Le rapport a une section « Essai de la synthèse ». On y trouve :
+- les opérations proposées et appliquées ;
+- les verdicts de la vérification ;
+- ce que le code a refusé, et les opérations qu'il a requalifiées ;
+- les repères désignés, douteux ou calculés ;
+- la part de phrases sourcées ;
+- la taille à chaque passe, comparée à la cible ;
+- l'équilibre des sources entre les quarts de la conversation.
+
+Chaque synthèse se relit dans `memoires/<conversation>.<moteur>.synthese.md`, chaque repère avec son passage. Synthèses et compactions sont reprises au relevé suivant, comme les mémoires.
+
 ## Lire le résultat
 
 - **mémoire** proche d'**entière**, et loin devant **sans mémoire** : la mémoire fait son travail.

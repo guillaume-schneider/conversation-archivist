@@ -41,6 +41,9 @@ export async function findEngine(id: string): Promise<Engine | undefined> {
 }
 
 function strip({ updatedAt: _, deleted: __, ...engine }: EngineRecord): Engine {
+  if (engine.kind === "agent" && (engine.agentCli as string | undefined) === "gemini") {
+    return { ...engine, agentCli: "agy" };
+  }
   return engine;
 }
 
@@ -56,8 +59,9 @@ export function cleanEngine(engine: Partial<Engine>): Engine | undefined {
     if (!engine.site || !Object.hasOwn(sites, engine.site)) return undefined;
     clean.site = engine.site;
   } else if (clean.kind === "agent") {
-    if (!engine.agentCli || !Object.hasOwn(agentClis, engine.agentCli)) return undefined;
-    clean.agentCli = engine.agentCli as AgentCli;
+    const rawCli = (engine.agentCli as string | undefined) === "gemini" ? "agy" : engine.agentCli;
+    if (!rawCli || !Object.hasOwn(agentClis, rawCli)) return undefined;
+    clean.agentCli = rawCli as AgentCli;
     const cwd = typeof engine.agentCwd === "string" && engine.agentCwd.trim() ? engine.agentCwd.trim().slice(0, 400) : undefined;
     if (cwd) clean.agentCwd = cwd;
     if (engine.agentWrite === true) clean.agentWrite = true;

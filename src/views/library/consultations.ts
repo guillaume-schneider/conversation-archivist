@@ -1,8 +1,9 @@
-import { readArchive, saveArchive } from "../../data/store";
-import { HELD, newHeldConversation, withExchange } from "../../data/held-conversations";
+import { putFile, readArchive, saveArchive } from "../../data/store";
+import { HELD, newHeldConversation, storedFilesForMedia, withExchange } from "../../data/held-conversations";
 import { messageRevision, save, voiceQuestion as asked, type Answer, type Consultation, type JoinedBlock, type Turn } from "../../data/consultations";
 export * from "../../data/consultations";
 import { answerEngine, engineRef, type Engine } from "../../engines/engine";
+import { attachmentsSummary, mediaMeta, type MediaAttachment } from "../../shared/media-attachments";
 import { canAnswer, openEngine, prepareEngine, type ChatMessage, type EngineSession } from "./engines";
 import type { RelayProgress } from "./relay";
 
@@ -18,6 +19,8 @@ export interface Recipient {
   initialMemory?: string;
   /** Blocks joined to this question for this voice, sent before it. */
   joined?: JoinedBlock[];
+  /** Attachment ids excluded for this voice (all attached media are sent by default). */
+  excludedMedia?: string[];
 }
 
 function voiceQuestion(turn: Turn, answer: Answer): string {
@@ -77,7 +80,7 @@ export class ConsultationRun {
    */
   async send(row: Consultation, question: string, recipients: (Engine | Recipient)[],
     started: (turn: Turn) => void, progress: (answer: Answer, step?: RelayProgress) => void,
-    models: Record<string, string> = {}, analysisOf?: Turn) {
+    models: Record<string, string> = {}, analysisOf?: Turn, attachments?: MediaAttachment[]) {
     if (analysisOf) {
       if (!row.turns.includes(analysisOf)) throw new Error("Choisissez un analyste pour cette question.");
       const turns = analysisOf.analysis ??= [];
@@ -86,8 +89,11 @@ export class ConsultationRun {
     }
     const voices = recipients.map(each => toRecipient(each, models));
     if (unique(voices).length < (row.turns.length ? 1 : 2)) throw new Error("Vérifiez la question et les destinataires.");
+    if (attachments?.length) {
+      await Promise.all(storedFilesForMedia("consultation:" + row.id, attachments).map(file => putFile(file))).catch(() => {});
+    }
     return this.relay({ turns: row.turns, persist: turn => save(row, turn), source: voice => previous(row, voice)?.source },
-      question, voices, started, progress);
+      question, voices, started, progress, undefined, attachments);
   }
 
   /**
@@ -106,15 +112,18 @@ export class ConsultationRun {
 
   private async relay(log: { turns: Turn[]; persist: (turn: Turn) => Promise<void>; source: (voice: string) => Answer["source"] },
     question: string, recipients: Recipient[], started: (turn: Turn) => void,
-    progress: (answer: Answer, step?: RelayProgress) => void, about?: Pick<Turn, "context" | "archiveMessages">) {
+    progress: (answer: Answer, step?: RelayProgress) => void, about?: Pick<Turn, "context" | "archiveMessages">,
+    attachments?: MediaAttachment[]) {
     const targets = unique(recipients);
-    if (!question.trim() || !targets.length || targets.length !== recipients.length) throw new Error("Vérifiez la question et les destinataires.");
+    const hasMedia = Boolean(attachments?.length);
+    if ((!question.trim() && !hasMedia) || !targets.length || targets.length !== recipients.length) throw new Error("Vérifiez la question et les destinataires.");
     const silent = targets.find(each => !canAnswer(each.engine));
     if (silent) throw new Error("« " + silent.engine.name + " » ne peut pas encore répondre d’ici.");
     const { turns } = log;
     const engines = new Map<Answer, Recipient>();
     const turn: Turn = {
       question: question.trim(), createdAt: new Date().toISOString(), ...about,
+      ...(hasMedia && attachments ? { attachments: attachments.map(mediaMeta) } : {}),
       answers: targets.map(target => {
         const { engine, voice } = target;
         const source = log.source(voice);
@@ -145,7 +154,11 @@ export class ConsultationRun {
           answer.state = "stopped";
           return;
         }
-        const { engine, voice, power } = engines.get(answer)!;
+        const { engine, voice, power, excludedMedia } = engines.get(answer)!;
+        const excluded = excludedMedia?.length ? new Set(excludedMedia) : undefined;
+        const voiceAttachments = excluded && attachments?.length
+          ? attachments.filter(att => !excluded.has(att.id))
+          : attachments;
         session = this.open(engine, answer.source);
         this.sessions.add(session);
         await prepareEngine(session, answer.requestedModel, power || engine.power);
@@ -156,14 +169,14 @@ export class ConsultationRun {
         const result = await session.reply(voiceQuestion(turn, answer), step => {
           if (step.phase === "writing") answer.markdown = step.markdown;
           progress(answer, step);
-        }, history(turns.slice(0, -1), voice));
+        }, history(turns.slice(0, -1), voice), voiceAttachments);
         answer.markdown = result.markdown ?? answer.markdown;
         if ("usage" in result && result.usage) answer.usage = result.usage;
         if (result.status === "done" && !("update" in result)) {
           // Kept here: the engine has no conversation of its own, Brinfolio holds one for it.
           answer.state = "answered";
           if (result.model) answer.answeredModel = result.model;
-          await keepHeld(answer, turn, engine);
+          await keepHeld(answer, turn, engine, voiceAttachments);
         } else if (result.status === "done") {
           if (result.update.status === "updated") {
             const { key, url } = result.update.update.summary;
@@ -222,14 +235,21 @@ export function history(turns: Turn[], voice: string): ChatMessage[] {
  * earlier answers in this consultation went to, or a new one. A brin can then be kept from it, as
  * from a site's. If it cannot be saved, the answer stays in the consultation all the same.
  */
-async function keepHeld(answer: Answer, turn: Turn, engine: Engine): Promise<void> {
+async function keepHeld(answer: Answer, turn: Turn, engine: Engine, attachments?: MediaAttachment[]): Promise<void> {
   try {
     const known = answer.source ? await readArchive(answer.source.key) : undefined;
-    const base = known?.provider === HELD ? known : newHeldConversation(turn.question, turn.createdAt);
+    const base = known?.provider === HELD ? known : newHeldConversation(turn.question || attachmentsSummary(attachments ?? []), turn.createdAt);
     const model = answer.answeredModel ?? answer.requestedModel;
-    const archive = withExchange(base, { question: voiceQuestion(turn, answer), askedAt: turn.createdAt,
-      answer: { markdown: answer.markdown, engine: engineRef(engine), ...(model ? { model } : {}), ...(answer.usage ? { usage: answer.usage } : {}), answeredAt: new Date().toISOString() } });
+    const archive = withExchange(base, {
+      question: voiceQuestion(turn, answer),
+      ...(attachments?.length ? { attachments } : {}),
+      askedAt: turn.createdAt,
+      answer: { markdown: answer.markdown, engine: engineRef(engine), ...(model ? { model } : {}), ...(answer.usage ? { usage: answer.usage } : {}), answeredAt: new Date().toISOString() }
+    });
     await saveArchive(archive);
+    if (attachments?.length) {
+      await Promise.all(storedFilesForMedia(archive.key, attachments).map(file => putFile(file)));
+    }
     const last = archive.messages[archive.messages.length - 1]!;
     answer.source = { key: archive.key, url: "", messageId: last.id, revision: messageRevision(archive, last.id), capturedAt: archive.updatedAt };
     answer.state = "saved";

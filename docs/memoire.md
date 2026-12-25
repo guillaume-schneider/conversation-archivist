@@ -172,13 +172,64 @@ La mémoire devient donc une **synthèse** de la conversation, une distillation,
 
 La compaction de Claude Code ou de Codex résume aussi une conversation pour passer le relais, en sections fixes. Elle le fait d'un coup, quand la fenêtre est pleine, sans citations ni vérification : pour du code, l'état réel est dans les fichiers, qu'on relit. Dans Brinfolio, la conversation est l'état : rien ne doit s'y perdre.
 
+Un grand modèle qui lit toute la conversation ne règle pas tout. Au-delà de 100 000 à 300 000 tokens, il perd des détails, de plus en plus vite : la fenêtre utile est plus courte que la fenêtre affichée, et il s'appuie sur ses propres reformulations récentes plutôt que sur les messages d'origine. C'est ce qu'on a vu avec Gemini sur une conversation de plus de 300 000 tokens. Une synthèse sourcée, qui renvoie toujours aux messages d'origine et n'est jamais réécrite, sert donc aussi aux grands modèles sur les longues conversations, pas seulement aux petits modèles locaux.
+
+### Le principe : le modèle comprend, le code fait le reste
+
+Le modèle qui tient la mémoire ne fait que **comprendre et rédiger**. Tout ce qui se fait sans comprendre est fait par le code, qui **prépare tout avant la demande et contrôle tout après**. Le modèle n'appelle pas d'outils : le code les applique autour de lui. Un petit modèle appelle mal les outils, et chaque appel coûterait un aller-retour.
+
+Pourquoi : une tâche étroite et bien préparée réussit bien mieux qu'une tâche large, surtout avec un petit modèle. En M5, Qwen 8B devait recopier des citations mot pour mot : 46 sur 61 étaient introuvables. Ce que fait le code est testable, reproductible, gratuit, et identique d'un moteur à l'autre, ce qui compte pour une mémoire portable. Lier une phrase à sa source après coup, par recherche, est une technique connue (l'attribution après coup, comme RARR en 2023), plus sûre que de demander au modèle de citer en écrivant.
+
+**La règle de partage :**
+- **le code décide de ce qui se vérifie mécaniquement** : où est un passage, qui l'a écrit, combien de mots, quels chiffres et quels noms, ce qui a disparu, ce qui se répète ;
+- **le modèle décide du sens** : ce qui a changé, ce qui est décidé, ce qui soutient quoi ;
+- **entre les deux, le code prépare et contrôle**, sans trancher à la place du modèle.
+
+Trois jugements ressemblent à du mécanique et n'en sont pas :
+- **La source d'une phrase.** Une phrase qui résume cinq messages partage peu de mots avec chacun : une recherche par les mots trouve un passage voisin, pas le bon, et un lien faux a l'air aussi sûr qu'un vrai. Le repère posé par le modèle reste donc la source principale ; le code le contrôle, et ne calcule un lien que pour rattraper un oubli. Trop incertain, il ne met pas de lien.
+- **Qui porte une chose.** L'auteur d'un passage ne suffit pas : un « ok, vas-y » de la personne fait d'une proposition de l'IA une décision commune, et la personne peut citer l'IA pour la contredire.
+- **Préciser ou réviser.** Seul le sens le dit ; le code contrôle la cohérence.
+
+**Le partage du travail, pas à pas :**
+
+| Moment | Qui | Ce qui est fait |
+|---|---|---|
+| Avant | Code | 1. Découpe en tranches, entre deux échanges, avec les deux messages d'avant pour le fil. |
+| | Code | 2. Découpe chaque message en **passages numérotés** `[12.1]`, `[12.2]`… : un paragraphe forme un passage ; un paragraphe trop long est coupé en phrases ; un bloc de code ou un tableau reste entier. |
+| | Code | 3. Indique l'auteur de chaque message (la personne, l'IA), comme information. |
+| | Code | 4. **Repère les faits** : chiffres, montants, pourcentages, dates, versions, noms propres, fichiers, liens. Il les donne au modèle comme liste « à ne pas perdre ». |
+| | Code | 5. Choisit **les parties concernées** de la synthèse : celles qui partagent le plus de mots avec la tranche, en entier ; le Sujet toujours ; les autres en une ligne. Par embeddings en M8. |
+| | Code | 6. **Compte la taille** et donne au modèle seulement combien écrire (« ajoute environ 60 mots »). |
+| Pendant | Modèle | 7. Comprend ce que la tranche change. |
+| | Modèle | 8. Rédige : nouvelles parties, nouveaux textes, détails, « Où on en est ». |
+| | Modèle | 9. Dit l'opération d'un mot (ajouter, préciser, réviser, détailler, écarter, retirer) et la section. |
+| | Modèle | 10. **Désigne la source** de chaque phrase par son repère `[12.3]`. |
+| | Modèle | 11. Dit qui porte chaque chose (la personne, l'IA, décidé), aidé des auteurs fournis. |
+| | Modèle | 12. Juge la fidélité de sens, dans la demande de vérification. |
+| | Modèle | 13. Raccourcit les parties que le code lui désigne. |
+| Après | Code | 14. Lit la réponse avec tolérance : une opération par ligne, avec ou sans tirets ni gras ; une ligne sans opération prolonge la précédente. |
+| | Code | 15. **Résout chaque repère** en passage exact. Il ne garde que les repères des messages montrés, ou déjà présents dans la partie. Il signale un repère douteux : peu de mots communs, alors qu'un autre passage correspond nettement mieux. |
+| | Code | 16. **Rattrape une phrase sans repère** : un lien « calculé » vers le passage le plus proche des nouveaux messages, s'il en est assez sûr ; sinon pas de lien. Un ajout sans aucune source est écarté. |
+| | Code | 17. Contrôle la cohérence de l'opération : un « préciser » qui perd un chiffre ou un nom devient une révision. |
+| | Code | 18. **Contrôle les pertes** : les faits de l'ancien texte absents du nouveau sont donnés au vérificateur, et refusés d'office dans un resserrage. |
+| | Code | 19. Écarte les doublons. |
+| | Code | 20. Retrouve l'ancre d'un détail, même approchée ; si elle disparaît, le détail se rattache à sa partie. |
+| | Code | 21. Compte la taille après la passe, et celle de chaque section de lignes ; au-delà de la cible ou d'une part, il lance le resserrage et désigne les groupes à coiffer d'un chapeau : les plus anciens paragraphes du Parcours, les plus anciennes lignes d'une section trop grosse. Il range ensuite chaque groupe, intact, sous son chapeau. |
+| | Code | 22. N'envoie à la vérification que le sens, avec les passages résolus et les pertes repérées. |
+| | Code | 23. Applique et enregistre la passe, annulable. |
+| | Code | 24. Rend la synthèse pour l'envoi : toujours le Sujet, « Où on en est » et les chapeaux, puis ce qui touche la question dans toutes les sections et les extensions ; les repères deviennent « (message 12) ». |
+
+**Ce qu'on y perd :** chaque outil prend de la place dans la demande. Repères, liste de faits, auteurs : avec 8 000 tokens, cette place est prise sur les messages lus, environ 5 % pour les repères. Un outil doit gagner sa place, et c'est le banc qui le dit : il compte les repères désignés, calculés ou absents, les repères douteux, les opérations requalifiées et les pertes refusées par le code.
+
+Le prototype est dans le banc ([synthese.mjs](../bench/memoire/synthese.mjs)) : chaque outil y est numéroté comme dans ce tableau.
+
 ### Sa forme
 
 Une synthèse en sections fixes, dans cet ordre :
 
 | Section | Forme | Ce qu'elle dit |
 |---|---|---|
-| Sujet | Un paragraphe | De quoi on parle, pour qui, dans quel but |
+| Sujet | Un paragraphe | De quoi on parle, pour qui, dans quel but ; ce qu'est chaque chose centrale nommée (une entreprise, un projet, un outil) |
 | Cadre | Des lignes | Ce qui vaut pour toute la suite : contraintes, préférences |
 | Parcours | Des paragraphes, dans l'ordre | L'histoire : les étapes, les décisions et leurs raisons, les changements d'avis |
 | Où on en est | Un ou deux paragraphes | Ce qui est en cours |
@@ -198,17 +249,21 @@ Une synthèse en sections fixes, dans cet ordre :
 
 **La règle d'écriture**, donnée à chaque passe : un paragraphe dit quoi et pourquoi, en une à trois phrases ; une ligne, en une phrase ; tout ce qui est chiffre, liste, condition ou détail va dans une extension, comme les arguments pour et contre une décision. Les parties restent ainsi courtes et stables : un détail nouveau ou corrigé change une extension, pas le récit.
 
-**Chaque phrase est sourcée par une marque**, plutôt que recopiée. La passe écrit « … retenu pour son prix [1] … » ; chaque marque renvoie à un message et à un passage exact de ce message, retrouvé mot pour mot. La synthèse peut ainsi dire clairement ce qu'un message disait de façon floue, et désigner le passage sans le recopier : elle y gagne en précision et en taille. Le passage sert de repère : il n'est ni affiché ni envoyé.
+**Chaque phrase est sourcée par une marque**, plutôt que recopiée. Le code a numéroté les passages des messages ; la passe écrit « … retenu pour son prix [12.3] … » en désignant le passage, sans en recopier un mot. La synthèse peut ainsi dire clairement ce qu'un message disait de façon floue, et désigner le passage sans le recopier : elle y gagne en précision et en taille. Le passage sert de repère : il n'est ni affiché ni envoyé.
 - Dans l'encart, une marque est un lien : il ouvre la conversation sur le message et y surligne le passage, comme un brin.
 - Pour le moteur, une marque devient « (message 12) » ; si la question touche ce passage, le rappel l'envoie mot pour mot.
-- La vérification juge chaque marque contre son passage, phrase par phrase.
-- Une passe qui oublie ses marques garde ses citations comme sources de la partie entière.
+- La vérification juge chaque phrase contre les passages de ses marques.
+- Une phrase sans repère reçoit un lien calculé par le code, marqué comme tel, ou aucun s'il est incertain (voir « Le principe »).
 
 **Chaque partie** (paragraphe, ligne, extension) garde : son texte et ses marques, avec pour chacune le message et le passage ; qui la porte (la personne, l'IA, décidé) ; son état (active, remplacée par telle partie, retirée ; close pour une question) ; épinglée quand la personne l'a écrite ou corrigée ; et dans la mémoire de l'Analyste, sur quel état de la conversation elle porte. Une extension garde en plus sa partie et son ancre.
 
 ### Sa taille
 
-La première couche (les sections, sans les extensions) a une **taille cible proportionnelle à la conversation** : environ un dixième de ses mots, jamais moins d'un plancher (250 mots), jamais plus d'un plafond (1 000 mots, environ 1 400 tokens). Une conversation courte n'a pas besoin d'une longue synthèse : trop longue, elle paraphrase au lieu de distiller. Le plafond laisse la première couche tenir dans la place d'une passe et dans la part de la mémoire à l'envoi d'un petit modèle (35 % de 6 144 tokens), avec de la place pour les extensions. Les extensions ont leur propre plafond, plus large, puisqu'elles partent selon la question.
+La première couche (les sections, sans les extensions) a une **taille cible proportionnelle à la conversation** : environ un dixième de ses mots, jamais moins d'un plancher (250 mots), jamais plus d'un plafond (550 mots, environ 1 030 tokens). Une conversation courte n'a pas besoin d'une longue synthèse : trop longue, elle paraphrase au lieu de distiller. Le plafond est la moitié de la part de la mémoire à l'envoi d'un petit modèle (35 % de 6 144 tokens) : l'autre moitié va à ce que la question appelle, extensions comprises. Le compte se fait à 1,87 token par mot, mesuré au banc en français, repères compris (le plan comptait d'abord 1,4 : 1 000 mots remplissaient à eux seuls cette part).
+
+**Les sections de lignes ont leur part** de la cible : le Cadre 20 %, « Reste ouvert » 15 %, « Écarté » 10 %. Une section qui dépasse sa part de moitié est resserrée elle aussi, même quand la première couche tient sa cible : sinon elle grossit sans limite et prend la place du Parcours à l'envoi. Les extensions ont leur propre plafond, plus large, puisqu'elles partent selon la question.
+
+**La place de lecture ne suit pas la taille.** Une tranche est ce que le modèle lit en une passe ; sa taille dépend du modèle, pas du plafond de la synthèse. Un petit modèle rend à peu près autant d'opérations par passe quoi qu'il lise : une tranche plus grosse est une tranche moins bien retenue. La place de la synthèse dans une passe est donc réservée comme pour la plus grande (environ 2 000 tokens), même quand le plafond est plus bas.
 
 Ces valeurs sont des **défauts, réglables** : la proportion, le plancher et le plafond dans Paramètres, pour toutes les conversations ; et dans l'encart d'une conversation, une taille à la main qui remplace la cible (« Automatique, environ 420 mots » ou « 600 mots »).
 
@@ -226,15 +281,17 @@ Une passe lit une tranche, comme aujourd'hui, et rend des opérations sur les pa
 
 | Opération | Ce qu'elle fait |
 |---|---|
-| Ajouter | Une partie dans une section (après telle autre), ou une extension sur une ancre |
+| Ajouter | Une partie dans une section |
+| Détailler | Une extension sur une ancre d'une partie |
 | Préciser | Complète une partie sans changer ce qu'elle dit |
 | Réviser | Un message corrige une partie : une nouvelle la remplace, l'ancienne reste, marquée « remplacée » |
+| Écarter | Une piste abandonnée passe dans Écarté, avec sa raison |
 | Retirer | Une partie devenue fausse ou sans objet ; une question qui a trouvé sa réponse est close |
 | Séparer | Inchangé : la conversation a changé de sujet, à examiner |
 
 Le Parcours ne fait que s'allonger : une passe y ajoute la suite de l'histoire et ne réécrit pas les paragraphes anciens ; elle peut préciser le dernier. « Où on en est » se révise au fil de la conversation. Il n'est plus réécrit en entier à chaque passe, comme en M4.
 
-**Ce qui est appliqué**, comme en M3 : une opération cite ses passages, retrouvés mot pour mot parmi les messages donnés ; une seconde demande juge chacune fidèle, déformée ou non soutenue. Pour préciser et réviser, elle juge aussi qu'**il n'y a pas de perte** : le nouveau texte garde tout ce que disait l'ancien, sauf ce que le passage corrige. Une partie épinglée n'est jamais changée par une passe : une correction attend dans « À examiner ». Chaque passe garde ce qu'elle a changé et s'annule.
+**Ce qui est appliqué** : le code contrôle d'abord ce qui se contrôle sans comprendre (repères valides, partie visée, source d'un ajout, faits perdus) ; une seconde demande juge ensuite le sens de chaque opération : fidèle, déformée, non soutenue. Pour préciser et réviser, elle juge aussi qu'**il n'y a pas de perte** : le nouveau texte garde tout ce que disait l'ancien, sauf ce que le passage corrige ; le code lui donne la liste des faits de l'ancien texte absents du nouveau. Une partie épinglée n'est jamais changée par une passe : une correction attend dans « À examiner ». Chaque passe garde ce qu'elle a changé et s'annule.
 
 **Les ancres.** Si une révision fait disparaître la phrase d'ancrage, l'extension se rattache à sa partie entière, et l'encart le signale.
 
@@ -243,13 +300,32 @@ Le Parcours ne fait que s'allonger : une passe y ajoute la suite de l'histoire e
 - **Un même sujet en plusieurs morceaux se réunit dans la synthèse, pas dans la lecture.** La lecture reste chronologique. Quand un sujet revient, la passe reçoit ce qui existe déjà sur lui (les parties qui touchent la tranche, même anciennes) et la consigne d'enrichir avant d'ajouter : un fait nouveau précise l'extension ou la ligne existante au lieu d'en créer une autre. Le Parcours garde la chronologie (« On revient sur l'hébergement : … ») ; le détail du sujet reste au même endroit. La consolidation réunit ce qui a échappé.
 - **Une étiquette de sujet** sur chaque partie (« hébergement »), réutilisée par les passes, retrouverait ensemble les parties d'un même sujet mieux que la ressemblance des mots. À ajouter seulement si le banc montre que les mots ne suffisent pas.
 
-**Ce que reçoit une passe**, borné comme en M5 : la première couche (sections et leurs parties), dans une place fixe ; les extensions qui touchent la tranche (par leurs mots ou ceux de leur ancre), puis les plus récentes ; la tranche et les deux messages d'avant. Les parties sont numérotées entre elles, P pour les paragraphes, L pour les lignes, X pour les extensions.
+**Ce que reçoit une passe**, borné comme en M5 et préparé par le code : les parties concernées en entier, le Sujet toujours, les autres en une ligne ; la tranche et les deux messages d'avant, découpés en passages numérotés, avec leur auteur ; les faits repérés dans la tranche ; combien écrire. Les parties sont numérotées entre elles (P1, P2…).
 
-**La consolidation** : quand la synthèse dépasse sa place, une passe sans messages fusionne d'anciens paragraphes voisins du Parcours (leurs extensions suivent la partie qui les remplace) ou des extensions qui disent la même chose. Fusions vérifiées « sans perte », annulables, jamais sur une partie épinglée.
+**Ce qu'elle rend** : une opération par ligne, que le code lit avec tolérance.
+
+```
+AJOUTER parcours | decide : texte d'une nouvelle partie [12.3]
+PRECISER P3 | personne : texte complet de P3, plus précis
+REVISER P3 | ia : texte complet de P3, corrigé par un message
+DETAILLER P3 « quelques mots de P3 » : un détail sur ce passage [13.1]
+ECARTER P5 : pourquoi cette piste est abandonnée [14.2]
+RETIRER P6 : pourquoi ce n'est plus vrai ou plus ouvert [14.2]
+OU-ON-EN-EST : un point en cours au dernier message [15.1]
+```
+
+**Le resserrage par chapeaux** : quand la première couche dépasse sa cible, le code désigne les plus anciens paragraphes du Parcours par groupes de trois voisins (les trois plus récents restent) ; quand une section de lignes dépasse sa part, ses plus anciennes lignes, par trois (les deux plus récentes restent). Pour chaque groupe, le modèle écrit **une seule phrase neuve** qui dit ce que le groupe dit ensemble (`CHAPEAU P3 P4 P5`), refusée au-delà de 35 mots ; le groupe devient, intact, l'extension de cette phrase. Rien ne peut se perdre, la vérification ne juge qu'une phrase, et les chapeaux forment le plan de la conversation qui part toujours. Le resserrage d'abord prévu (réunir le groupe en un paragraphe plus court, `FUSIONNER`, ou raccourcir une partie, `PRECISER`) reste disponible par moteur : au banc, Qwen3.5 9B ne savait ni raccourcir ni réunir. Un resserrage qui perd un fait est refusé par le code ; le reste est vérifié « sans perte ». Annulable, jamais sur une partie épinglée ; les détails suivent la partie qui les reçoit.
+
+**Les époques** : au-delà de six chapeaux dans le Parcours, quand il faut encore resserrer, les trois plus anciens d'un même niveau passent à leur tour sous une phrase neuve (les trois plus récents restent). Procéder par niveau évite de résumer à nouveau le début de la conversation à chaque passe. Il n'y a toujours que deux niveaux d'extensions : ce qui serait plus bas remonte d'un cran.
 
 ### Ce qui part
 
-À l'envoi, la première couche part entière quand elle tient dans la part de la mémoire (35 % du budget, M5), en texte suivi, sous ses titres de section ; puis les extensions, celles qui touchent la question d'abord, chacune sous sa partie (« Détail : … »), tant qu'il y a de la place. Si la première couche ne tient pas, on garde Sujet, Cadre, Où on en est, Reste ouvert et Écarté, puis les paragraphes du Parcours les plus récents et ceux qui touchent la question. Les passages rappelés gardent leur place (M5).
+À l'envoi, dans la part de la mémoire (35 % du budget, M5), en texte suivi, sous ses titres de section :
+1. **Toujours** le Sujet, « Où on en est » et les chapeaux (voir « Comment elle change ») : le plan de la conversation, qui porte la vue d'ensemble. S'ils dépassent à eux seuls 60 % de la part, les plus anciens chapeaux cèdent.
+2. **Puis ce qui touche la question, dans toutes les sections et dans les extensions** : les parties qui partagent le plus de mots avec elle d'abord, chacune avec les parties au-dessus d'elle (une extension part sous sa partie, « Détail : … »).
+3. **Puis, s'il reste de la place,** les paragraphes les plus récents du Parcours, puis les autres lignes.
+
+Une extension part donc dès qu'elle touche la question. Elle n'attend plus que la première couche ait tout pris : au banc, cet ordre ne laissait partir aucune extension (« Ce qui part vraiment »). Les passages rappelés gardent leur place (M5).
 
 La même synthèse sert de premier message à une nouvelle conversation (« Séparer », « Ouvrir une conversation avec cette mémoire »), et l'Analyste la reçoit en lecture.
 
@@ -267,7 +343,7 @@ Elles sont effacées : éléments, propositions, passes, notes épinglées compr
 
 ### Mesurer
 
-Le banc compare, sur une conversation, ce qui part au moteur : les éléments de M5, la première couche seule, la première couche et ses extensions. La mémoire est construite par un modèle local, gratuitement ; seuls les réponses et le jugement passent par l'API. Ce qu'il mesure, en plus du score et des tokens :
+Le banc compare, sur une conversation, ce qui part au moteur : les éléments de M5, la synthèse, et **une compaction à la façon des fournisseurs**, un résumé réécrit en entier à chaque tranche, sans outil, sans source ni vérification, à la même taille visée (`node bench/memoire/run.mjs --synthese`). La compaction isole ce qu'apportent les deltas, les sources et la vérification : si elle fait aussi bien que la synthèse, M6 ne vaut que pour la traçabilité et la correction. C'est une imitation du principe, pas le système des fournisseurs, dont les consignes ne sont pas publiques et les modèles bien plus grands. La mémoire est construite par un modèle local, gratuitement ; seuls les réponses et le jugement passent par l'API. Ce qu'il mesure, en plus du score et des tokens :
 - **le rappel** : les faits importants de la conversation conservés par la synthèse ;
 - **la précision et la fidélité** : les marques justifiées par leur passage, sans déformation ;
 - **la densité** : le score par millier de tokens ;
@@ -275,6 +351,296 @@ Le banc compare, sur une conversation, ce qui part au moteur : les éléments de
 - **l'équilibre** : la place de la première couche consacrée à chaque tiers de la conversation.
 
 **Une voie indépendante de contrôle**, dans le banc d'abord : une tranche distillée seule, sans la mémoire, comparée à la synthèse ; ce qu'elle trouve et que la synthèse n'a pas est un oubli probable. Elle n'entre dans l'extension que si le banc montre des pertes.
+
+### Premier essai de la synthèse (23 décembre 2026)
+
+Le prototype du banc ([synthese.mjs](../bench/memoire/synthese.mjs)) a été essayé sur « Le problème fondamental » : 36 messages, environ 23 000 tokens, 11 questions sur ses premiers messages. Les mémoires ont été construites en local, avec un petit moteur simulé de 8 192 tokens. GPT-5.4 mini répond et juge.
+
+| Condition | Score sur 11 | Tokens envoyés en moyenne |
+|---|---|---|
+| Conversation entière | 11 | 22 714 |
+| Sans mémoire | 7,5 | 4 790 |
+| M5 (éléments) · Qwen3 14B | 7 | 5 091 |
+| M5 (éléments) · Qwen3.5 9B | 8 | 4 622 |
+| Synthèse · Qwen3 14B | 8,5 sur 10 (une demande échouée) | 4 240 |
+| Compaction · Qwen3 14B | 9 | 4 729 |
+| Synthèse · Qwen3.5 9B | 9,5 | 4 794 |
+| Compaction · Qwen3.5 9B | 9,5 | 4 572 |
+
+**Ce que l'essai montre**
+- **Un texte suivi vaut bien mieux que des éléments.** La synthèse comme la compaction gagnent environ 2 questions sur 11 face à « sans mémoire ». M5 ne fait pas mieux que sans mémoire : avec ses citations recopiées mot pour mot, les trois modèles gardent de 3 à 8 éléments pour 36 messages. Qwen3 8B, Qwen3 14B et Qwen3.5 9B ont des citations introuvables pour respectivement 46 sur 61, 30 sur 46 et 24 sur 35 des opérations proposées.
+- **Synthèse et compaction font jeu égal sur les réponses.** Sur 11 questions, un demi-point est du bruit. Les deux échouent sur les mêmes questions de détail : un exemple précis (question 3) et une arborescence (question 6). C'est ce que les extensions devraient garder.
+- **La synthèse tient sa taille ; la compaction ne la tient pas.** Pour une cible de 1 000 mots :
+  - la synthèse du 9B finit à 828 mots, en suivant sa cible à chaque passe ;
+  - la compaction du 9B finit à 2 065 mots, celle du 14B à 1 316 mots, avec un pic à 1 506.
+
+  Sur une conversation plus longue, une compaction qui double sa taille prendrait la place des derniers échanges.
+- **La synthèse est sourcée et vérifiée.**
+  - Avec le 9B : 147 repères désignés par le modèle, tous valides. La vérification refuse 23 opérations sur 55 (déformées, non soutenues, ou avec perte), et le code en requalifie 7.
+  - Avec le 14B : 41 phrases sourcées sur 47.
+
+  La compaction n'a rien de cela.
+- **La synthèse coûte plus cher** : environ 67 000 tokens de construction pour le 9B, contre 51 000 pour la compaction, parce que chaque passe est vérifiée.
+
+**Les modèles**
+- **Qwen3 8B ne tient pas le format des opérations**, quelle que soit sa présentation : il recopie les exemples, puis les formes `<…>` de la consigne.
+- **Qwen3.5 9B en Q4, sans réflexion, le tient.** Il prend de 30 à 60 secondes par tranche, et vaut le 14B. Avec la réflexion, il n'a rien rendu : il a réfléchi 5 minutes par tranche jusqu'à épuiser ses tokens. Les versions Q4 et Q8 se valent sur trois tranches ; Q4 est plus léger.
+- **Qwen3 14B, avec réflexion, le tient aussi**, mais il prend environ 3 minutes par tranche. Une tranche a échoué : Node coupe une demande restée sans réponse au bout de 5 minutes.
+
+**Les rattrapages du code ont servi**
+- Le modèle vise une section au lieu d'une partie 18 à 20 fois par synthèse ; le code la ramène à la partie la plus proche.
+- Le code calcule des liens pour les phrases sans repère, retire les formes de la consigne recopiées, et rattache les détails dont l'ancre est introuvable.
+
+**Les défauts relevés à la lecture de la synthèse du 9B**
+- « Décidé » est mis presque partout : « qui porte » n'est pas fiable avec ce modèle.
+- Le Sujet est écrit en deux paragraphes au lieu d'un, précisé.
+- Des détails sans ancre sont rattachés à une partie qui parle d'autre chose.
+- Un tiers des phrases restent sans source.
+- Les sources pèsent plus sur le début de la conversation : 44 % dans le premier quart, 15 % dans le dernier.
+
+**Les limites de l'essai :** une seule conversation, 11 questions, et une conversation assez courte pour que la compaction n'ait pas le temps de dériver. Le prochain essai devra porter sur la plus longue conversation du corpus (micro1, environ 56 000 tokens) et en ajouter une plus longue encore.
+
+**Sur micro1** (60 messages, environ 56 000 tokens, 12 questions, Qwen3.5 9B seulement) :
+
+| Condition | Score sur 12 | Tokens envoyés en moyenne |
+|---|---|---|
+| Conversation entière | 11,5 | 55 732 |
+| Sans mémoire | 6,5 | 2 346 |
+| Synthèse | **9** | 4 266 |
+| Compaction | 7 | 3 607 |
+
+- **Sur une conversation plus longue, la synthèse prend l'avantage : 2 questions de plus que la compaction.** La compaction fait à peine mieux que « sans mémoire ». C'est cohérent avec la dérive d'un résumé réécrit à chaque tranche, mais 12 questions restent peu.
+- **La synthèse a pourtant mal tenu sa taille.** Elle finit à 1 864 mots pour une cible de 1 000 (la compaction à 1 743). Le déroulé :
+  1. Dès la première tranche, le modèle écrit plus que sa part : 355 mots pour 250.
+  2. Le resserrage échoue : le code refuse tout raccourcissement qui perd un « fait », et sa liste de faits est trop large (presque tout mot à majuscule). Sur 25 tentatives, 2 seulement passent.
+  3. La synthèse grossit, et 8 demandes dépassent la place du modèle. Ollama en coupe alors le début, c'est-à-dire les consignes, sans le dire.
+  4. Le modèle produit des repères qui ne pointent nulle part : 1 789 sont écartés sur 2 053, et 45 opérations sont jugées non soutenues.
+  5. Un message trop grand pour une tranche y entre quand même seul.
+- **Le début de la conversation garde 65 % des sources, le dernier quart 8 %** : la synthèse dépense sa place au début et décrit mal la suite.
+- **Les deux méthodes ratent** la question la plus simple (« Qu'est-ce que micro1 ? ») et un taux horaire précis.
+
+**Deuxième essai sur micro1** (23 décembre au soir), après les corrections de « Adaptations à un petit modèle » : plus aucune demande trop longue, et des sources mieux réparties (36 · 9 · 42 · 13 % par quart). Mais aucun score : la clé de l'API a été révoquée pendant l'essai. La synthèse a fini à 2 978 mots pour 1 000. La trace des échanges avec le modèle en a donné deux causes :
+- au resserrage, le modèle recopiait les numéros des exemples de la consigne : il réécrivait une partie non désignée et laissait les autres (0 mot gagné) ;
+- le même détail était rangé une dizaine de fois sous la même partie.
+
+**Troisième essai** (24 décembre), ces causes corrigées :
+
+| Condition | Score sur 12 | Tokens envoyés en moyenne |
+|---|---|---|
+| Conversation entière | 11,5 | 55 732 |
+| Sans mémoire | 6,5 | 2 346 |
+| Synthèse | **10** | 4 487 |
+| Compaction | **10** | 4 073 |
+
+- **La synthèse gagne une question (9 → 10), et la compaction trois (7 → 10).** La compaction n'a pas été refaite : c'est celle du deuxième essai. D'une construction à l'autre, elle varie donc de trois questions sur douze. C'est sa faiblesse : son résultat dépend des passes où elle a perdu la moitié de son texte (de 2 061 à 956 mots, de 2 194 à 425), et ces passes ne se prévoient pas. Douze questions ne suffisent pas à départager les deux méthodes.
+- **Les sources tiennent :** 80 phrases sourcées sur 119 (31 sur 131 au deuxième essai) ; 9 repères écartés sur 1 145 (709 au deuxième essai) ; sources par quart 35 · 11 · 37 · 16 %.
+- **La taille tient jusqu'aux deux tiers de la conversation** (1 069 mots pour 1 000 à la tranche 23), puis monte à 2 027. Le resserrage vise maintenant les bonnes parties, mais le modèle ne sait pas raccourcir un paragraphe de 30 à 55 mots : il le rend mot pour mot, et le code a refusé 109 de ces « raccourcis ». La synthèse grossit par le nombre de ses parties (66), pas par leur longueur.
+- **La synthèse rate encore « Qu'est-ce que micro1 ? »** : la réponse dit « un intermédiaire ». La synthèse nomme bien le siège à Palo Alto et la collecte de données, mais parmi des « points positifs et de vigilance » ; aucune partie ne dit ce qu'est l'entreprise : une startup de Palo Alto qui collecte et annote des données pour entraîner des modèles d'IA (la réponse attendue).
+
+**Quatrième essai** (24 décembre), avec deux changements :
+- le resserrage par réunion des plus anciens paragraphes du Parcours ;
+- un Sujet qui dit ce qu'est chaque chose centrale.
+
+La compaction est la même que celle du troisième essai.
+
+| Condition | Score sur 12 | Tokens envoyés en moyenne |
+|---|---|---|
+| Synthèse | **11** | 4 398 |
+| Compaction | **11** | 4 073 |
+
+- **« Qu'est-ce que micro1 ? » est juste.** La synthèse dit dès la troisième passe : « startup américaine basée à Palo Alto spécialisée dans la production et l'évaluation de données expertes humaines pour entraîner des modèles d'IA ».
+- **La même compaction passe de 10 à 11.** Le moteur qui répond et le juge varient donc d'environ une question sur douze à mémoire égale. Les écarts d'une question entre deux essais ne disent rien.
+- **La taille déraille tout à fait : 4 087 mots pour 1 000.**
+  - Dès la troisième passe, le modèle ajoute 880 mots d'un coup, en paragraphes de cinq à huit phrases, malgré la consigne « ajoute environ N mots ».
+  - Au resserrage, il « réunit » trois paragraphes en les mettant bout à bout. Le code a refusé 240 de ces réunions, qui ne raccourcissaient pas.
+  - Le 9B ne sait donc ni écrire court, ni raccourcir, ni réunir.
+- **Le score reste bon malgré la taille** parce que l'envoi choisit dans la synthèse les paragraphes proches de la question (« Ce qui part »). Une synthèse de 4 000 mots se comporte alors comme une réserve où le rappel puise. Elle cesse d'être la vue d'ensemble que prévoit le plan.
+- **Les sources :** 170 phrases sourcées sur 181 ; 19 repères écartés sur 4 385.
+
+**Le bruit du banc**, mesuré en reposant deux fois les mêmes questions sur les mémoires du quatrième essai, sans rien reconstruire. Trois questions de vue d'ensemble s'ajoutent aux douze questions de détail : les grandes étapes de la conversation, comment la personne a décrit son expérience au fil des messages, et où en est la candidature à la fin.
+
+| Condition | Premier passage, sur 15 | Second passage, sur 15 | Dont vue d'ensemble, sur 3 |
+|---|---|---|---|
+| Conversation entière | 14,5 | 14,5 | 3 et 3 |
+| Sans mémoire | 7,5 | 7,5 | 1 et 1 |
+| Synthèse | 12 | 13 | 1 et 2 |
+| Compaction | 13 | 12 | 1,5 et 1,5 |
+
+- **À mémoire égale, le score varie d'une question sur quinze** d'un passage à l'autre : la réponse et le juge ne sont pas constants. Entre synthèse et compaction, un écart d'une question n'a pas de sens.
+- **Les deux méthodes sont faibles sur la vue d'ensemble** : 1 à 2 sur 3, quand la conversation entière a 3 sur 3. C'est pourtant le rôle d'une synthèse.
+
+**Cinquième essai** (24 décembre). Il ajoute la règle d'écriture tenue par le code : les phrases en trop d'une partie deviennent des extensions. La compaction est la même.
+
+| Condition | Score sur 15 | Dont vue d'ensemble, sur 3 | Tokens envoyés en moyenne |
+|---|---|---|---|
+| Conversation entière | 14,5 | 3 | 55 733 |
+| Sans mémoire | 7,5 | 1 | 2 336 |
+| Synthèse | **14** | 2 | 4 471 |
+| Compaction | 11,5 | 1 | 4 065 |
+
+- **La synthèse a son meilleur score : 14 sur 15.** C'est 2,5 questions de plus que la compaction, au-delà du bruit mesuré (une question). Mais c'est un seul passage.
+- **La taille baisse sans tenir : 2 641 mots pour 1 000**, contre 4 087 au quatrième essai. La règle a coupé 9 parties trop longues. La synthèse grossit désormais par le nombre de ses parties (90), à raison de deux ou trois ajouts par passe sur 37 passes. Le resserrage ne compense pas : 187 réunions refusées parce qu'elles ne raccourcissaient pas, et 340 mots gagnés en tout.
+- **L'équilibre recule :** 50 · 13 · 28 · 9 % des sources par quart.
+- **Second passage des questions** sur la même synthèse : encore 14 sur 15, dont 2,5 sur 3 en vue d'ensemble ; la compaction 12. L'écart tient.
+
+**Le resserrage par chapeaux** (24 décembre). Le modèle ne raccourcit plus et ne réunit plus. Pour chaque groupe des trois plus anciens paragraphes du Parcours, il écrit une seule phrase neuve, que le code refuse au-delà de 35 mots. Les trois paragraphes deviennent, intacts, les extensions de cette phrase. Rien ne peut se perdre, et la vérification n'a qu'une phrase à juger. Le resserrage se règle par moteur ; le chapeau est le défaut, et le resserrage du plan reste disponible.
+
+| Synthèse de micro1 | Première couche, pour 1 000 | Extensions | Mots rangés sous des chapeaux | Score sur 15 |
+|---|---|---|---|---|
+| Qwen3.5 9B, réunions (cinquième essai) | 2 641 | 958 | (340 gagnés par les réunions) | 14 |
+| Qwen3.5 9B, chapeaux | 1 834 | 3 634 | 2 261 | pas posées : crédits de l'API épuisés |
+| GPT-5.5 lisant 8 192 tokens, chapeaux | **1 273** | 3 637 | (585 gagnés) | 11 (vue d'ensemble 1,5) |
+| GPT-5.5 lisant 8 192 tokens, resserrage du plan | arrêté à la tranche 33 : crédits épuisés | | | |
+
+- **Le chapeau marche avec le petit modèle** : 19 resserrages appliqués, contre 3 à 11 avant. La taille baisse d'un tiers sans rien perdre, mais elle ne tient toujours pas : les passes ajoutent plus vite que les chapeaux ne rangent.
+- **Avec GPT-5.5, la taille tient**, à 1 273 mots pendant toute la conversation. Le score baisse pourtant à 11.
+
+**Ce qui part vraiment**, reconstitué question par question avec les fonctions du banc (part de la mémoire : 2 150 tokens) :
+
+| Synthèse | Première couche | Parties envoyées | Extensions envoyées | Paragraphes du Parcours envoyés |
+|---|---|---|---|---|
+| 9B, réunions (cinquième essai) | 5 730 tokens | 33 à 36 sur 90 | 0 à 2 sur 37 | 13 sur 69 |
+| 9B, chapeaux | 3 917 tokens | 33 sur 68 | **0 sur 115** | **0 sur 35** |
+| GPT-5.5, chapeaux | 2 728 tokens | 24 sur 33 | **0 sur 101** | **0 sur 9** |
+
+Trois défauts du plan, et non du petit modèle :
+- **Le compte des tokens est faux.** Le plan estime 1 000 mots à environ 1 400 tokens. Le banc en mesure 1,87 par mot en français, repères compris : 1 000 mots font environ 1 870 tokens. Une première couche à son plafond remplit donc à elle seule la part de la mémoire d'un petit moteur, et il ne reste rien pour les extensions.
+- **Aucune extension ne part.** La règle « la première couche d'abord, puis les extensions » ne leur laisse jamais de place. Or le chapeau et la règle d'écriture rangent justement les détails dans les extensions. Avec des chapeaux, la réponse est donc à aller chercher dans une partie qui ne part jamais : la fourchette de 20 à 120 $ est dans la synthèse du 9B, mais dans aucun envoi.
+- **Seul le Parcours s'efface pour faire de la place.** Le Sujet, le Cadre, « Reste ouvert » et « Écarté » partent toujours en entier, et ils grossissent sans limite : « Reste ouvert » fait 934 tokens chez GPT-5.5, le Cadre 1 495 tokens chez le 9B avec chapeaux. Ils prennent toute la place, et le Parcours ne part plus du tout. Le moteur qui répond ne voit plus l'histoire de la conversation : c'est ce qui coûte les questions de vue d'ensemble.
+
+Le meilleur score, celui du cinquième essai, vient d'une synthèse trop grosse : sa première couche, triée paragraphe par paragraphe selon la question, faisait office de rappel.
+
+**Ces trois défauts corrigés** (24 décembre) : le nouvel ordre de « Ce qui part », le plafond de 550 mots et la part de chaque section de lignes. Recalculés sur les synthèses déjà construites, les envois font partir 5 à 18 extensions par question, contre aucune avant.
+
+La synthèse de micro1 reconstruite par Qwen3.5 9B avec ces règles et les chapeaux :
+- **Pour la première fois, sa taille tient presque : 768 mots pour 550**, en 26 parties et 52 extensions. 10 resserrages ont été appliqués, et 931 mots rangés sous des chapeaux.
+- **Elle part presque entière** : 17 à 26 de ses 26 parties et 5 à 14 extensions par question, dans 2 150 tokens.
+- **Mais elle retient moins.** Elle compte 102 opérations, dont 57 appliquées, contre 139 et 106 dans la version plus grosse, et le deuxième quart de la conversation n'a que 5 % des sources. Certaines réponses attendues n'y sont plus, comme les 85 jours entre le 8 juin et le 1er septembre.
+- **Le Sujet a quatre parties** au lieu d'un paragraphe : le modèle y ajoute au lieu de préciser.
+- Les questions restent à poser : les crédits de l'API sont épuisés.
+
+**Un juge local** (24 décembre). Sans crédits, le 9B répond et juge. Juger d'un bloc ne marche pas avec un petit modèle : il dit presque toujours « JUSTE », et « sans mémoire » obtient 11 sur 15. Étalonnage sur 80 réponses déjà jugées par GPT-5.4 mini, dont 40 non justes selon lui :
+
+| Juge | Accord | Non justes repérées | Justes gardées | Durée |
+|---|---|---|---|---|
+| 9B, d'un bloc | 45 | 6 | 39 | 3,5 min |
+| 9B avec réflexion, d'un bloc | 43 | 9 (31 sans verdict) | 34 | 1 h 54 |
+| Qwen3 14B, d'un bloc | 43 | 4 | 40 | 2,5 min |
+| Qwen3 14B avec réflexion, d'un bloc | 52 | 20 | 36 | 14 min |
+| Qwen3 14B avec réflexion, découpant lui-même l'attendu | 39 | 38 | 7 | 29 min |
+| **Qwen3 14B, sur grille** | 50 | **34** | 27 | **70 s** |
+| Qwen3 14B avec réflexion, sur grille | 47 | 32 | 26 | 13 min |
+
+Un petit juge lit l'attendu d'un bloc et laisse passer les réponses partielles ; s'il découpe lui-même l'attendu, il invente des éléments (« une fréquence de paiement » dans « de 20 à 120 $ de l'heure ») et sanctionne les réponses justes. **Le jugement sur grille** sépare les deux : les éléments attendus de chaque question sont écrits une fois, relus par la personne (`corpus/<conversation>.grille.json`, les précisions entre parenthèses n'étant pas exigées) ; le juge marque chacun présent, absent ou contredit ; le code tranche (tous présents, JUSTE ; aucun ou un contredit, FAUX ; sinon PARTIEL). C'est la même règle qu'ailleurs : le modèle lit, le code décide. Il ne se trompe franchement que 4 fois sur 80. Réserve : il est plus sévère que GPT sur les réponses vagues, surtout celles de la compaction (15 fois sur 41), sans qu'on sache encore lequel a raison.
+
+Les réponses du 9B rejugées sur grille (15 questions, le 9B répond ; ces scores ne se comparent pas à ceux où GPT répondait) :
+
+| Condition | Score sur grille | Vue d'ensemble | Avec le 9B juge d'un bloc |
+|---|---|---|---|
+| Sans mémoire | 5 | 1 | 11 |
+| Compaction | 6 | 0,5 | 14 |
+| Synthèse 9B, 550 mots | 8 | 2 | 12 |
+| Synthèse GPT-5.5, chapeaux | 11 | 2 | 13,5 |
+| Synthèse 9B, cinquième essai | 11 | 1,5 | 15 |
+| **Synthèse 9B, chapeaux à 1 000 mots** | **12** | 1,5 | 14 |
+
+- **Les trois synthèses complètes passent devant**, et ce sont les seules qui gardent le taux horaire et les heures par semaine conseillés (Q10, Q11).
+- **La compaction tombe au niveau de « sans mémoire »** : elle conseille encore « hands-on experience » à la question 6, une erreur que le 9B juge d'un bloc laissait passer.
+- **La synthèse à 550 mots perd 3 à 4 points** sur les complètes, comme sa construction le laissait prévoir.
+- **La vue d'ensemble reste faible partout** (2 sur 3 au mieux).
+
+**Diagnostic de la synthèse à 550 mots** (25 décembre, 12 tranches tracées, 59 énoncés vérifiés dont 22 refusés). Trois causes, toutes mécaniques :
+- **Des tranches trop grosses.** Le plafond abaissé avait réduit d'autant la place réservée à la synthèse dans la passe ; la conversation l'avait prise : 26 tranches au lieu de 37, des demandes de 5 000 à 5 950 tokens sur 6 144. La première tranche (2 700 tokens) donne 18 opérations, les suivantes 1 à 6.
+- **Des repères posés sur un titre.** 21 énoncés citent un passage très court (« Pour ton cas : », « #### 1. Apprends ton pitch ») ; 12 sont refusés (57 %, contre 26 % pour les autres) : le juge ne voit pas le contenu, qui est dans le passage suivant. Ainsi « préciser que l'expérience O3DE est académique et non de production » est jugé non soutenu, alors que le message dit « My O3DE experience is project-based and academic rather than production-level ».
+- **Les questions de « Reste ouvert » toutes refusées** (5 sur 5) : le juge cherche un passage qui affirme la question.
+- Reste un défaut sans correction : 13 énoncés racontent les messages (« Le message 35 demande… ») au lieu du contenu ; 5 sont refusés, dont celui qui portait les 15 heures par semaine conseillées.
+
+Corrections, dans le code : la place de lecture fixe (« Sa taille ») ; un repère sur un titre ou une ligne qui finit par « : » prend les passages suivants du même message, jusqu'à 600 caractères (`[12.3-5]`), pour le juge comme pour le lien ; un énoncé de « Reste ouvert » est présenté au juge comme une question restée ouverte, que le passage soulève sans y répondre.
+
+**La synthèse à 550 mots reconstruite avec ces corrections** (25 décembre, 37 tranches, jugée sur grille) :
+
+| Condition | Score sur 15 |
+|---|---|
+| Sans mémoire | 5 |
+| Compaction (construite pour 1 000 mots, 1 965 à l'arrivée) | 6,5 |
+| Synthèse 9B, 550 mots, avant les corrections | 8 |
+| **Synthèse 9B, 550 mots, après les corrections** | **11,5** |
+| Synthèse 9B, chapeaux à 1 000 mots | 12 |
+
+- **La construction retient plus** : 216 opérations dont 132 changements appliqués, contre 102 et 57. Le deuxième quart de la conversation passe de 5 à 22 % des sources.
+- **La taille n'est pas tenue** : 1 326 mots pour 550, dont 570 pour les 23 chapeaux du Parcours.
+- **La compaction n'est pas à la même taille** : elle date du plafond à 1 000 mots. Son score ne se compare qu'avec prudence.
+
+**Ce que ces mesures ont coûté** (25 décembre, la construction rejouée à l'identique depuis sa trace) :
+- **Le plafond abaissé de 1 000 à 550 mots n'a pas de gain démontré.** Le score est tombé de 12 à 8, et les corrections l'ont surtout ramené à 11,5. L'envoi moyen est le même (4 473 tokens contre 4 472). Le plafond est gardé le temps de comparer.
+- **Le repère étendu aide le juge mais trompe le modèle.** Les énoncés à repère étendu sont refusés à 30 %, contre 57 % auparavant pour ceux posés sur un titre. Mais le modèle a imité leur forme, et le code la lisait mal : « du passage 12.3 au message 5 ».
+- **L'étiquette « décidé » était fausse ou vide** : posée sur les 99 parties qui ont un porteur, dont 75 n'ont que l'IA pour source, elle partait avec la synthèse sans être vérifiée.
+- **Les réécritures refusées venaient surtout d'une boucle** : 43 PRECISER ou REVISER, mais 22 distincts, dont 16 dans la seule tranche 15. Faire d'un PRECISER refusé une extension a donc été écarté : cela rangerait surtout des redites.
+- **Les demandes trop longues venaient des extensions**, rappelées une ligne chacune, et non des chapeaux.
+
+Six changements en découlent : les époques (« Le resserrage par chapeaux ») et cinq adaptations (« Adaptations à un petit modèle »).
+
+### Adaptations à un petit modèle
+
+**Le modèle de la mémoire ne change pas.** Sa forme (sections, extensions, « Où on en est »), ses opérations par deltas, ses sources, sa vérification et sa taille proportionnelle restent ceux décrits plus haut. Ce qui suit adapte seulement la façon de les obtenir d'un modèle local de 9 milliards de paramètres, qui lit 8 192 tokens. Un modèle plus grand n'en a pas besoin, mais elles ne lui nuisent pas.
+
+| Limite constatée au banc | Adaptation |
+|---|---|
+| Le modèle se perd dans sa réflexion (Qwen3.5 9B n'a rien rendu) | Réflexion coupée pour rédiger et pour juger |
+| Le juge sans réflexion laisse passer les certitudes gonflées | La consigne du jugement les nomme comme déformations : un « probablement » disparu, une suggestion devenue un fait, une proposition de l'IA présentée comme décidée |
+| Le modèle recopie les exemples ou les formes de la consigne | Des formes `<…>`, et le code retire ce qui en est recopié |
+| Il donne ses sources en plages (`[4.1-4.43]`) | Le code choisit dans la plage le passage de chaque phrase |
+| Il vise une section au lieu d'une partie | Le code la ramène à la partie la plus proche |
+| Un message est plus grand que la place d'une tranche | Il est lu en plusieurs morceaux, selon ses passages numérotés ; la mémoire ne le couvre qu'au dernier |
+| La demande dépasse ce que lit le modèle, et Ollama en coupe le début (les consignes) sans le dire | La synthèse montrée à la passe rétrécit jusqu'à ce que la demande tienne |
+| Une longue réponse est coupée : Node abandonne une demande qui ne reçoit rien pendant 5 minutes (« fetch failed ») | La réponse d'Ollama est reçue au fil de l'eau, et une demande coupée par le réseau est retentée une fois. À vérifier dans l'extension, qui parle aussi à Ollama |
+| Le resserrage est refusé presque à chaque fois | Les faits contrôlés se limitent aux chiffres qui disent quelque chose (avec une unité, une version, quatre chiffres et plus), aux noms, fichiers et liens. Un fait n'est perdu que s'il n'est plus nulle part : ni dans le nouveau texte, ni dans un détail, ni ailleurs dans la synthèse |
+| Au resserrage, il recopie les numéros des exemples (`PRECISER P3`, `FUSIONNER P3 P7`) : il réécrit une partie qu'on ne lui a pas désignée et laisse intactes celles à raccourcir (8 resserrages, 0 mot gagné) | La consigne du resserrage écrit ses formes entre `< >`, comme celle des passes. Le code refuse toute opération qui vise une partie qu'il n'a pas désignée |
+| Il recopie les tailles données par le code (« 52 mots réduits à 27 ») comme un détail, ou rend un « raccourci » aussi long que l'original | Le code écarte ces lignes, et un resserrage qui ne raccourcit pas d'au moins 10 % |
+| Il vise une section (`PRECISER <parcours>`) avec une matière nouvelle, et le code la rattachait à la partie la plus proche, qu'elle écrasait | Une réécriture qui partage moins de 35 % de ses mots avec la partie la plus proche est ajoutée à la section, jamais écrite par-dessus une partie |
+| Il range plusieurs fois le même détail sous la même partie (une dizaine de fois sur micro1) | Un détail qui répète une partie ou un autre détail est refusé, comme un ajout |
+| Il ne sait pas raccourcir un paragraphe de 30 à 55 mots : il le rend mot pour mot | Le resserrage lui donne d'abord les plus anciens paragraphes du Parcours à réunir par trois, comme le prévoit « Sa taille » ; raccourcir une partie seule ne vise plus que les plus longues |
+| Il ne dit pas ce qu'est la chose dont on parle (micro1 « un intermédiaire ») | La consigne du Sujet demande la nature de chaque chose centrale nommée, en quelques mots |
+| Une consigne qui mêle deux cas (« pour des paragraphes…, pour des lignes… ») lui fait recopier au lieu de résumer : 132 chapeaux refusés, trop longs, sur un essai | Une demande par sorte de groupe, chacune avec sa consigne simple : les paragraphes du Parcours d'un côté, les lignes des autres sections de l'autre. Sur la même demande, la consigne simple donne des chapeaux de 25 mots |
+| Il écrit long malgré la taille demandée (880 mots en une passe, des paragraphes de cinq à huit phrases), et ne sait ni raccourcir ni réunir | Le code tient la règle d'écriture de « Sa forme » : une partie de plus de trois phrases (deux pour une ligne) garde ses premières, et les suivantes deviennent, deux par deux, des extensions accrochées à elle, avec leurs repères. Le texte jugé fidèle est rangé, pas réécrit |
+| Il imite tout ce que la synthèse lui montre : la forme `[12.3-5]` d'un repère étendu lui a fait rendre 191 plages, contre aucune avant | Un repère étendu reste l'affaire du code : le modèle ne voit que `[12.3]`. Une plage qu'il écrit quand même (`[12.3-5]`) est lue comme les passages 3 à 5 du message 12 |
+| Il dit « décidé » de tout (99 parties sur 99), y compris de ce que seule l'IA a proposé | Le code déduit le porteur des sources : des messages d'un seul côté donnent la personne ou l'IA ; « décidé » demande une source de chaque côté |
+| Il tourne en boucle (52 lignes dans une réponse, dont 26 distinctes) | Une opération déjà donnée dans la même réponse n'est pas relue |
+| Pour un chapeau, il écrit une ligne par paragraphe au lieu d'une par groupe (52 lignes rejetées sur 94) | Les groupes sont numérotés, et il ne nomme que le groupe : `CHAPEAU G1`. Le code connaît ses parties |
+| Une ligne par extension, même sans rapport avec la tranche, finit par remplir la demande (106 extensions, environ 1 770 tokens) | Une extension qui ne touche pas la tranche, ou qui ne tient pas, est seulement comptée sur la partie au-dessus d'elle (« + 4 détails ») |
+
+Trois corrections ramènent le prototype au plan, dont il s'écartait :
+- **La taille ne compte que la première couche.** Les extensions ont leur propre plafond (« Sa taille »).
+- **Le resserrage déplace le détail dans une extension** au lieu de le supprimer, et vise d'abord les parties les plus longues et les plus anciens paragraphes du Parcours (« Sa taille »).
+- **L'envoi suit « Ce qui part ».** La première couche part entière quand elle tient dans la part de la mémoire ; sinon les paragraphes du Parcours les plus éloignés de la question, puis les plus anciens, sortent d'abord. Les extensions suivent, celles qui touchent la question en premier.
+
+**Écartée :** une part de mots imposée à chaque tranche, au-delà de laquelle des ajouts attendraient. Elle contredirait la règle « rien n'est refusé pour la taille : ce qui est fidèle entre, quitte à être condensé ensuite ».
+
+### Le temps de construction
+
+Au banc, Qwen3 8B met un peu plus d'une minute par tranche, vérification comprise, sur une carte graphique qu'Ollama occupe entièrement. Une conversation de 36 messages demande environ un quart d'heure par mémoire. Dans l'extension, une passe ne lit que la nouvelle tranche, en arrière-plan, après une réponse : la personne n'attend pas. Seule la première mise à jour d'une longue conversation déjà archivée coûte cher. Le banc, lui, reconstruit tout depuis le premier message.
+
+Ce qui peut l'accélérer, par ordre de gain, avec son effet sur la qualité :
+
+| Moyen | Gain | Effet sur la qualité |
+|---|---|---|
+| **La réflexion au seul jugement** : coupée pour rédiger (`think: false`), rétablie pour la vérification (`thinkVerify: true`). Rédiger, c'est lire et reformuler ce qu'on a sous les yeux. Juger, c'est repérer ce qui manque ou ce qui est subtilement déformé, un « peut-être » devenu certitude par exemple : c'est un raisonnement, et c'est là qu'une erreur coûte le plus. | Le plus gros : la rédaction sans réflexion prend de 30 à 60 secondes par tranche avec Qwen3.5 9B | Pour la rédaction, rien de perdu au banc : sans réflexion, le 9B rédige bien. Avec la réflexion, il n'a rien rendu : il a réfléchi 5 minutes par tranche jusqu'à épuiser ses tokens. Pour le jugement, mesuré par le double jugement (`--double-jugement`) sur « Le problème fondamental », 55 opérations : 53 verdicts identiques. Les 2 différences sont de vraies déformations repérées par la seule réflexion : une suggestion de l'IA (« Forge ne devrait probablement pas exister comme module séparé au début ») devenue un fait (« Forge est absorbé dans Lumen »). Mais le jugement avec réflexion a pris 2 651 secondes contre 47 sans, et 11 jugements sur 55 n'ont rendu aucun verdict et ont dû être refaits sans réflexion (le garde-fou a servi). Verdict : trop lent pour l'usage tel quel. La piste retenue est de nommer ce type de déformation dans la consigne du jugement sans réflexion : une certitude gonflée, ou une proposition présentée comme décidée. Essayée sur la même conversation, elle tient :
+- la synthèse n'a plus les deux déformations : Forge y est « pas considéré comme un module autonome au stade actuel » ;
+- le juge n'est pas devenu trop zélé : 4 opérations jugées déformées au lieu de 7, 29 appliquées au lieu de 32 ;
+- le temps est inchangé.
+
+La comparaison n'est pas faite opération par opération, puisque les verdicts changent la suite de la synthèse. |
+| **Ne vérifier que ce qui le demande** : accepter sans seconde demande un ajout dont tous les repères sont désignés, dont les mots correspondent nettement au passage, et sans fait perdu. Seuls les révisions, les repères douteux ou calculés et les pertes vont au vérificateur. | Une bonne part des demandes de vérification | Risque réel : le code compare des mots, pas le sens. Une phrase peut reprendre les mots d'un passage et dire le contraire (« n'est pas retenu »). À n'adopter que si le banc montre que le vérificateur n'aurait refusé presque aucune des opérations acceptées d'office. |
+| **Profiter du cache d'Ollama** : la partie fixe des consignes en premier, ce qui change ensuite. Avec `OLLAMA_NUM_PARALLEL=2`, la passe et la vérification gardent chacune leur cache. | Modéré, gratuit | Aucun en principe : le cache réutilise exactement le même calcul. Déplacer une consigne peut changer légèrement la manière dont le modèle la suit, ce que le banc vérifie. |
+| **Des tranches plus grandes** : Qwen3 accepte 32 000 tokens. Avec quatre fois moins de tranches, la consigne et la synthèse sont relues quatre fois moins souvent. | Important | Partagé. Plus de contexte aide à comprendre un enchaînement, et moins de passes veut dire moins de dérive. Mais un petit modèle rate des détails dans un long texte et doit en rendre plus en une réponse. À mesurer. Le banc garde 8 192 tokens pour mesurer le cas du petit moteur. |
+| **Paralléliser les questions sur l'API**, par exemple par 6 (banc seulement) | Le quart d'heure des questions tombe à 2 ou 3 minutes | Aucun : ce sont les mêmes demandes. |
+| **Réutiliser les réponses** des conditions qui ne changent pas d'un essai à l'autre, « entière » et « sans mémoire » (banc seulement). Elles sont reprises tant que la demande envoyée et les moteurs sont les mêmes. | Un quart des questions | Aucun, et des comparaisons plus stables : une API ne répond pas toujours pareil à la même demande. |
+| **Synthèse et compaction en même temps** sur la carte graphique | Faible : la carte est déjà occupée | Aucun |
+
+**L'ordre retenu :**
+1. **Les moyens sans effet sur la qualité d'abord** : questions en parallèle et réponses réutilisées, puis le cache.
+2. **Puis ceux à mesurer avant de les adopter** : la réflexion au seul jugement (mesurée par le double jugement), puis les tranches plus grandes.
+3. **La vérification seulement si nécessaire en dernier**, et seulement si le banc montre qu'elle ne laisse rien passer de plus.
 
 ### Décidé le 23 décembre 2026
 
@@ -286,6 +652,10 @@ Le banc compare, sur une conversation, ce qui part au moteur : les éléments de
 6. La tranche est l'unité de lecture, le sujet l'unité de sens : la taille d'une tranche gagne toujours, un changement de sujet choisit où couper ; un sujet en plusieurs morceaux se réunit dans la synthèse.
 7. Reste ouvert garde aussi les hypothèses et les incertitudes ; les arguments pour et contre vont dans les extensions.
 8. Le banc mesure le rappel, la fidélité, la densité, la stabilité récursive et l'équilibre ; la voie indépendante de contrôle y est essayée avant l'extension.
+9. Le modèle comprend et rédige, le code fait le reste : il prépare avant la demande, contrôle après, et n'appelle pas d'outils. Le code décide de ce qui se vérifie mécaniquement, le modèle du sens.
+10. Les marques sont des repères de passages numérotés par le code, désignés par le modèle, et seulement rattrapés par le code ; plus de mots recopiés.
+11. Le banc compare la synthèse à une compaction à la façon des fournisseurs, à la même taille.
+12. Les essais se font désormais avec Qwen3.5 9B seulement (Q4, sans réflexion pour rédiger) : il vaut le 14B, en deux à trois fois moins de temps. M5 n'est plus mesuré.
 
 ## Deux mémoires : la conversation et l'Analyste
 

@@ -30,7 +30,7 @@ export function readerControls(main: HTMLElement, thread: HTMLElement, viewport?
     const still = !animate || typeof sidebar.animate !== "function" ||
       (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
     if (still) return apply();
-    const ease = "cubic-bezier(.2, 0, 0, 1)";
+    const ease = "cubic-bezier(.22, 1, .36, 1)";
     const play = (element: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
       const animation = element.animate(keyframes, options);
       running.push(animation);
@@ -38,7 +38,7 @@ export function readerControls(main: HTMLElement, thread: HTMLElement, viewport?
     };
     if (mobile()) {
       apply();
-      if (!collapsed) play(sidebar, [{ transform: "translateX(-100%)" }, { transform: "none" }], { duration: 280, easing: ease });
+      if (!collapsed) play(sidebar, [{ transform: "translateX(-100%)" }, { transform: "none" }], { duration: 260, easing: ease });
       return;
     }
     const move = () => {
@@ -46,12 +46,15 @@ export function readerControls(main: HTMLElement, thread: HTMLElement, viewport?
       apply();
       const after = { aside: sidebar.getBoundingClientRect(), thread: thread.getBoundingClientRect() };
       if (!after.aside.width || !before.aside.width) return;
-      // The panel's background stretches from its former width; the conversation slides.
+      // The panel's background stretches smoothly from its former width; the conversation glides.
       play(sidebar, [{ transform: `scaleX(${before.aside.width / after.aside.width})` }, { transform: "none" }],
-        { duration: 280, easing: ease, pseudoElement: "::before" });
+        { duration: 260, easing: ease, pseudoElement: "::before" });
       play(thread, [{ transform: `translateX(${before.thread.left - after.thread.left}px)` }, { transform: "none" }],
-        { duration: 280, easing: ease });
-      play(collapsed ? head : body, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: collapsed ? 180 : 120, easing: "ease", fill: "backwards" });
+        { duration: 260, easing: ease });
+      play(collapsed ? head : body, [
+        { opacity: 0, transform: collapsed ? "none" : "translateX(-6px)" },
+        { opacity: 1, transform: "none" }
+      ], { duration: 190, delay: collapsed ? 150 : 90, easing: ease, fill: "backwards" });
     };
     if (!collapsed) return move();
     // Folding: the contents fade out first, so that nothing is seen squeezed into the rail.
@@ -82,8 +85,8 @@ export function readerControls(main: HTMLElement, thread: HTMLElement, viewport?
     remember();
     search.focus();
   };
-  // Summary width: dragged from its right edge. While dragging only a guide line moves; the
-  // page is laid out again once, on release. Narrower than 120 px, the summary folds.
+  // Summary width: dragged live from its right edge at 60fps via rAF; double-click and keyboard
+  // changes animate smoothly with FLIP. Narrower than 120 px, the summary previews folding and collapses.
   const handle = main.querySelector<HTMLElement>(".resize-handle")!;
   const store = (key: string, value: string) => {
     try { localStorage.setItem("archivist.reader." + key, value); } catch {}
@@ -93,12 +96,31 @@ export function readerControls(main: HTMLElement, thread: HTMLElement, viewport?
   };
   const DEFAULT_WIDTH = 20;
   let sidebarWidth = Number(stored("sidebar-width")) || DEFAULT_WIDTH;
-  const setWidth = (percent: number) => {
-    sidebarWidth = Math.round(Math.min(40, Math.max(14, percent)));
-    main.style.setProperty("--sidebar-width", sidebarWidth + "%");
-    handle.setAttribute("aria-valuenow", String(sidebarWidth));
-    handle.setAttribute("aria-valuetext", sidebarWidth + " % de la largeur");
-    store("sidebar-width", String(sidebarWidth));
+  const setWidth = (percent: number, persist = true) => {
+    const clamped = Math.min(40, Math.max(14, percent));
+    sidebarWidth = persist ? Math.round(clamped) : clamped;
+    main.style.setProperty("--sidebar-width", (persist ? sidebarWidth : Number(clamped.toFixed(2))) + "%");
+    handle.setAttribute("aria-valuenow", String(Math.round(sidebarWidth)));
+    handle.setAttribute("aria-valuetext", Math.round(sidebarWidth) + " % de la largeur");
+    if (persist) store("sidebar-width", String(sidebarWidth));
+  };
+  const animateWidth = (percent: number) => {
+    const reduced = typeof sidebar.animate !== "function" ||
+      (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (reduced || collapsed) {
+      setWidth(percent, true);
+      if (collapsed) { setCollapsed(false); remember(); }
+      return;
+    }
+    const before = { aside: sidebar.getBoundingClientRect(), thread: thread.getBoundingClientRect() };
+    setWidth(percent, true);
+    const after = { aside: sidebar.getBoundingClientRect(), thread: thread.getBoundingClientRect() };
+    if (!before.aside.width || !after.aside.width) return;
+    const ease = "cubic-bezier(.22, 1, .36, 1)";
+    sidebar.animate([{ transform: `scaleX(${before.aside.width / after.aside.width})` }, { transform: "none" }],
+      { duration: 240, easing: ease, pseudoElement: "::before" });
+    thread.animate([{ transform: `translateX(${before.thread.left - after.thread.left}px)` }, { transform: "none" }],
+      { duration: 240, easing: ease });
   };
   setWidth(sidebarWidth);
   const columnStart = () => {
@@ -112,44 +134,57 @@ export function readerControls(main: HTMLElement, thread: HTMLElement, viewport?
     event.preventDefault();
     try { handle.setPointerCapture(event.pointerId); } catch { /* Not a live pointer. */ }
     const { left, width } = columnStart();
-    const guide = document.createElement("div");
-    guide.className = "resize-guide";
-    main.append(guide);
+    const initialWidth = sidebarWidth;
     main.classList.add("resizing");
+    handle.classList.add("dragging");
     let x = event.clientX;
-    const place = () => { guide.style.transform = `translateX(${x}px)`; };
-    place();
+    let rafId = 0;
+    const applyLive = () => {
+      rafId = 0;
+      if (!width) return;
+      const size = x - left;
+      const folds = size < 120;
+      sidebar.classList.toggle("will-fold", folds);
+      if (!folds) {
+        if (collapsed) { setCollapsed(false, false); }
+        setWidth(Math.max(180, size) / width * 100, false);
+      }
+    };
     handle.onpointermove = move => {
       x = Math.min(left + width * .4, Math.max(left, move.clientX));
-      place();
-      guide.classList.toggle("folds", x - left < 120);
+      if (typeof requestAnimationFrame === "function") {
+        if (!rafId) rafId = requestAnimationFrame(applyLive);
+      } else {
+        applyLive();
+      }
     };
     handle.onpointerup = handle.onpointercancel = end => {
       handle.onpointermove = handle.onpointerup = handle.onpointercancel = null;
-      guide.remove();
+      if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+      sidebar.classList.remove("will-fold");
       main.classList.remove("resizing");
-      if (end.type === "pointercancel") return;
+      handle.classList.remove("dragging");
+      if (end.type === "pointercancel") {
+        animateWidth(initialWidth);
+        return;
+      }
       if (!width) return;
       const size = x - left;
       if (size < 120) {
         if (!collapsed) { setCollapsed(true); remember(); }
         return;
       }
-      setWidth(Math.max(180, size) / width * 100);
+      setWidth(Math.max(180, size) / width * 100, true);
       if (collapsed) { setCollapsed(false); remember(); }
     };
   };
-  handle.ondblclick = () => {
-    setWidth(DEFAULT_WIDTH);
-    if (collapsed) { setCollapsed(false); remember(); }
-  };
+  handle.ondblclick = () => animateWidth(DEFAULT_WIDTH);
   handle.onkeydown = event => {
     const step = { ArrowLeft: -2, ArrowRight: 2 }[event.key];
-    if (event.key === "Home" || event.key === "End") setWidth(event.key === "Home" ? 14 : 40);
-    else if (step) setWidth(sidebarWidth + step);
+    if (event.key === "Home" || event.key === "End") animateWidth(event.key === "Home" ? 14 : 40);
+    else if (step) animateWidth(sidebarWidth + step);
     else return;
     event.preventDefault();
-    if (collapsed) { setCollapsed(false); remember(); }
   };
 
   // Line length of the conversation, chosen among three.

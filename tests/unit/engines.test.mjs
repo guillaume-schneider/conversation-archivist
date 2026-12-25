@@ -1,11 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "vite";
+import { brinfolioPlugins } from "../../scripts/brinfolio-plugins.mjs";
 
 const bundle = await build({
   configFile: false, logLevel: "silent",
+  plugins: [
+    brinfolioPlugins({ plugins: "web-relay" }),
+    {
+      name: "engines-fixture",
+      resolveId(id) { if (id === "fixture") return id; },
+      load(id) {
+        if (id === "fixture") return [
+          'import "/src/plugins/library-host.ts";',
+          'export * from "/src/engines/engine.ts";'
+        ].join("\n");
+      }
+    }
+  ],
   build: { write: false, rollupOptions: {
-    input: "src/engines/engine.ts", preserveEntrySignatures: "strict",
+    input: "fixture", preserveEntrySignatures: "strict",
     output: { format: "es", inlineDynamicImports: true }
   } }
 });

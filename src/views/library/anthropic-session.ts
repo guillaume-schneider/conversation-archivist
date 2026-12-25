@@ -1,9 +1,10 @@
-import type { RelayChoices } from "../../capture/relay";
+import type { RelayChoices } from "../../plugins/contracts";
 import { apiPower, isDirectApi, type Engine, type TokenUsage } from "../../engines/engine";
 import { engineLedger, type UsageLedger } from "../../data/engine-usage";
 import { apiProviderForUrl } from "../../engines/api-providers";
 import { missingKey, resolveEngineKey } from "../../engines/keys";
 import { counted, refusal, saidOf, streamDeltas, type ChatMessage, type ChatOutcome } from "./openai-session";
+import { toAnthropicContent, type MediaAttachment } from "../../shared/media-attachments";
 import type { RelayProgress } from "./relay";
 
 /**
@@ -87,11 +88,11 @@ export class AnthropicSession {
     return label;
   }
 
-  reply(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[] = []): Promise<ChatOutcome> {
-    return counted(this.engine, this.ledger, count => this.exchange(text, progress, history, count));
+  reply(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[] = [], attachments: MediaAttachment[] = []): Promise<ChatOutcome> {
+    return counted(this.engine, this.ledger, count => this.exchange(text, progress, history, attachments, count));
   }
 
-  private async exchange(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[], count: (usage: TokenUsage) => void): Promise<ChatOutcome> {
+  private async exchange(text: string, progress: (step: RelayProgress) => void, history: ChatMessage[], attachments: MediaAttachment[], count: (usage: TokenUsage) => void): Promise<ChatOutcome> {
     if (this.busy) return { status: "failed", reason: "un message est déjà en cours" };
     if (!this.model) return { status: "failed", reason: "Aucun modèle choisi pour « " + this.engine.name + " » : choisissez-en un dans Paramètres → Moteurs, ou dans le menu du modèle" };
     this.busy = true;
@@ -110,7 +111,10 @@ export class AnthropicSession {
       await this.ledger.check(this.engine);
       progress({ phase: "sending" });
       const system = history.filter(each => each.role === "system").map(each => each.content).join("\n\n");
-      const messages = [...history.filter(each => each.role !== "system"), { role: "user" as const, content: text }];
+      const messages = [
+        ...history.filter(each => each.role !== "system").map(each => ({ role: each.role, content: toAnthropicContent(each.content, each.attachments) })),
+        { role: "user" as const, content: toAnthropicContent(text, attachments) }
+      ];
       const headers = await this.headers();
       const controller = new AbortController();
       this.abort = () => controller.abort();
