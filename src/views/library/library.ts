@@ -558,7 +558,6 @@ async function openSettings(): Promise<void> {
     void listEngines().then(list => { engineList = list; }).catch(() => {});
     void renderEngineSettings(byId("engine-settings"));
     showRunButtons();
-    void renderList();
   });
   void renderReviewSettings(byId("review-settings"));
   void renderAgentSettings({ view: byId("pane-sauvegarde"), installCommand, changed: renderList });

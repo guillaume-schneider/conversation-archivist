@@ -11,6 +11,7 @@ import {
 import type { PluginContract } from "../../plugins/contracts";
 import { pluginRegistry, type RegisteredPluginInfo } from "../../plugins/registry";
 import { settingSwitch } from "./settings-rows";
+import { showToast } from "./toast";
 import "./plugin-settings.css";
 
 /**
@@ -231,16 +232,14 @@ export async function renderPluginSettings(card: HTMLElement, changed: () => voi
 
   const setStatus = (message: string, isError = false) => {
     status.textContent = message;
-    status.classList.toggle("is-error", isError);
+    if (message) showToast(message, { tone: isError ? "error" : "ok", doc: card.ownerDocument });
   };
 
   const redraw = async (message = "", isError = false) => {
     await renderPluginSettings(card, changed);
     const live = card.querySelector<HTMLElement>(".plugin-status");
-    if (live) {
-      live.textContent = message;
-      live.classList.toggle("is-error", isError);
-    }
+    if (live) live.textContent = message;
+    if (message) showToast(message, { tone: isError ? "error" : "ok", doc: card.ownerDocument });
     changed();
   };
 
