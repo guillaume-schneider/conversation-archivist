@@ -1,3 +1,4 @@
+import { openExternalUrl } from "../../platform/bridge";
 import { sites, siteHomes, type Site } from "../../shared/web-providers";
 import type { ConnectionResult, ConnectionStatus } from "../../shared/provider-connection";
 import { RelaySession } from "./relay";
@@ -32,7 +33,7 @@ export function providerStatus(site: Site) {
 
 /** A link is separate from the engine-selection button so it can open the login page. */
 export function openProvider(site: Site): void {
-  void chrome.tabs.create({ url: siteHomes[site], active: true });
+  openExternalUrl(siteHomes[site]);
 }
 
 function paint(element: HTMLElement, site: Site): void {

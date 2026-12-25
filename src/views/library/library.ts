@@ -1,3 +1,4 @@
+import { isLocalApp, onLibraryChanged, sendExtensionMessage } from "../../platform/bridge";
 import { answerName, engineRef, implicitEngines, isLocalUrl, relayEngine, type Engine } from "../../engines/engine";
 import { listEngines } from "../../data/engines";
 import { canAnswer, openEngine, prepareEngine, type EngineSession } from "./engines";
@@ -300,11 +301,11 @@ async function refreshAllDerived(): Promise<void> {
   }
 }
 // Archived from a conversation, or received from another browser: the list follows.
-if (typeof chrome !== "undefined") {
-  chrome.runtime?.onMessage?.addListener((request: { type?: string }) => {
-    if (request?.type === "ARCHIVIST_LIBRARY_CHANGED" && reader.hidden) void renderList().then(renderBackup);
-  });
-}
+onLibraryChanged(() => {
+  if (!reader.hidden) return;
+  if (isLocalApp()) void syncBackup(false).then(renderList).then(renderBackup);
+  else void renderList().then(renderBackup);
+});
 
 // « Changer de base »: every place the archives can be copied to, in one window.
 const baseDialog = byId("base-dialog") as HTMLDialogElement;
@@ -481,7 +482,7 @@ byId("sync-now").addEventListener("click", () => void folderAction(async () => s
 async function changeSyncPrefs(change: Partial<SyncPrefs>): Promise<void> {
   const prefs = await setSyncPrefs(change);
   // The service worker sets the periodic sync to match.
-  await chrome.runtime?.sendMessage?.({ type: "ARCHIVIST_SYNC_SCHEDULE" })?.catch(() => undefined);
+  await sendExtensionMessage({ type: "ARCHIVIST_SYNC_SCHEDULE" });
   settingsStatus.textContent = prefs.auto
     ? "Synchronisation automatique, toutes les " + intervalLabel(prefs.every) + "."
     : "Synchronisation automatique désactivée.";
